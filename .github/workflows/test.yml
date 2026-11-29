@@ -9,8 +9,35 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      engine: ${{ steps.detect.outputs.engine }}
+    steps:
+      - name: Detect changed areas
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          # GitHub's /files endpoint caps at 3000 files; treat anything larger (or empty) as touching the engine.
+          total=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.changed_files')
+          if [ "$total" -eq 0 ] || [ "$total" -gt 3000 ]; then
+            echo "engine=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')
+          if [ -z "$files" ] || grep -qv '^online/' <<< "$files"; then
+            echo "engine=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "engine=false" >> "$GITHUB_OUTPUT"
+          fi
+
   online:
     name: Online services
     runs-on: ubuntu-latest
@@ -39,8 +66,17 @@ jobs:
 
   docs:
     name: Docs
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      # Docs is a required check on main; failing here ensures a broken changes job can't skip engine builds.
+      - name: Verify change detection succeeded
+        if: needs.changes.result != 'success'
+        run: |
+          echo "The changes job did not succeed (${{ needs.changes.result }})."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -67,6 +103,8 @@ jobs:
 
   macos:
     name: macOS
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
     runs-on: macos-26
     timeout-minutes: 180
     env:
@@ -148,6 +186,8 @@ jobs:
 
   linux:
     name: Linux
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -216,6 +256,8 @@ jobs:
 
   windows:
     name: Windows
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
     runs-on: windows-latest
     timeout-minutes: 240
     defaults:
@@ -289,6 +331,8 @@ jobs:
 
   play-games:
     name: Play Games plugin
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
