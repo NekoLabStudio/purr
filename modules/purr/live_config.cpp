@@ -95,7 +95,7 @@ Signal LiveConfig::refresh() {
 	Ref<PurrOnlineCall> call;
 	call.instantiate();
 	if (!PurrOnline::get_singleton()->is_configured()) {
-		purr_complete(call, purr_failure("not_configured", "Live config comes from the online services (online/url)."));
+		purr_complete(call, purr_failure("not_configured", "Live config comes from the online services (trill/url)."));
 		return Signal(call.ptr(), SNAME("completed"));
 	}
 	refreshing = call;

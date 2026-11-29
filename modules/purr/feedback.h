@@ -17,7 +17,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	// The service's limit, in characters (MAX_FEEDBACK_TEXT in online/src/feedback.ts).
+	// Trill's limit, in characters (MAX_FEEDBACK_TEXT in Trill's src/feedback.ts).
 	static constexpr int MAX_TEXT = 2000;
 
 	static Feedback *get_singleton() { return singleton; }

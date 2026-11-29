@@ -4,7 +4,7 @@
 // lobbies, friends, local players and the store), the same on every platform, behind the singletons
 // games use (Account, LocalPlayers, Saves, Achievements, Leaderboards, Lobbies, Friends, Store). Underneath it
 // picks the platform (Steam where it's running, Game Center, Play Games, otherwise a device
-// account) and Purr's online services when online/url is set; without them, each platform
+// account) and Trill (the online services) when trill/url is set; without them, each platform
 // directly, lobbies included (PurrPlatformLobby). Internal: games never see this class.
 
 #include "purr_achievements.h"

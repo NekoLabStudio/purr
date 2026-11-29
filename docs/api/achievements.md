@@ -59,6 +59,6 @@ Set each board up in the Leaderboards tab of Project Settings:
 
 - **Lowest Score** and **Highest Score:** scores outside these are turned away, so impossible ones never reach the board. Empty means no limit.
 
-The service takes a board's settings from its first score and keeps them, so a modified copy of the game can't turn a board round. To change them later, use `npm run moderate` on your instance (see [Moderation](../online/moderation.md#leaderboards)), which can also hide a player's scores.
+The service takes a board's settings from its first score and keeps them, so a modified copy of the game can't turn a board round. To change them later, use `npm run moderate` on your Trill instance (see [Moderation](https://oss.nekolab.studio/trill/moderation/#leaderboards)), which can also hide a player's scores.
 
 When you play your game from the editor or a debug build, your account is a test player's: your scores show on the board for you, and nobody else sees them. Players' scores from release builds show to everyone. Friends' scores are found through the platform's friends (Steam's, Game Center's or Play Games'), so a player without a platform has none.

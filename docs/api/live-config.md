@@ -1,6 +1,6 @@
 # Live config
 
-Live config is values you change after the game has shipped: a feature flag, a switch to turn something off if it misbehaves, a tuning number, the dates of a seasonal event. You set them on your [online services](../online/index.md) instance, and players' games pick them up without an update.
+Live config is values you change after the game has shipped: a feature flag, a switch to turn something off if it misbehaves, a tuning number, the dates of a seasonal event. You set them on your [online services](../online/index.md) (Trill) instance, and players' games pick them up without an update.
 
 ```gdscript
 var bonus: float = LiveConfig.get_value("tip_bonus", 1.0)

@@ -38,7 +38,7 @@ const char *REPORT_PREFIX = "crash-";
 const char *SEND_OPTION = "privacy/send_crash_reports";
 // How often to look for the player being signed in, to send what's waiting.
 constexpr double SEND_RETRY_SECONDS = 10.0;
-// The most the online service takes in one report, in UTF-8 bytes (MAX_CRASH_REPORT_BYTES in online/src/crash_reports.ts).
+// The most Trill takes in one report, in UTF-8 bytes (MAX_CRASH_REPORT_BYTES in Trill's src/crash_reports.ts).
 constexpr int MAX_REPORT_BYTES = 65536;
 
 // A report too long for the service keeps its start (the run's details) and as much of the end of

@@ -9,7 +9,7 @@
 		var bonus = LiveConfig.get_value("tip_bonus", 1.0)
 		LiveConfig.changed.connect(func(): bonus = LiveConfig.get_value("tip_bonus", 1.0))
 		[/codeblock]
-		Values come from the online services ([code]online/url[/code]) the first time the game asks for one, then every 15 minutes and whenever the game comes back to the front. A value can be scheduled, with a start and an end: the game switches to it and back on time, by the service's clock rather than the device's. The last values are kept on the device, so a game started offline has them. No sign-in is needed: the values are the same for every player.
+		Values come from the online services ([code]trill/url[/code]) the first time the game asks for one, then every 15 minutes and whenever the game comes back to the front. A value can be scheduled, with a start and an end: the game switches to it and back on time, by the service's clock rather than the device's. The last values are kept on the device, so a game started offline has them. No sign-in is needed: the values are the same for every player.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -31,7 +31,7 @@
 		<method name="refresh">
 			<return type="Signal" />
 			<description>
-				Asks the online services for the values now, rather than waiting for the next time. Await it: the result has [code]ok[/code], and on failure [code]error[/code] and [code]message[/code] ([code]not_configured[/code] without [code]online/url[/code]). [signal changed] fires first if any value changed.
+				Asks the online services for the values now, rather than waiting for the next time. Await it: the result has [code]ok[/code], and on failure [code]error[/code] and [code]message[/code] ([code]not_configured[/code] without [code]trill/url[/code]). [signal changed] fires first if any value changed.
 			</description>
 		</method>
 	</methods>

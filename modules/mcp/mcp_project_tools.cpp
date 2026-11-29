@@ -163,7 +163,7 @@ void McpTools::add_project_tools(Vector<McpTool> &r_tools) {
 	settings.name = "project_settings";
 	settings.title = "Project settings";
 	settings.description = "Lists project settings under a prefix, with their values and defaults: Godot's and Purr's (Purr's live in sections by subject, "
-						   "such as saves/, achievements/, online/, input_devices/steering_wheels, rendering/weather/). Purr's features are configured here rather than in code.";
+						   "such as saves/, achievements/, trill/, input_devices/steering_wheels, rendering/weather/). Purr's features are configured here rather than in code.";
 	settings.input_schema = McpTool::schema({
 			{ "prefix", "string", "Only settings whose name starts with this, such as \"saves/\" or \"rendering/\". Empty for all." },
 			{ "changed_only", "boolean", "Only those the project has changed from their defaults." },

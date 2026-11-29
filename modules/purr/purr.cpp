@@ -360,7 +360,7 @@ void Purr::play_games_code_received(const Dictionary &p_result, const Ref<RefCou
 
 void Purr::sign_in_steam_online(const Ref<RefCounted> &p_call) {
 	steam()->connect(SNAME("get_ticket_for_web_api"), callable_mp(this, &Purr::steam_ticket).bind(p_call), CONNECT_ONE_SHOT);
-	steam()->call("getAuthTicketForWebApi", "purr-online");
+	steam()->call("getAuthTicketForWebApi", "trill");
 }
 
 void Purr::steam_ticket(int64_t p_auth_ticket, int64_t p_result, int64_t p_size, const PackedByteArray &p_ticket, const Ref<RefCounted> &p_call) {

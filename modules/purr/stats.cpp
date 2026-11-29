@@ -18,7 +18,7 @@ Stats *Stats::singleton = nullptr;
 namespace {
 const char *FILE_PATH = "user://purr/stats.json";
 constexpr double SEND_SECONDS = 3 * 60;
-// The service's limits (online/src/stats.ts).
+// Trill's limits (Trill's src/stats.ts).
 constexpr int MAX_CHANGES = 50;
 constexpr int MAX_HISTORY_DAYS = 730;
 

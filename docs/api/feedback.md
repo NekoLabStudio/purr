@@ -1,6 +1,6 @@
 # Feedback
 
-`Feedback.send()` lets players tell you something from inside the game: a bug they hit, an idea, a problem they need help with. It goes to your [online services](../online/index.md) instance with what the game runs on, so a report of a bug comes with the versions, the system and, if you ask for it, the end of the game's log.
+`Feedback.send()` lets players tell you something from inside the game: a bug they hit, an idea, a problem they need help with. It goes to your [online services](../online/index.md) (Trill) instance with what the game runs on, so a report of a bug comes with the versions, the system and, if you ask for it, the end of the game's log.
 
 ```gdscript
 func _on_send_pressed() -> void:
@@ -25,6 +25,6 @@ npm run feedback -- show <feedback>    # one in full, with what the game ran on
 npm run feedback -- delete <feedback>
 ```
 
-Set `FEEDBACK_EMAIL` (in Feedback in `npm run configure`) and the service also emails you each day's feedback, with the start of each. Its wording is in `email-templates/feedback.txt` and `feedback.html`, which you can override (see [Email templates](../online/email.md#templates)). Add `--local` to work on the database of `npm run dev`.
+Set `FEEDBACK_EMAIL` (in Feedback in `npm run configure`) and the service also emails you each day's feedback, with the start of each. Its wording is in `email-templates/feedback.txt` and `feedback.html`, which you can override (see [Email templates](https://oss.nekolab.studio/trill/email/#templates) and [Feedback](https://oss.nekolab.studio/trill/feedback/)). Add `--local` to work on the database of `npm run dev`.
 
 Feedback is kept for 90 days. A player's game sends at most 3 a minute, and each game keeps at most 1 MB a day (`MAX_FEEDBACK_BYTES_PER_DAY`), so a flood can't fill the database; past that, it's turned away until the next day.
