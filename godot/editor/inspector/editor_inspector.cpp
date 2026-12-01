@@ -3532,8 +3532,8 @@ void EditorInspectorArray::_setup() {
 	max_page = MAX(0, count - 1) / page_length;
 	array_elements.resize(MAX(0, end_array_index - begin_array_index));
 	if (page < 0 || page > max_page) {
-		WARN_PRINT(vformat("Invalid page number %d", page));
 		page = CLAMP(page, 0, max_page);
+		emit_signal("page_change_request", page);
 	}
 
 	Ref<Font> numbers_font;
@@ -5470,6 +5470,12 @@ Object *EditorInspector::get_next_edited_object() {
 	return next_object;
 }
 
+void EditorInspector::cleanup_object() {
+	if (!ObjectDB::get_instance(edited_object_id)) {
+		_clear();
+	}
+}
+
 void EditorInspector::edit(Object *p_object) {
 	Object *object = ObjectDB::get_instance(edited_object_id);
 	if (object == p_object) {
@@ -5746,9 +5752,12 @@ void EditorInspector::_edit_set(const String &p_name, const Variant &p_value, bo
 		Node *edited_scene = EditorNode::get_singleton()->get_edited_scene();
 		String current_scene_path = edited_scene ? edited_scene->get_scene_file_path() : "";
 		if (src_scene != current_scene_path) {
-			Ref<Resource> duplicated_res = res->duplicate();
-			EditorNode::setup_built_in_resource(duplicated_res, current_scene_path);
-			new_value = duplicated_res;
+			Resource *revert_res = Object::cast_to<Resource>(EditorPropertyRevert::get_property_revert_value(object, p_name, nullptr).get_validated_object());
+			if (res != revert_res) { // Only duplicate the resource if the new value is different from the default.
+				Ref<Resource> duplicated_res = res->duplicate();
+				EditorNode::setup_built_in_resource(duplicated_res, current_scene_path);
+				new_value = duplicated_res;
+			}
 		}
 	}
 
@@ -6371,6 +6380,14 @@ void EditorInspector::_vscroll_changed(double p_offset) {
 	if (edited_object_id.is_valid()) {
 		scroll_cache[edited_object_id] = p_offset;
 	}
+}
+
+void EditorInspector::set_scroll_cache(ObjectID p_id, int p_offset) {
+	scroll_cache[p_id] = p_offset;
+}
+
+void EditorInspector::remove_scroll_cache(ObjectID p_id) {
+	scroll_cache.erase(p_id);
 }
 
 void EditorInspector::set_property_prefix(const String &p_prefix) {

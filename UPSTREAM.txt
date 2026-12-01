@@ -2,11 +2,11 @@
 # Purr's changes to them are in patches/.
 
 [godot]
-tag: 4.8-beta3
-commit: c51ff06e8836a70ea905701c081bf94124dcd6ce
-status: beta3
-source: https://github.com/godotengine/godot-builds/releases/download/4.8-beta3/godot-4.8-beta3.tar.xz
-sha256: e8dc17ba5e1bcbc5ab13c483ec41dec70e29d60976f57592abdc15b65e656006
+tag: 4.8-rc1
+commit: 7c97c297793ce4711679491d34693a5719a79ebe
+status: rc1
+source: https://github.com/godotengine/godot-builds/releases/download/4.8-rc1/godot-4.8-rc1.tar.xz
+sha256: ce2bff7305813b9f0b5d6509a24b8753166f5fdd9f467a2e17f9bebbbcdf7699
 
 [modules/godotsteam]
 tag: v4.24
