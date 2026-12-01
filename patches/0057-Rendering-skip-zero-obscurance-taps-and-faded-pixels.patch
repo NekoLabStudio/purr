@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Ivo Nunes <ivo@nunes.uk>
 Date: Tue, 1 Dec 2026 19:24:00 +0000
-Subject: [PATCH] Rendering: skip zero-obscurance taps and faded pixels in SSIL and SSAO
+Subject: [PATCH] Rendering: skip zero-obscurance taps and faded pixels in SSIL
+ and SSAO
 
 SSIL and SSAO ran their full sample disks on sky pixels and geometry beyond
 fadeout_to before multiplying the result by zero. In addition, SSIL's inner
@@ -12,6 +13,10 @@ Early-out before sampling when fade_out <= 0 (preserving depth-edge weights
 for the bilateral blur) and guard SSIL's normal/reprojection/last_frame
 fetches behind obscurance > 0.
 ---
+ .../renderer_rd/shaders/effects/ssao.glsl     | 10 +++++
+ .../renderer_rd/shaders/effects/ssil.glsl     | 39 ++++++++++++-------
+ 2 files changed, 36 insertions(+), 13 deletions(-)
+
 diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/ssao.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/ssao.glsl
 index aff529ce..da9d37f0 100644
 --- a/godot/servers/rendering/renderer_rd/shaders/effects/ssao.glsl
@@ -107,4 +112,5 @@ index 9f1fd598..c3eac79d 100644
  }
  
 -- 
-2.54.0
+2.54.0 (Apple Git-157)
+

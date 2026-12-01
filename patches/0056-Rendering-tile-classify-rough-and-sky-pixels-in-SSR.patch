@@ -10,6 +10,12 @@ texel per 8x8 workgroup and exits whole rough/sky tiles before touching
 depth, normal or projection matrices, and checks roughness before
 view-space reconstruction on active tiles.
 ---
+ .../renderer_rd/effects/ss_effects.cpp        | 28 +++++++---
+ .../renderer_rd/effects/ss_effects.h          |  3 +-
+ .../effects/screen_space_reflection.glsl      | 17 +++++--
+ .../screen_space_reflection_downsample.glsl   | 51 +++++++++++++------
+ 4 files changed, 73 insertions(+), 26 deletions(-)
+
 diff --git a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp b/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
 index b7a8e2b1..ec61a3ce 100644
 --- a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
@@ -262,4 +268,5 @@ index 712623d7..f3fa3cf6 100644
 +	}
  }
 -- 
-2.54.0
+2.54.0 (Apple Git-157)
+

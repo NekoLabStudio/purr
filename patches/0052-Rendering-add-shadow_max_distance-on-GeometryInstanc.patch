@@ -11,6 +11,18 @@ Also hoists the geometry-type, cast-shadows and caster-mask checks out of
 the directional shadow cascade loop in RendererSceneCull::_scene_cull(),
 skipping cascade culling for non-shadow-casting instances.
 ---
+ godot/doc/classes/GeometryInstance3D.xml      |  3 ++
+ godot/doc/classes/RenderingServer.xml         |  8 ++++
+ godot/scene/3d/visual_instance_3d.cpp         | 14 ++++++
+ godot/scene/3d/visual_instance_3d.h           |  4 ++
+ .../servers/rendering/renderer_scene_cull.cpp | 47 +++++++++++++------
+ godot/servers/rendering/renderer_scene_cull.h |  9 ++++
+ godot/servers/rendering/rendering_method.h    |  1 +
+ godot/servers/rendering/rendering_server.cpp  |  1 +
+ godot/servers/rendering/rendering_server.h    |  1 +
+ .../rendering/rendering_server_default.h      |  1 +
+ 10 files changed, 74 insertions(+), 15 deletions(-)
+
 diff --git a/godot/doc/classes/GeometryInstance3D.xml b/godot/doc/classes/GeometryInstance3D.xml
 index abf87c8d..f45947d1 100644
 --- a/godot/doc/classes/GeometryInstance3D.xml
@@ -267,4 +279,5 @@ index 0d7e5688..e965d78c 100644
  	FUNC2(instance_geometry_set_material_overlay, RID, RID)
  
 -- 
-2.54.0
+2.54.0 (Apple Git-157)
+

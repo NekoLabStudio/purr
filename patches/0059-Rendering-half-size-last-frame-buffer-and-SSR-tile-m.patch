@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Ivo Nunes <ivo@nunes.uk>
 Date: Tue, 1 Dec 2026 20:22:00 +0000
-Subject: [PATCH] Rendering: half-size last-frame buffer and SSR tile/mip optimisations
+Subject: [PATCH] Rendering: half-size last-frame buffer and SSR tile/mip
+ optimisations
 
 Allocates the screen-space last-frame buffer at half resolution with 5
 mips whenever full-size SSR is not active (SSIL samples the 1/32 mip and
@@ -11,6 +12,13 @@ sub-pixels in SSR Downsample so SSR Resolve can skip wholly rough/sky
 16x16 tiles via RB_TILE_MASK, caps SSR roughness filter mips to 6, and
 skips Gaussian blur on empty tiles in SSR Roughness Filter.
 ---
+ .../renderer_rd/effects/ss_effects.cpp        | 36 +++++++---
+ .../effects/screen_space_reflection.glsl      |  2 +-
+ .../screen_space_reflection_downsample.glsl   | 69 ++++++++++++++++---
+ .../screen_space_reflection_filter.glsl       | 30 ++++++--
+ .../screen_space_reflection_resolve.glsl      |  8 +++
+ 5 files changed, 121 insertions(+), 24 deletions(-)
+
 diff --git a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp b/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
 index ec61a3ce..ba925097 100644
 --- a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
@@ -300,3 +308,6 @@ index 4b218866..c2542998 100644
  	float depth = texelFetch(source_depth, pixel_pos, 0).x;
  	if (depth == 0.0) {
  		imageStore(output_color, pixel_pos, vec4(0.0));
+-- 
+2.54.0 (Apple Git-157)
+

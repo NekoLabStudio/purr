@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Ivo Nunes <ivo@nunes.uk>
 Date: Tue, 1 Dec 2026 20:20:00 +0000
-Subject: [PATCH] Rendering: ping-pong TAA history with hardware copies and 5-tap Catmull-Rom
+Subject: [PATCH] Rendering: ping-pong TAA history with hardware copies and
+ 5-tap Catmull-Rom
 
 Replaces the TAA temp + history copy pair with ping-pong history buffers
 (eliminating one full-resolution colour copy every frame), uses hardware
@@ -9,6 +10,12 @@ texture_copy instead of full-screen graphics render passes for the
 resolved colour and previous velocity updates, switches history sampling
 to 5-tap Catmull-Rom, and balances LDS tile loads across all 64 lanes.
 ---
+ .../rendering/renderer_rd/effects/taa.cpp     | 51 +++++++++++++------
+ .../rendering/renderer_rd/effects/taa.h       |  1 +
+ .../shaders/effects/taa_resolve.glsl          | 42 ++++++++-------
+ .../storage_rd/render_scene_buffers_rd.cpp    |  4 +-
+ 4 files changed, 58 insertions(+), 40 deletions(-)
+
 diff --git a/godot/servers/rendering/renderer_rd/effects/taa.cpp b/godot/servers/rendering/renderer_rd/effects/taa.cpp
 index 9125301c..e7141ab1 100644
 --- a/godot/servers/rendering/renderer_rd/effects/taa.cpp
@@ -169,7 +176,7 @@ index 94bc126d..c9d1d2f4 100644
  	return max(result, 0.0f);
  }
 diff --git a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
-index 85990c41..8f211b4d 100644
+index f73eb2d4..a52cbd2a 100644
 --- a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
 +++ b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
 @@ -816,10 +816,8 @@ uint32_t RenderSceneBuffersRD::get_color_usage_bits(bool p_resolve, bool p_msaa,
@@ -184,3 +191,6 @@ index 85990c41..8f211b4d 100644
  	}
  
  	return usage_bits;
+-- 
+2.54.0 (Apple Git-157)
+

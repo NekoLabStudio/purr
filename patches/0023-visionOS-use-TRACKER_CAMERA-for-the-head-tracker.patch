@@ -17,7 +17,7 @@ Upstream: to propose (still in master).
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/godot/modules/visionos_xr/visionos_xr_interface.mm b/godot/modules/visionos_xr/visionos_xr_interface.mm
-index 0e919003..fb17d8c1 100644
+index 5ca6a120..8067cc74 100644
 --- a/godot/modules/visionos_xr/visionos_xr_interface.mm
 +++ b/godot/modules/visionos_xr/visionos_xr_interface.mm
 @@ -229,7 +229,7 @@

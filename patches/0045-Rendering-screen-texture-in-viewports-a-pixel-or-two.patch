@@ -16,7 +16,7 @@ pixel.
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
-index e7496271..85990c41 100644
+index 99136dc1..f73eb2d4 100644
 --- a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
 +++ b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
 @@ -541,7 +541,9 @@ void RenderSceneBuffersRD::allocate_blur_textures() {

@@ -20,7 +20,7 @@ Upstream: to propose (still in master).
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/godot/modules/openxr/openxr_interface.cpp b/godot/modules/openxr/openxr_interface.cpp
-index 290257e9..d8aa87a2 100644
+index dd4df6fd..266fa169 100644
 --- a/godot/modules/openxr/openxr_interface.cpp
 +++ b/godot/modules/openxr/openxr_interface.cpp
 @@ -386,8 +386,8 @@ void OpenXRInterface::_load_action_map() {

@@ -12,6 +12,9 @@ In screen_space_contact_shadows.glsl:
   <= 0.5, since clamping to [0, 1] via (v * 2 - 1) fixes the final
   shadow at 0.0 regardless of remaining samples.
 ---
+ .../effects/screen_space_contact_shadows.glsl | 39 ++++++++++++++++---
+ 1 file changed, 34 insertions(+), 5 deletions(-)
+
 diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_contact_shadows.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_contact_shadows.glsl
 index 4f3d8eef..bc12d025 100644
 --- a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_contact_shadows.glsl
@@ -102,4 +105,5 @@ index 4f3d8eef..bc12d025 100644
  
  	// Fade out samples — push distant shadow edge toward lit
 -- 
-2.54.0
+2.54.0 (Apple Git-157)
+

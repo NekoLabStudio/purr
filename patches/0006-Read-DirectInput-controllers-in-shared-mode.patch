@@ -25,10 +25,10 @@ Not for upstream: Godot has no force feedback of its own that needs it.
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/godot/thirdparty/sdl/joystick/windows/SDL_dinputjoystick.c b/godot/thirdparty/sdl/joystick/windows/SDL_dinputjoystick.c
-index c6712600..c68b1986 100644
+index 37753113..f0d24940 100644
 --- a/godot/thirdparty/sdl/joystick/windows/SDL_dinputjoystick.c
 +++ b/godot/thirdparty/sdl/joystick/windows/SDL_dinputjoystick.c
-@@ -789,10 +789,11 @@ bool SDL_DINPUT_JoystickOpen(SDL_Joystick *joystick, JoyStick_DeviceData *joysti
+@@ -746,10 +746,11 @@ bool SDL_DINPUT_JoystickOpen(SDL_Joystick *joystick, JoyStick_DeviceData *joysti
      }
  
      /* Acquire shared access. Exclusive access is required for forces,

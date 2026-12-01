@@ -31,10 +31,10 @@ Not for upstream. Policy: https://godotengine.org/trademark/
  3 files changed, 8 insertions(+), 6 deletions(-)
 
 diff --git a/godot/core/config/project_settings.cpp b/godot/core/config/project_settings.cpp
-index 4cf864f9..9d8267cd 100644
+index ef156b71..9a6c241f 100644
 --- a/godot/core/config/project_settings.cpp
 +++ b/godot/core/config/project_settings.cpp
-@@ -1820,7 +1820,7 @@ ProjectSettings::ProjectSettings() {
+@@ -1850,7 +1850,7 @@ ProjectSettings::ProjectSettings() {
  	GLOBAL_DEF("debug/settings/crash_handler/message",
  			String("Please include this when reporting the bug to the project developer."));
  	GLOBAL_DEF("debug/settings/crash_handler/message.editor",
@@ -61,7 +61,7 @@ index 3dca5ad6..af8e87ad 100644
  
      def get_files(path):
 diff --git a/godot/version.py b/godot/version.py
-index 6569e62c..b9f237b9 100644
+index cb5ef303..edac1d40 100644
 --- a/godot/version.py
 +++ b/godot/version.py
 @@ -1,9 +1,9 @@
@@ -72,7 +72,7 @@ index 6569e62c..b9f237b9 100644
  major = 4
  minor = 8
  patch = 0
- status = "beta"
+ status = "rc"
  module_config = ""
 -website = "https://godotengine.org"
 +website = "https://oss.nekolab.studio/purr"

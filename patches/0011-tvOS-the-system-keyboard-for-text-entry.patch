@@ -32,7 +32,7 @@ Upstream: https://github.com/godotengine/godot/pull/123885
  create mode 100644 godot/drivers/apple_embedded/godot_keyboard_input_field.mm
 
 diff --git a/godot/drivers/apple_embedded/display_server_apple_embedded.mm b/godot/drivers/apple_embedded/display_server_apple_embedded.mm
-index 3f360a02..b00cbe4d 100644
+index 9c665d5a..27361435 100644
 --- a/godot/drivers/apple_embedded/display_server_apple_embedded.mm
 +++ b/godot/drivers/apple_embedded/display_server_apple_embedded.mm
 @@ -36,7 +36,11 @@
@@ -47,7 +47,7 @@ index 3f360a02..b00cbe4d 100644
  #import "drivers/apple_embedded/godot_view_apple_embedded.h"
  #import "drivers/apple_embedded/godot_view_controller.h"
  #import "drivers/apple_embedded/key_mapping_apple_embedded.h"
-@@ -767,6 +771,9 @@ _FORCE_INLINE_ int _convert_utf32_offset_to_utf16(const String &p_existing_text,
+@@ -773,6 +777,9 @@ _FORCE_INLINE_ int _convert_utf32_offset_to_utf16(const String &p_existing_text,
  
  	GDTAppDelegateService.viewController.keyboardView.keyboardType = UIKeyboardTypeDefault;
  	GDTAppDelegateService.viewController.keyboardView.textContentType = nil;
@@ -57,7 +57,7 @@ index 3f360a02..b00cbe4d 100644
  	switch (p_type) {
  		case DisplayServerEnums::KEYBOARD_TYPE_DEFAULT: {
  			GDTAppDelegateService.viewController.keyboardView.keyboardType = UIKeyboardTypeDefault;
-@@ -809,7 +816,11 @@ _FORCE_INLINE_ int _convert_utf32_offset_to_utf16(const String &p_existing_text,
+@@ -815,7 +822,11 @@ _FORCE_INLINE_ int _convert_utf32_offset_to_utf16(const String &p_existing_text,
  }
  
  void DisplayServerAppleEmbedded::virtual_keyboard_hide() {
@@ -369,7 +369,7 @@ index bb7e81d3..bb7c55e1 100644
  #ifdef IOS_ENABLED
  - (void)propagateUIPreferencesToRootViewController;
 diff --git a/godot/drivers/apple_embedded/godot_view_controller.mm b/godot/drivers/apple_embedded/godot_view_controller.mm
-index d2f974a2..fe327d8d 100644
+index ed07e4b3..21cdd623 100644
 --- a/godot/drivers/apple_embedded/godot_view_controller.mm
 +++ b/godot/drivers/apple_embedded/godot_view_controller.mm
 @@ -34,7 +34,11 @@

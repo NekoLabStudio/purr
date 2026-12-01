@@ -9,6 +9,12 @@ fetches per level per pixel). Pre-composite the active mip levels into
 the unused blur_0 slice at min_glow_level resolution so tonemap performs
 a single lookup at full resolution.
 ---
+ .../renderer_rd/effects/copy_effects.cpp      | 44 ++++++++++
+ .../renderer_rd/effects/copy_effects.h        |  3 +
+ .../renderer_rd/renderer_scene_render_rd.cpp  | 52 +++++++++---
+ .../renderer_rd/shaders/effects/copy.glsl     | 81 +++++++++++++++++++
+ 4 files changed, 168 insertions(+), 12 deletions(-)
+
 diff --git a/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp b/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp
 index e2b7c001..c7d28595 100644
 --- a/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp
@@ -291,4 +297,5 @@ index c3c629f1..e5bc50fc 100644
  
  	vec4 color;
 -- 
-2.54.0
+2.54.0 (Apple Git-157)
+

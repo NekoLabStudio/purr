@@ -12,8 +12,14 @@ Add a 4-tap bilinear glow downsample mode (preserving Karis firefly
 weighting, exposure, threshold, bloom and luminance cap on the first pass)
 and use it for mip levels below min_glow_level.
 ---
+ .../renderer_rd/effects/copy_effects.cpp      | 12 +++++--
+ .../renderer_rd/effects/copy_effects.h        |  4 ++-
+ .../renderer_rd/renderer_scene_render_rd.cpp  |  4 +--
+ .../renderer_rd/shaders/effects/copy.glsl     | 32 +++++++++++++++++++
+ 4 files changed, 47 insertions(+), 5 deletions(-)
+
 diff --git a/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp b/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp
-index 8882b12b..71ceb08b 100644
+index 171bf8d5..e2b7c001 100644
 --- a/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp
 +++ b/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp
 @@ -91,6 +91,8 @@ CopyEffects::CopyEffects(BitField<RasterEffects> p_raster_effects) {
@@ -25,7 +31,7 @@ index 8882b12b..71ceb08b 100644
  		copy_modes.push_back("\n#define MODE_SIMPLE_COPY\n");
  		copy_modes.push_back("\n#define MODE_SIMPLE_COPY\n#define DST_IMAGE_8BIT\n");
  		copy_modes.push_back("\n#define MODE_SIMPLE_COPY_DEPTH\n");
-@@ -807,7 +809,7 @@ void CopyEffects::gaussian_blur_raster(RID p_source_rd_texture, RID p_dest_textu
+@@ -847,7 +849,7 @@ void CopyEffects::gaussian_blur_raster(RID p_source_rd_texture, RID p_dest_textu
  	RD::get_singleton()->draw_list_end();
  }
  
@@ -34,7 +40,7 @@ index 8882b12b..71ceb08b 100644
  	ERR_FAIL_COND_MSG(raster_effects.has_flag(RASTER_EFFECT_GAUSSIAN_BLUR), "Can't use the compute version of the gaussian glow.");
  
  	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
-@@ -817,7 +819,13 @@ void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, con
+@@ -857,7 +859,13 @@ void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, con
  
  	memset(&copy.push_constant, 0, sizeof(CopyPushConstant));
  
@@ -50,10 +56,10 @@ index 8882b12b..71ceb08b 100644
  
  	copy.push_constant.section[2] = p_size.x;
 diff --git a/godot/servers/rendering/renderer_rd/effects/copy_effects.h b/godot/servers/rendering/renderer_rd/effects/copy_effects.h
-index c1077d61..ff94b63a 100644
+index e4fa98a4..946b23a7 100644
 --- a/godot/servers/rendering/renderer_rd/effects/copy_effects.h
 +++ b/godot/servers/rendering/renderer_rd/effects/copy_effects.h
-@@ -113,6 +113,8 @@ private:
+@@ -114,6 +114,8 @@ private:
  		COPY_MODE_GAUSSIAN_COPY_8BIT,
  		COPY_MODE_GAUSSIAN_GLOW,
  		COPY_MODE_GAUSSIAN_GLOW_AUTO_EXPOSURE,
@@ -62,7 +68,7 @@ index c1077d61..ff94b63a 100644
  		COPY_MODE_SIMPLY_COPY,
  		COPY_MODE_SIMPLY_COPY_8BIT,
  		COPY_MODE_SIMPLY_COPY_DEPTH,
-@@ -376,7 +378,7 @@ public:
+@@ -385,7 +387,7 @@ public:
  
  	void gaussian_blur(RID p_source_rd_texture, RID p_texture, const Rect2i &p_region, const Size2i &p_size, bool p_8bit_dst = false);
  	void gaussian_blur_raster(RID p_source_rd_texture, RID p_dest_texture, const Rect2i &p_region, const Size2i &p_size);
@@ -72,7 +78,7 @@ index c1077d61..ff94b63a 100644
  	void gaussian_glow_upsample_raster(RID p_source_rd_texture, RID p_dest_texture, RID p_blend_texture, float p_luminance_multiplier, const Size2i &p_source_size, const Size2i &p_dest_size, float p_level, float p_base_strength, bool p_use_debanding);
  
 diff --git a/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp b/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
-index 38540f43..17d0eca7 100644
+index d42e78b6..c30ac677 100644
 --- a/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
 +++ b/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
 @@ -608,13 +608,13 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
@@ -135,4 +141,5 @@ index 292e8cea..c3c629f1 100644
  
  	vec4 color;
 -- 
-2.54.0
+2.54.0 (Apple Git-157)
+

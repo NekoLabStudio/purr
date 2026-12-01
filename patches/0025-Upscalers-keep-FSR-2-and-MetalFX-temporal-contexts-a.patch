@@ -118,7 +118,7 @@ index c4886973..0a9a7d14 100644
  	};
  
 diff --git a/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index b6be5545..12eb2537 100644
+index 028f18de..e3449219 100644
 --- a/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 @@ -91,23 +91,43 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_voxelgi()
@@ -215,7 +215,7 @@ index b6be5545..12eb2537 100644
  
  	if (!render_sdfgi_uniform_set.is_null() && RD::get_singleton()->uniform_set_is_valid(render_sdfgi_uniform_set)) {
  		RD::get_singleton()->free_rid(render_sdfgi_uniform_set);
-@@ -2631,6 +2659,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2629,6 +2657,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
  				params.exposure = exposure;
  				params.dst = rb->get_upscaled_texture(v);
  				params.jitter_offset = jitter;

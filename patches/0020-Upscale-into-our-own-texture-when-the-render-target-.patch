@@ -54,7 +54,7 @@ index 38540f43..f4e8c24a 100644
  			// If no spatial upscaler is set, we are using bilinear or nearest filtering for scaling.
  			// This is only necessary if screen-space antialiasing is active, otherwise this happens automatically during tonemapping.
 diff --git a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
-index f3958072..140ff30a 100644
+index 33153086..7001e321 100644
 --- a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
 +++ b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
 @@ -265,10 +265,9 @@ void RenderSceneBuffersRD::ensure_mfx(RendererRD::MFXSpatialEffect *p_effect) {
@@ -90,7 +90,7 @@ index f3958072..140ff30a 100644
  	// Keep some useful data, we use default values when these are 0.
  	Size2i size = p_size == Size2i(0, 0) ? internal_size : p_size;
 diff --git a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
-index 77f306b0..d8b0764a 100644
+index 48766aa9..33d8964f 100644
 --- a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
 +++ b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
 @@ -216,6 +216,12 @@ public:

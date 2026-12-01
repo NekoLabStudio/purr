@@ -19,10 +19,10 @@ Upstream: to propose.
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/godot/drivers/metal/rendering_device_driver_metal.cpp b/godot/drivers/metal/rendering_device_driver_metal.cpp
-index b86e4494..9ebb2cd4 100644
+index 5ca93905..e26d3c2e 100644
 --- a/godot/drivers/metal/rendering_device_driver_metal.cpp
 +++ b/godot/drivers/metal/rendering_device_driver_metal.cpp
-@@ -536,9 +536,11 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_shared_from_slice(Text
+@@ -534,9 +534,11 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_shared_from_slice(Text
  	};
  
  	MTL::TextureType textureType = VIEW_TYPES[src_texture->textureType()];
@@ -35,7 +35,7 @@ index b86e4494..9ebb2cd4 100644
  		} break;
  		case TEXTURE_SLICE_3D: {
  			textureType = MTL::TextureType3D;
-@@ -547,7 +549,7 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_shared_from_slice(Text
+@@ -545,7 +547,7 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_shared_from_slice(Text
  			textureType = MTL::TextureTypeCube;
  		} break;
  		case TEXTURE_SLICE_2D_ARRAY: {

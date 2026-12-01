@@ -9,6 +9,9 @@ half-resolution bilateral samples and evaluated twelve exponentials for
 every pixel on screen. Early-out on sky and rough pixels to match the trace
 cutoff.
 ---
+ .../effects/screen_space_reflection_resolve.glsl       | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
 diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_resolve.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_resolve.glsl
 index d50093f4..4b218866 100644
 --- a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_resolve.glsl
@@ -37,4 +40,5 @@ index d50093f4..4b218866 100644
  	vec2 half_tex_coord = (pixel_pos + 0.5) * 0.5;
  	vec2 bilinear_weights = fract(half_tex_coord);
 -- 
-2.54.0
+2.54.0 (Apple Git-157)
+

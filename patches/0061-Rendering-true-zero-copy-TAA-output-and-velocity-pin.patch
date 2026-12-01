@@ -11,6 +11,15 @@ Eliminates both remaining full-resolution copies per frame in TAA:
   just-written history buffer when DoF and debug draw modes are inactive,
   skipping the write_history -> internal_texture copy completely.
 ---
+ .../rendering/renderer_rd/effects/taa.cpp     | 28 +++++++++++++------
+ .../rendering/renderer_rd/effects/taa.h       |  4 +--
+ .../render_forward_clustered.cpp              |  7 ++++-
+ .../renderer_rd/renderer_scene_render_rd.cpp  | 21 ++++++++------
+ .../shaders/effects/taa_resolve.glsl          |  4 ++-
+ .../storage_rd/render_scene_buffers_rd.cpp    |  1 +
+ .../storage_rd/render_scene_buffers_rd.h      | 15 ++++++++++
+ 7 files changed, 58 insertions(+), 22 deletions(-)
+
 diff --git a/godot/servers/rendering/renderer_rd/effects/taa.cpp b/godot/servers/rendering/renderer_rd/effects/taa.cpp
 index e7141ab1..871b60ee 100644
 --- a/godot/servers/rendering/renderer_rd/effects/taa.cpp
@@ -121,7 +130,7 @@ index 43f2168c..8ab301ab 100644
  
  } // namespace RendererRD
 diff --git a/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index 9cdb882b..cbdba9ed 100644
+index 9499fd8a..a6945e90 100644
 --- a/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 @@ -2588,6 +2588,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
@@ -135,7 +144,7 @@ index 9cdb882b..cbdba9ed 100644
  	if (rb_data.is_valid() && (using_upscaling || using_taa)) {
  		if (scale_type == SCALE_FSR2) {
  			rb_data->ensure_fsr2(fsr2_effect);
-@@ -2668,7 +2672,8 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2666,7 +2670,8 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
  		} else if (using_taa) {
  			RD::get_singleton()->draw_command_begin_label("TAA");
  			RENDER_TIMESTAMP("TAA");
@@ -229,7 +238,7 @@ index c9d1d2f4..a5acfa4d 100644
  	// Get reprojected uv
  	vec2 uv_reprojected = uv + velocity;
 diff --git a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
-index 8f211b4d..a1c695dc 100644
+index a52cbd2a..075994de 100644
 --- a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
 +++ b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
 @@ -135,6 +135,7 @@ void RenderSceneBuffersRD::cleanup() {
@@ -241,7 +250,7 @@ index 8f211b4d..a1c695dc 100644
  	// Clear weight_buffer / blur textures.
  	for (WeightBuffers &weight_buffer : weight_buffers) {
 diff --git a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
-index 82074090..c7e35e7a 100644
+index 068fdde3..7dcdcab0 100644
 --- a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
 +++ b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
 @@ -96,6 +96,7 @@ private:
@@ -274,4 +283,5 @@ index 82074090..c7e35e7a 100644
  
  	void ensure_velocity();
 -- 
-2.54.0
+2.54.0 (Apple Git-157)
+

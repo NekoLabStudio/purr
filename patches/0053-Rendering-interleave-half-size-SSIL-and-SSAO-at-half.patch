@@ -14,6 +14,11 @@ Allocate RB_FINAL at half resolution when half_size is active, interleave at
 that native resolution (size_modifier = 2), and round the bounds check in
 the interleave shaders so odd dimensions never clip the final pixel.
 ---
+ .../renderer_rd/effects/ss_effects.cpp        | 25 +++++++++++--------
+ .../shaders/effects/ssao_interleave.glsl      |  2 +-
+ .../shaders/effects/ssil_interleave.glsl      |  2 +-
+ 3 files changed, 16 insertions(+), 13 deletions(-)
+
 diff --git a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp b/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
 index 6a4b78eb..b7a8e2b1 100644
 --- a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
@@ -117,4 +122,5 @@ index e22f520f..49d17773 100644
  	}
  
 -- 
-2.54.0
+2.54.0 (Apple Git-157)
+

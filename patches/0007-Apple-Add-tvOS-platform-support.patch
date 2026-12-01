@@ -152,7 +152,7 @@ index 329b4c30..ce5d7cd9 100644
 +  - "!platform/{android,ios,macos,tvos,visionos,web,windows}/**"
 +  - "platform/{android,ios,macos,tvos,visionos,web,windows}/{api,export}/*.{h,hpp,hxx,hh,c,cpp,cxx,cc}"
 diff --git a/godot/core/os/os.cpp b/godot/core/os/os.cpp
-index c722e0fa..78999034 100644
+index fabf9345..ae370ab9 100644
 --- a/godot/core/os/os.cpp
 +++ b/godot/core/os/os.cpp
 @@ -607,7 +607,7 @@ bool OS::has_feature(const String &p_feature) {
@@ -182,10 +182,10 @@ index 507302d2..4e7a1e64 100644
  	<tutorials>
  		<link title="Exporting for iOS">$DOCS_URL/tutorials/export/exporting_for_ios.html</link>
 diff --git a/godot/doc/classes/ProjectSettings.xml b/godot/doc/classes/ProjectSettings.xml
-index 6975d25b..d99a5d94 100644
+index 297077dd..0c078511 100644
 --- a/godot/doc/classes/ProjectSettings.xml
 +++ b/godot/doc/classes/ProjectSettings.xml
-@@ -959,6 +959,8 @@
+@@ -954,6 +954,8 @@
  		<member name="display/display_server/driver.macos" type="String" setter="" getter="">
  			MacOS override for [member display/display_server/driver].
  		</member>
@@ -194,7 +194,7 @@ index 6975d25b..d99a5d94 100644
  		<member name="display/display_server/driver.visionos" type="String" setter="" getter="">
  			visionOS override for [member display/display_server/driver].
  		</member>
-@@ -3393,6 +3395,8 @@
+@@ -3392,6 +3394,8 @@
  			- [code]metal[/code] (default), Metal from native drivers, only supported on Apple Silicon Macs. On Intel Macs, it will automatically fall back to [code]vulkan[/code] as Metal support is not implemented.
  			- [code]vulkan[/code], Vulkan over Metal via MoltenVK, supported on both Apple Silicon and Intel Macs.
  		</member>
@@ -323,7 +323,7 @@ index 554c159d..41206d40 100644
  		NSLog(@"iOS Simulator prior to iOS 13 does not support Metal rendering.");
  	}
 diff --git a/godot/drivers/apple_embedded/display_server_apple_embedded.mm b/godot/drivers/apple_embedded/display_server_apple_embedded.mm
-index ed3f5aa0..3f360a02 100644
+index 9bf86bd7..9c665d5a 100644
 --- a/godot/drivers/apple_embedded/display_server_apple_embedded.mm
 +++ b/godot/drivers/apple_embedded/display_server_apple_embedded.mm
 @@ -67,6 +67,15 @@
@@ -342,7 +342,7 @@ index ed3f5aa0..3f360a02 100644
  #if defined(RD_ENABLED)
  	rendering_context = nullptr;
  	rendering_device = nullptr;
-@@ -820,13 +829,19 @@ _FORCE_INLINE_ int _convert_utf32_offset_to_utf16(const String &p_existing_text,
+@@ -826,13 +835,19 @@ _FORCE_INLINE_ int _convert_utf32_offset_to_utf16(const String &p_existing_text,
  }
  
  void DisplayServerAppleEmbedded::clipboard_set(const String &p_text) {
@@ -646,7 +646,7 @@ index 1cdd6b42..bb7e81d3 100644
  @property(nonatomic, readonly, strong) GDTView *godotView;
  @property(nonatomic, readonly, strong) GDTKeyboardInputView *keyboardView;
 diff --git a/godot/drivers/apple_embedded/godot_view_controller.mm b/godot/drivers/apple_embedded/godot_view_controller.mm
-index 1c7dd1fd..5b1dc32c 100644
+index 466f6f74..1f0930ff 100644
 --- a/godot/drivers/apple_embedded/godot_view_controller.mm
 +++ b/godot/drivers/apple_embedded/godot_view_controller.mm
 @@ -37,6 +37,7 @@
@@ -732,7 +732,7 @@ index 1c7dd1fd..5b1dc32c 100644
  
  - (void)displayLoadingOverlay {
  #if !defined(VISIONOS_ENABLED)
-@@ -302,6 +328,7 @@ - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIVi
+@@ -315,6 +341,7 @@ - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIVi
  }
  #endif
  
@@ -740,7 +740,7 @@ index 1c7dd1fd..5b1dc32c 100644
  - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures {
  	if (GLOBAL_GET("display/window/ios/suppress_ui_gesture")) {
  		return UIRectEdgeAll;
-@@ -371,9 +398,11 @@ - (BOOL)prefersHomeIndicatorAutoHidden {
+@@ -384,9 +411,11 @@ - (BOOL)prefersHomeIndicatorAutoHidden {
  		return NO;
  	}
  }
@@ -752,7 +752,7 @@ index 1c7dd1fd..5b1dc32c 100644
  - (void)keyboardOnScreen:(NSNotification *)notification {
  	NSDictionary *info = notification.userInfo;
  	NSValue *value = info[UIKeyboardFrameEndUserInfoKey];
-@@ -391,5 +420,6 @@ - (void)keyboardHidden:(NSNotification *)notification {
+@@ -404,5 +433,6 @@ - (void)keyboardHidden:(NSNotification *)notification {
  		DisplayServerAppleEmbedded::get_singleton()->virtual_keyboard_set_height(0);
  	}
  }
@@ -996,10 +996,10 @@ index 3ba4168e..1ab3279d 100644
  
  	/*! @brief The GPU family.
 diff --git a/godot/drivers/metal/rendering_device_driver_metal.cpp b/godot/drivers/metal/rendering_device_driver_metal.cpp
-index 1d5efcb4..b86e4494 100644
+index f5db66ef..5ca93905 100644
 --- a/godot/drivers/metal/rendering_device_driver_metal.cpp
 +++ b/godot/drivers/metal/rendering_device_driver_metal.cpp
-@@ -2956,6 +2956,8 @@ static MetalDeviceProfile device_profile_from_properties(MetalDeviceProperties *
+@@ -2957,6 +2957,8 @@ static MetalDeviceProfile device_profile_from_properties(MetalDeviceProperties *
  	res.min_os_version = MinOsVersion(os_version.majorVersion, os_version.minorVersion, os_version.patchVersion);
  #if TARGET_OS_OSX
  	res.platform = DP::Platform::macOS;
@@ -1218,7 +1218,7 @@ index 7ab5e24b..a417ad33 100644
  	virtual String _get_iconset_dir_name() const { return "AppIcon.appiconset"; }
  
 diff --git a/godot/editor/export/export_template_manager.cpp b/godot/editor/export/export_template_manager.cpp
-index 0b9f6764..0243f089 100644
+index 0a84d828..aef1131a 100644
 --- a/godot/editor/export/export_template_manager.cpp
 +++ b/godot/editor/export/export_template_manager.cpp
 @@ -502,6 +502,11 @@ void ExportTemplateManager::_initialize_template_data() {
@@ -1291,10 +1291,10 @@ index 8570b5f1..a200d433 100644
  		ERR_FAIL_V_MSG(nullptr, vformat("Unsupported platform: %s", os_name));
  	}
 diff --git a/godot/main/main.cpp b/godot/main/main.cpp
-index 255242ef..f959b42d 100644
+index ef5696b7..98ffc8b9 100644
 --- a/godot/main/main.cpp
 +++ b/godot/main/main.cpp
-@@ -2392,6 +2392,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
+@@ -2391,6 +2391,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
  		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.linuxbsd", PROPERTY_HINT_ENUM, "vulkan"), "vulkan");
  		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.android", PROPERTY_HINT_ENUM, "vulkan"), "vulkan");
  		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.ios", PROPERTY_HINT_ENUM, "metal,vulkan"), "metal");
@@ -1302,7 +1302,7 @@ index 255242ef..f959b42d 100644
  		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.visionos", PROPERTY_HINT_ENUM, "metal"), "metal");
  		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.macos", PROPERTY_HINT_ENUM, "metal,vulkan"), "metal");
  
-@@ -2810,6 +2811,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
+@@ -2809,6 +2810,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
  	GLOBAL_DEF_NOVAL(PropertyInfo(Variant::STRING, "display/display_server/driver.linuxbsd", PROPERTY_HINT_ENUM, "default,x11,wayland,headless"), "default");
  	GLOBAL_DEF_NOVAL(PropertyInfo(Variant::STRING, "display/display_server/driver.android", PROPERTY_HINT_ENUM, "default,android,headless"), "default");
  	GLOBAL_DEF_NOVAL(PropertyInfo(Variant::STRING, "display/display_server/driver.ios", PROPERTY_HINT_ENUM, "default,iOS,headless"), "default");
@@ -2974,7 +2974,7 @@ index 00000000..5a3de81e
 +		}
 +
 +		if (err != OK || splash.is_null() || splash->is_empty()) {
-+			splash.instantiate(boot_splash_png);
++			splash.instantiate(boot_splash_png, sizeof(boot_splash_png));
 +		}
 +
 +		// Using same image for both @2x and @3x

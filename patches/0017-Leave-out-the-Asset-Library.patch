@@ -21,10 +21,10 @@ Upstream: Purr only.
  1 file changed, 1 insertion(+), 6 deletions(-)
 
 diff --git a/godot/editor/asset_library/asset_library_editor_plugin.cpp b/godot/editor/asset_library/asset_library_editor_plugin.cpp
-index 1e8d0db3..b0e20fb3 100644
+index 81bdf9f0..0aca166d 100644
 --- a/godot/editor/asset_library/asset_library_editor_plugin.cpp
 +++ b/godot/editor/asset_library/asset_library_editor_plugin.cpp
-@@ -2405,13 +2405,8 @@ EditorAssetLibrary::EditorAssetLibrary(bool p_templates_only) {
+@@ -2406,13 +2406,8 @@ EditorAssetLibrary::EditorAssetLibrary(bool p_templates_only) {
  ///////
  
  bool AssetLibraryEditorPlugin::is_available() {

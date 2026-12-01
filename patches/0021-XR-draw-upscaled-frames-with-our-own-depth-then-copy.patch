@@ -135,7 +135,7 @@ index c1077d61..e4fa98a4 100644
  	void copy_to_atlas_fb(RID p_source_rd_texture, RID p_dest_framebuffer, const Rect2 &p_uv_rect, RD::DrawListID p_draw_list, bool p_flip_y = false, bool p_panorama = false);
  	void copy_to_drawlist(RD::DrawListID p_draw_list, RD::FramebufferFormatID p_fb_format, RID p_source_rd_texture, bool p_linear = false, float p_linear_luminance_multiplier = 1.0);
 diff --git a/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp b/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp
-index 77b26d2b..8909445b 100644
+index 870bdbd5..14c03624 100644
 --- a/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp
 +++ b/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp
 @@ -893,7 +893,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
@@ -212,7 +212,7 @@ index 00000000..fcc73b89
 +#endif
 +}
 diff --git a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
-index 140ff30a..e7496271 100644
+index 7001e321..99136dc1 100644
 --- a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
 +++ b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
 @@ -293,6 +293,13 @@ bool RenderSceneBuffersRD::upscales_into_own_texture() {
@@ -260,7 +260,7 @@ index 140ff30a..e7496271 100644
  		return depth_slice;
  	} else {
 diff --git a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
-index d8b0764a..82074090 100644
+index 33d8964f..068fdde3 100644
 --- a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
 +++ b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
 @@ -220,6 +220,9 @@ public:
