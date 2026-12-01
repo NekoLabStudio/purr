@@ -1,0 +1,272 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Tue, 1 Dec 2026 19:22:00 +0000
+Subject: [PATCH] Rendering: tile-classify rough and sky pixels in SSR
+
+In half-size SSR, classify each 8x8 tile during the depth/roughness
+downsample pass into a tiny R8 tile mask recording whether any pixel in the
+tile has depth > 0 and roughness < 0.7. The SSR trace pass checks one mask
+texel per 8x8 workgroup and exits whole rough/sky tiles before touching
+depth, normal or projection matrices, and checks roughness before
+view-space reconstruction on active tiles.
+---
+ .../renderer_rd/effects/ss_effects.cpp        | 28 +++++++---
+ .../renderer_rd/effects/ss_effects.h          |  3 +-
+ .../effects/screen_space_reflection.glsl      | 17 +++++--
+ .../screen_space_reflection_downsample.glsl   | 51 +++++++++++++------
+ 4 files changed, 73 insertions(+), 26 deletions(-)
+
+diff --git a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp b/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
+index b7a8e2b1..ec61a3ce 100644
+--- a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
++++ b/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
+@@ -314,11 +314,14 @@ SSEffects::SSEffects() {
+ 		{
+ 			Vector<String> ssr_modes;
+ 			ssr_modes.push_back("\n");
++			ssr_modes.push_back("\n#define USE_TILE_MASK\n");
+ 
+ 			ssr.ssr_shader.initialize(ssr_modes);
+ 			ssr.ssr_shader_version = ssr.ssr_shader.version_create();
+ 
+-			ssr.ssr_pipeline.create_compute_pipeline(ssr.ssr_shader.version_get_shader(ssr.ssr_shader_version, 0));
++			for (uint32_t i = 0; i < 2; i++) {
++				ssr.ssr_pipelines[i].create_compute_pipeline(ssr.ssr_shader.version_get_shader(ssr.ssr_shader_version, i));
++			}
+ 		}
+ 
+ 		{
+@@ -455,7 +458,9 @@ SSEffects::~SSEffects() {
+ 		for (int i = 0; i < SCREEN_SPACE_REFLECTION_HIZ_MAX; i++) {
+ 			ssr.hiz_pipelines[i].free();
+ 		}
+-		ssr.ssr_pipeline.free();
++		for (uint32_t i = 0; i < 2; i++) {
++			ssr.ssr_pipelines[i].free();
++		}
+ 		ssr.filter_pipeline.free();
+ 		ssr.resolve_pipeline.free();
+ 
+@@ -1491,6 +1496,8 @@ void SSEffects::ssr_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
+ 
+ 	if (ssr_half_size) {
+ 		p_render_buffers->create_texture(RB_SCOPE_SSR, RB_NORMAL_ROUGHNESS, RD::DATA_FORMAT_R8G8B8A8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count);
++		Size2i tile_mask_size = Size2i(MAX(1, (p_ssr_buffers.size.width + 7) / 8), MAX(1, (p_ssr_buffers.size.height + 7) / 8));
++		p_render_buffers->create_texture(RB_SCOPE_SSR, RB_TILE_MASK, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, tile_mask_size, view_count);
+ 	}
+ 
+ 	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_HIZ, RD::DATA_FORMAT_R32_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count, p_ssr_buffers.mipmaps);
+@@ -1549,6 +1556,7 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+ 			RID source_depth_texture = p_render_buffers->get_depth_texture(v);
+ 			RID dest_depth_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_HIZ, v, 0);
+ 			RID dest_normal_roughness_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_NORMAL_ROUGHNESS, v, 0);
++			RID dest_tile_mask_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_TILE_MASK, v, 0);
+ 
+ 			Size2i parent_size = RD::get_singleton()->texture_size(source_depth_texture);
+ 			bool is_width_odd = (parent_size.width % 2) != 0;
+@@ -1571,11 +1579,12 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+ 			RD::Uniform u_source_normal_roughness(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, Vector<RID>{ nearest_sampler, p_normal_roughness_slices[v] });
+ 			RD::Uniform u_dest_depth(RD::UNIFORM_TYPE_IMAGE, 2, dest_depth_texture);
+ 			RD::Uniform u_dest_normal_roughness(RD::UNIFORM_TYPE_IMAGE, 3, dest_normal_roughness_texture);
++			RD::Uniform u_dest_tile_mask(RD::UNIFORM_TYPE_IMAGE, 4, dest_tile_mask_texture);
+ 
+ 			RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+ 
+ 			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssr.downsample_pipelines[downsample_mode].get_rid());
+-			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(downsample_shader, 0, u_source_depth, u_source_normal_roughness, u_dest_depth, u_dest_normal_roughness), 0);
++			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(downsample_shader, 0, u_source_depth, u_source_normal_roughness, u_dest_depth, u_dest_normal_roughness, u_dest_tile_mask), 0);
+ 			RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(push_constant));
+ 			RD::get_singleton()->compute_list_dispatch_threads(compute_list, push_constant.screen_size[0], push_constant.screen_size[1], 1);
+ 
+@@ -1648,12 +1657,13 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+ 
+ 	RD::get_singleton()->draw_command_begin_label("SSR Main");
+ 
+-	RID ssr_shader = ssr.ssr_shader.version_get_shader(ssr.ssr_shader_version, 0);
++	int32_t ssr_mode = ssr_half_size ? 1 : 0;
++	RID ssr_shader = ssr.ssr_shader.version_get_shader(ssr.ssr_shader_version, ssr_mode);
+ 
+ 	for (uint32_t v = 0; v < view_count; v++) {
+ 		RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+ 
+-		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssr.ssr_pipeline.get_rid());
++		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, ssr.ssr_pipelines[ssr_mode].get_rid());
+ 
+ 		ScreenSpaceReflectionPushConstant push_constant;
+ 		push_constant.screen_size[0] = p_ssr_buffers.size.width;
+@@ -1683,7 +1693,13 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+ 		RD::Uniform u_ssr(RD::UNIFORM_TYPE_IMAGE, 3, ssr_texture);
+ 		RD::Uniform u_mip_level(RD::UNIFORM_TYPE_IMAGE, 4, mip_level_texture);
+ 		RD::Uniform u_scene_data(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 5, ssr.ubo);
+-		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(ssr_shader, 0, u_last_frame, u_hiz, u_normal_roughness, u_ssr, u_mip_level, u_scene_data), 0);
++		if (ssr_half_size) {
++			RID tile_mask_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_TILE_MASK, v, 0);
++			RD::Uniform u_tile_mask(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 6, Vector<RID>{ nearest_sampler, tile_mask_texture });
++			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(ssr_shader, 0, u_last_frame, u_hiz, u_normal_roughness, u_ssr, u_mip_level, u_scene_data, u_tile_mask), 0);
++		} else {
++			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(ssr_shader, 0, u_last_frame, u_hiz, u_normal_roughness, u_ssr, u_mip_level, u_scene_data), 0);
++		}
+ 
+ 		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(push_constant));
+ 		RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_ssr_buffers.size.width, p_ssr_buffers.size.height, 1);
+diff --git a/godot/servers/rendering/renderer_rd/effects/ss_effects.h b/godot/servers/rendering/renderer_rd/effects/ss_effects.h
+index c80ac3c0..19bf97b0 100644
+--- a/godot/servers/rendering/renderer_rd/effects/ss_effects.h
++++ b/godot/servers/rendering/renderer_rd/effects/ss_effects.h
+@@ -68,6 +68,7 @@
+ #define RB_HIZ SNAME("hiz")
+ #define RB_SSR SNAME("ssr")
+ #define RB_MIP_LEVEL SNAME("mip_level")
++#define RB_TILE_MASK SNAME("tile_mask")
+ 
+ #define RB_SSCS SNAME("sscs")
+ 
+@@ -503,7 +504,7 @@ private:
+ 
+ 		ScreenSpaceReflectionShaderRD ssr_shader;
+ 		RID ssr_shader_version;
+-		PipelineDeferredRD ssr_pipeline;
++		PipelineDeferredRD ssr_pipelines[2];
+ 		RID ubo;
+ 
+ 		ScreenSpaceReflectionFilterShaderRD filter_shader;
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection.glsl
+index 70971828..648889d0 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection.glsl
+@@ -19,6 +19,9 @@ layout(set = 0, binding = 5, std140) uniform SceneData {
+ 	vec4 eye_offset[2];
+ }
+ scene_data;
++#ifdef USE_TILE_MASK
++layout(set = 0, binding = 6) uniform sampler2D source_tile_mask;
++#endif
+ 
+ layout(push_constant, std430) uniform Params {
+ 	ivec2 screen_size;
+@@ -101,6 +104,14 @@ void main() {
+ 		return;
+ 	}
+ 
++#ifdef USE_TILE_MASK
++	if (texelFetch(source_tile_mask, ivec2(gl_WorkGroupID.xy), 0).r == 0.0) {
++		imageStore(output_color, pixel_pos, vec4(0.0));
++		imageStore(output_mip_level, pixel_pos, vec4(0.0));
++		return;
++	}
++#endif
++
+ 	vec4 color = vec4(0.0);
+ 	float mip_level = 0.0;
+ 
+@@ -110,10 +121,7 @@ void main() {
+ 
+ 	bool should_trace = screen_pos.z != 0.0;
+ 	if (should_trace) {
+-		vec3 pos = compute_view_pos(screen_pos);
+-
+ 		vec4 normal_roughness = texelFetch(source_normal_roughness, pixel_pos, 0);
+-		vec3 normal = normalize(normal_roughness.xyz * 2.0 - 1.0);
+ 		float roughness = normal_roughness.w;
+ 		if (roughness > 0.5) {
+ 			roughness = 1.0 - roughness;
+@@ -128,6 +136,9 @@ void main() {
+ 			return;
+ 		}
+ 
++		vec3 pos = compute_view_pos(screen_pos);
++		vec3 normal = normalize(normal_roughness.xyz * 2.0 - 1.0);
++
+ 		vec3 geom_normal = normalize(compute_geometric_normal(pixel_pos, screen_pos.z, pos, 0.5));
+ 
+ 		// Add a small bias towards the geometry normal to prevent self intersections.
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_downsample.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_downsample.glsl
+index 712623d7..f3fa3cf6 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_downsample.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_downsample.glsl
+@@ -10,6 +10,7 @@ layout(set = 0, binding = 0) uniform sampler2D source_depth;
+ layout(set = 0, binding = 1) uniform sampler2D source_normal_roughness;
+ layout(r32f, set = 0, binding = 2) uniform restrict writeonly image2D dest_depth;
+ layout(rgba8, set = 0, binding = 3) uniform restrict writeonly image2D dest_normal_roughness;
++layout(r8, set = 0, binding = 4) uniform restrict writeonly image2D dest_tile_mask;
+ 
+ layout(push_constant, std430) uniform Params {
+ 	ivec2 screen_size;
+@@ -17,6 +18,8 @@ layout(push_constant, std430) uniform Params {
+ }
+ params;
+ 
++shared uint tile_reflective;
++
+ void get_sample(ivec2 sample_pos, inout float depth, inout ivec2 winner_sample_pos) {
+ 	float sample_depth = texelFetch(source_depth, sample_pos, 0).x;
+ 
+@@ -27,33 +30,49 @@ void get_sample(ivec2 sample_pos, inout float depth, inout ivec2 winner_sample_p
+ }
+ 
+ void main() {
++	if (gl_LocalInvocationIndex == 0u) {
++		tile_reflective = 0u;
++	}
++	barrier();
++
+ 	ivec2 pixel_pos = ivec2(gl_GlobalInvocationID.xy);
+ 
+-	if (any(greaterThanEqual(pixel_pos, params.screen_size))) {
+-		return;
+-	}
++	if (all(lessThan(pixel_pos, params.screen_size))) {
++		ivec2 sample_pos = pixel_pos * 2 + ivec2(0, 0);
++		float depth = texelFetch(source_depth, sample_pos, 0).x;
+ 
+-	ivec2 sample_pos = pixel_pos * 2 + ivec2(0, 0);
+-	float depth = texelFetch(source_depth, sample_pos, 0).x;
+-
+-	get_sample(pixel_pos * 2 + ivec2(1, 0), depth, sample_pos);
+-	get_sample(pixel_pos * 2 + ivec2(0, 1), depth, sample_pos);
+-	get_sample(pixel_pos * 2 + ivec2(1, 1), depth, sample_pos);
++		get_sample(pixel_pos * 2 + ivec2(1, 0), depth, sample_pos);
++		get_sample(pixel_pos * 2 + ivec2(0, 1), depth, sample_pos);
++		get_sample(pixel_pos * 2 + ivec2(1, 1), depth, sample_pos);
+ 
+ #ifdef MODE_ODD_WIDTH
+-	get_sample(pixel_pos * 2 + ivec2(2, 0), depth, sample_pos);
+-	get_sample(pixel_pos * 2 + ivec2(2, 1), depth, sample_pos);
++		get_sample(pixel_pos * 2 + ivec2(2, 0), depth, sample_pos);
++		get_sample(pixel_pos * 2 + ivec2(2, 1), depth, sample_pos);
+ #endif
+ 
+ #ifdef MODE_ODD_HEIGHT
+-	get_sample(pixel_pos * 2 + ivec2(0, 2), depth, sample_pos);
+-	get_sample(pixel_pos * 2 + ivec2(1, 2), depth, sample_pos);
++		get_sample(pixel_pos * 2 + ivec2(0, 2), depth, sample_pos);
++		get_sample(pixel_pos * 2 + ivec2(1, 2), depth, sample_pos);
+ #endif
+ 
+ #if defined(MODE_ODD_WIDTH) && defined(MODE_ODD_HEIGHT)
+-	get_sample(pixel_pos * 2 + ivec2(2, 2), depth, sample_pos);
++		get_sample(pixel_pos * 2 + ivec2(2, 2), depth, sample_pos);
+ #endif
+ 
+-	imageStore(dest_depth, pixel_pos, vec4(depth, 0.0, 0.0, 0.0));
+-	imageStore(dest_normal_roughness, pixel_pos, texelFetch(source_normal_roughness, sample_pos, 0));
++		vec4 normal_roughness = texelFetch(source_normal_roughness, sample_pos, 0);
++		imageStore(dest_depth, pixel_pos, vec4(depth, 0.0, 0.0, 0.0));
++		imageStore(dest_normal_roughness, pixel_pos, normal_roughness);
++
++		if (depth > 0.0) {
++			float roughness = normal_roughness.w > 0.5 ? (1.0 - normal_roughness.w) : normal_roughness.w;
++			if (roughness < 0.7 * (127.0 / 255.0)) {
++				tile_reflective = 1u;
++			}
++		}
++	}
++
++	barrier();
++	if (gl_LocalInvocationIndex == 0u) {
++		imageStore(dest_tile_mask, ivec2(gl_WorkGroupID.xy), vec4(float(tile_reflective), 0.0, 0.0, 0.0));
++	}
+ }
+-- 
+2.54.0 (Apple Git-157)
+

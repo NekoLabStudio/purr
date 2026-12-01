@@ -26,7 +26,7 @@ Upstream: Purr only (Godot's own mirror list is right for Godot).
  1 file changed, 18 insertions(+), 17 deletions(-)
 
 diff --git a/godot/editor/export/export_template_manager.cpp b/godot/editor/export/export_template_manager.cpp
-index 0243f089..58b6d980 100644
+index aef1131a..515c17f5 100644
 --- a/godot/editor/export/export_template_manager.cpp
 +++ b/godot/editor/export/export_template_manager.cpp
 @@ -69,28 +69,29 @@ void ExportTemplateManager::_request_mirrors() {

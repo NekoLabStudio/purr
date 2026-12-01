@@ -51,7 +51,7 @@ Upstream: Purr only (changes Godot's default).
  19 files changed, 272 insertions(+), 8 deletions(-)
 
 diff --git a/godot/doc/classes/Environment.xml b/godot/doc/classes/Environment.xml
-index ca9d1407..5faae11a 100644
+index a7b920a7..10cf2c26 100644
 --- a/godot/doc/classes/Environment.xml
 +++ b/godot/doc/classes/Environment.xml
 @@ -323,15 +323,27 @@

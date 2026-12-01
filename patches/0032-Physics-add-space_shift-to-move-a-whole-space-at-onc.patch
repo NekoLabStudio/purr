@@ -165,7 +165,7 @@ index 7c0af910..87b51b9d 100644
  	void _exceptions_changed();
  	void _axis_lock_changed();
 diff --git a/godot/modules/jolt_physics/objects/jolt_object_3d.h b/godot/modules/jolt_physics/objects/jolt_object_3d.h
-index 2206b379..0e971d93 100644
+index 54e4f7df..84d9e614 100644
 --- a/godot/modules/jolt_physics/objects/jolt_object_3d.h
 +++ b/godot/modules/jolt_physics/objects/jolt_object_3d.h
 @@ -88,6 +88,12 @@ protected:

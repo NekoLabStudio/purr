@@ -26,10 +26,10 @@ about 8% of the GPU's frame.
  7 files changed, 119 insertions(+), 20 deletions(-)
 
 diff --git a/godot/doc/classes/ProjectSettings.xml b/godot/doc/classes/ProjectSettings.xml
-index d99a5d94..1c295f85 100644
+index 0c078511..8260263d 100644
 --- a/godot/doc/classes/ProjectSettings.xml
 +++ b/godot/doc/classes/ProjectSettings.xml
-@@ -3193,6 +3193,9 @@
+@@ -3192,6 +3192,9 @@
  		<member name="rendering/lights_and_shadows/directional_shadow/16_bits" type="bool" setter="" getter="" default="true">
  			Use 16 bits for the directional shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
  		</member>
@@ -40,10 +40,10 @@ index d99a5d94..1c295f85 100644
  			The directional shadow's size in pixels. Higher values will result in sharper shadows, at the cost of performance. The value is rounded up to the nearest power of 2.
  		</member>
 diff --git a/godot/drivers/gles3/rasterizer_scene_gles3.cpp b/godot/drivers/gles3/rasterizer_scene_gles3.cpp
-index a3843b58..1d9d23f4 100644
+index 1f6c5743..4eef5417 100644
 --- a/godot/drivers/gles3/rasterizer_scene_gles3.cpp
 +++ b/godot/drivers/gles3/rasterizer_scene_gles3.cpp
-@@ -2403,6 +2403,12 @@ void RasterizerSceneGLES3::_render_shadow_pass(RID p_light, RID p_shadow_atlas,
+@@ -2413,6 +2413,12 @@ void RasterizerSceneGLES3::_render_shadow_pass(RID p_light, RID p_shadow_atlas,
  	RasterizerUtilGLES3::clear_depth(0.0);
  	if (needs_clear) {
  		glClear(GL_DEPTH_BUFFER_BIT);
@@ -86,7 +86,7 @@ index 21dec131..24aa37f5 100644
  
  void LightStorage::directional_shadow_atlas_set_size(int p_size, bool p_16_bits) {
 diff --git a/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index 12eb2537..9cdb882b 100644
+index e3449219..9499fd8a 100644
 --- a/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 @@ -1669,10 +1669,8 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
@@ -111,7 +111,7 @@ index 12eb2537..9cdb882b 100644
  		//render positional shadows
  		for (uint32_t i = 0; i < p_render_data->shadows.size(); i++) {
 diff --git a/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp b/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp
-index b90e5b5c..bb6846ea 100644
+index d2801b71..876cea62 100644
 --- a/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp
 +++ b/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp
 @@ -829,10 +829,8 @@ void RenderForwardMobile::_pre_opaque_render(RenderDataRD *p_render_data) {

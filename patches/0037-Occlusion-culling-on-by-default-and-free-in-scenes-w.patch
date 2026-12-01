@@ -15,10 +15,10 @@ so having it on costs nothing until then.
  3 files changed, 13 insertions(+), 4 deletions(-)
 
 diff --git a/godot/doc/classes/ProjectSettings.xml b/godot/doc/classes/ProjectSettings.xml
-index 1c295f85..d042f2f9 100644
+index 8260263d..bd82cfa1 100644
 --- a/godot/doc/classes/ProjectSettings.xml
 +++ b/godot/doc/classes/ProjectSettings.xml
-@@ -3302,9 +3302,9 @@
+@@ -3301,9 +3301,9 @@
  			The number of occlusion rays traced per CPU thread. Higher values will result in more accurate occlusion culling, at the cost of higher CPU usage. The occlusion culling buffer's pixel count is roughly equal to [code]occlusion_rays_per_thread * number_of_logical_cpu_cores[/code], so it will depend on the system's CPU. Therefore, CPUs with fewer cores will use a lower resolution to attempt keeping performance costs even across devices. See also [member rendering/occlusion_culling/bvh_build_quality].
  			[b]Note:[/b] This property is only read when the project starts. To adjust the number of occlusion rays traced per thread at runtime, use [method RenderingServer.viewport_set_occlusion_rays_per_thread].
  		</member>

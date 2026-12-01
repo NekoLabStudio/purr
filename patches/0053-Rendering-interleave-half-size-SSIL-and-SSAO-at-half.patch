@@ -1,0 +1,126 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Tue, 1 Dec 2026 17:55:00 +0000
+Subject: [PATCH] Rendering: interleave half-size SSIL and SSAO at half
+ resolution
+
+When ssil/half_size or ssao/half_size is enabled, the four deinterleaved
+buffers together already represent half resolution ((W+1)/2 x (H+1)/2).
+Allocating RB_FINAL at full resolution and interleaving at full resolution
+dispatched four times as many threads and four times the VRAM for data that
+the clustered scene shader already samples with a linear filter.
+
+Allocate RB_FINAL at half resolution when half_size is active, interleave at
+that native resolution (size_modifier = 2), and round the bounds check in
+the interleave shaders so odd dimensions never clip the final pixel.
+---
+ .../renderer_rd/effects/ss_effects.cpp        | 25 +++++++++++--------
+ .../shaders/effects/ssao_interleave.glsl      |  2 +-
+ .../shaders/effects/ssil_interleave.glsl      |  2 +-
+ 3 files changed, 16 insertions(+), 13 deletions(-)
+
+diff --git a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp b/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
+index 6a4b78eb..b7a8e2b1 100644
+--- a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
++++ b/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
+@@ -738,8 +738,9 @@ void SSEffects::ssil_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers
+ 	// These are automatically cached and cleaned up when our viewport resizes
+ 	// or when our viewport gets destroyed.
+ 
++	Size2i final_size = p_ssil_buffers.half_size ? Size2i((p_settings.full_screen_size.x + 1) / 2, (p_settings.full_screen_size.y + 1) / 2) : p_settings.full_screen_size;
+ 	if (!p_render_buffers->has_texture(RB_SCOPE_SSIL, RB_FINAL)) { // We don't strictly have to check if it exists but we only want to clear it when we create it...
+-		RID final = p_render_buffers->create_texture(RB_SCOPE_SSIL, RB_FINAL, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT);
++		RID final = p_render_buffers->create_texture(RB_SCOPE_SSIL, RB_FINAL, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT, RD::TEXTURE_SAMPLES_1, final_size);
+ 		RD::get_singleton()->texture_clear(final, Color(0, 0, 0, 0), 0, 1, 0, view_count);
+ 	}
+ 
+@@ -1030,10 +1031,11 @@ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_rende
+ 
+ 	{
+ 		RD::get_singleton()->draw_command_begin_label("Interleave Buffers");
++		Size2i final_size = ssil_half_size ? Size2i((p_settings.full_screen_size.x + 1) / 2, (p_settings.full_screen_size.y + 1) / 2) : p_settings.full_screen_size;
+ 		ssil.interleave_push_constant.inv_sharpness = 1.0 - p_settings.sharpness;
+-		ssil.interleave_push_constant.pixel_size[0] = 1.0 / p_settings.full_screen_size.x;
+-		ssil.interleave_push_constant.pixel_size[1] = 1.0 / p_settings.full_screen_size.y;
+-		ssil.interleave_push_constant.size_modifier = uint32_t(ssil_half_size ? 4 : 2);
++		ssil.interleave_push_constant.pixel_size[0] = 1.0 / final_size.x;
++		ssil.interleave_push_constant.pixel_size[1] = 1.0 / final_size.y;
++		ssil.interleave_push_constant.size_modifier = 2;
+ 
+ 		int interleave_pipeline = SSIL_INTERLEAVE_HALF;
+ 		if (ssil_quality == RSE::ENV_SSIL_QUALITY_LOW) {
+@@ -1063,7 +1065,7 @@ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_rende
+ 
+ 		RD::get_singleton()->compute_list_set_push_constant(compute_list, &ssil.interleave_push_constant, sizeof(SSILInterleavePushConstant));
+ 
+-		RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_settings.full_screen_size.x, p_settings.full_screen_size.y, 1);
++		RD::get_singleton()->compute_list_dispatch_threads(compute_list, final_size.x, final_size.y, 1);
+ 		RD::get_singleton()->draw_command_end_label(); // Interleave
+ 	}
+ 
+@@ -1156,7 +1158,8 @@ void SSEffects::ssao_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers
+ 	p_render_buffers->create_texture(RB_SCOPE_SSAO, RB_DEINTERLEAVED_PONG, RD::DATA_FORMAT_R8G8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, full_size, 4 * view_count);
+ 	p_render_buffers->create_texture(RB_SCOPE_SSAO, RB_IMPORTANCE_MAP, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, half_size);
+ 	p_render_buffers->create_texture(RB_SCOPE_SSAO, RB_IMPORTANCE_PONG, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, half_size);
+-	p_render_buffers->create_texture(RB_SCOPE_SSAO, RB_FINAL, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1);
++	Size2i final_size = p_ssao_buffers.half_size ? Size2i((p_settings.full_screen_size.x + 1) / 2, (p_settings.full_screen_size.y + 1) / 2) : p_settings.full_screen_size;
++	p_render_buffers->create_texture(RB_SCOPE_SSAO, RB_FINAL, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, final_size);
+ }
+ 
+ void SSEffects::generate_ssao(Ref<RenderSceneBuffersRD> p_render_buffers, SSAORenderBuffers &p_ssao_buffers, uint32_t p_view, RID p_normal_buffer, const Projection &p_projection, const SSAOSettings &p_settings) {
+@@ -1411,13 +1414,13 @@ void SSEffects::generate_ssao(Ref<RenderSceneBuffersRD> p_render_buffers, SSAORe
+ 
+ 	/* FOURTH PASS */
+ 	// Interleave buffers
+-	// back to full size
+ 	{
+ 		RD::get_singleton()->draw_command_begin_label("Interleave Buffers");
++		Size2i final_size = ssao_half_size ? Size2i((p_settings.full_screen_size.x + 1) / 2, (p_settings.full_screen_size.y + 1) / 2) : p_settings.full_screen_size;
+ 		ssao.interleave_push_constant.inv_sharpness = 1.0 - p_settings.sharpness;
+-		ssao.interleave_push_constant.pixel_size[0] = 1.0 / p_settings.full_screen_size.x;
+-		ssao.interleave_push_constant.pixel_size[1] = 1.0 / p_settings.full_screen_size.y;
+-		ssao.interleave_push_constant.size_modifier = uint32_t(ssao_half_size ? 4 : 2);
++		ssao.interleave_push_constant.pixel_size[0] = 1.0 / final_size.x;
++		ssao.interleave_push_constant.pixel_size[1] = 1.0 / final_size.y;
++		ssao.interleave_push_constant.size_modifier = 2;
+ 
+ 		shader = ssao.interleave_shader.version_get_shader(ssao.interleave_shader_version, 0);
+ 
+@@ -1444,7 +1447,7 @@ void SSEffects::generate_ssao(Ref<RenderSceneBuffersRD> p_render_buffers, SSAORe
+ 
+ 		RD::get_singleton()->compute_list_set_push_constant(compute_list, &ssao.interleave_push_constant, sizeof(SSAOInterleavePushConstant));
+ 
+-		RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_settings.full_screen_size.x, p_settings.full_screen_size.y, 1);
++		RD::get_singleton()->compute_list_dispatch_threads(compute_list, final_size.x, final_size.y, 1);
+ 		RD::get_singleton()->draw_command_end_label(); // Interleave
+ 	}
+ 	RD::get_singleton()->draw_command_end_label(); //SSAO
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/ssao_interleave.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/ssao_interleave.glsl
+index 9b5b7d70..0387c45d 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/ssao_interleave.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/ssao_interleave.glsl
+@@ -47,7 +47,7 @@ vec4 unpack_edges(float p_packed_val) {
+ 
+ void main() {
+ 	ivec2 ssC = ivec2(gl_GlobalInvocationID.xy);
+-	if (any(greaterThanEqual(ssC, ivec2(1.0 / params.pixel_size)))) { //too large, do nothing
++	if (any(greaterThanEqual(ssC, ivec2(round(1.0 / params.pixel_size))))) { //too large, do nothing
+ 		return;
+ 	}
+ 
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/ssil_interleave.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/ssil_interleave.glsl
+index e22f520f..49d17773 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/ssil_interleave.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/ssil_interleave.glsl
+@@ -50,7 +50,7 @@ vec4 unpack_edges(float p_packed_val) {
+ 
+ void main() {
+ 	ivec2 ssC = ivec2(gl_GlobalInvocationID.xy);
+-	if (any(greaterThanEqual(ssC, ivec2(1.0 / params.pixel_size)))) { //too large, do nothing
++	if (any(greaterThanEqual(ssC, ivec2(round(1.0 / params.pixel_size))))) { //too large, do nothing
+ 		return;
+ 	}
+ 
+-- 
+2.54.0 (Apple Git-157)
+

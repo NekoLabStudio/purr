@@ -29,7 +29,7 @@ index 2133823f..33291af3 100644
  	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "user_data/accessible_from_files_app"), false));
  	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "user_data/accessible_from_itunes_sharing"), false));
 diff --git a/godot/editor/export/editor_export_platform_pc.cpp b/godot/editor/export/editor_export_platform_pc.cpp
-index fcdc0593..e68ce34d 100644
+index 66d61532..fe8d8763 100644
 --- a/godot/editor/export/editor_export_platform_pc.cpp
 +++ b/godot/editor/export/editor_export_platform_pc.cpp
 @@ -69,7 +69,8 @@ void EditorExportPlatformPC::get_export_options(List<ExportOption> *r_options) c
@@ -43,7 +43,7 @@ index fcdc0593..e68ce34d 100644
  
  String EditorExportPlatformPC::get_export_option_warning(const EditorExportPreset *p_preset, const StringName &p_name) const {
 diff --git a/godot/platform/android/export/export_plugin.cpp b/godot/platform/android/export/export_plugin.cpp
-index 8f49df7d..7325d43d 100644
+index b0250ddc..82f5427f 100644
 --- a/godot/platform/android/export/export_plugin.cpp
 +++ b/godot/platform/android/export/export_plugin.cpp
 @@ -2197,7 +2197,8 @@ void EditorExportPlatformAndroid::get_export_options(List<ExportOption> *r_optio
@@ -57,10 +57,10 @@ index 8f49df7d..7325d43d 100644
  #ifndef XR_DISABLED
  	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "xr_features/xr_mode", PROPERTY_HINT_ENUM, "Regular,OpenXR"), XR_MODE_REGULAR, false, true));
 diff --git a/godot/platform/macos/export/export_plugin.cpp b/godot/platform/macos/export/export_plugin.cpp
-index 4a908ef2..88578901 100644
+index 2e15af29..42bae553 100644
 --- a/godot/platform/macos/export/export_plugin.cpp
 +++ b/godot/platform/macos/export/export_plugin.cpp
-@@ -496,7 +496,8 @@ void EditorExportPlatformMacOS::get_export_options(List<ExportOption> *r_options
+@@ -500,7 +500,8 @@ void EditorExportPlatformMacOS::get_export_options(List<ExportOption> *r_options
  	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "application/export_angle", PROPERTY_HINT_ENUM, "Auto,Yes,No"), 0, true));
  	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "display/high_res"), true));
  

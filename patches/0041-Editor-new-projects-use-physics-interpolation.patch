@@ -13,10 +13,10 @@ with it on.
  1 file changed, 1 insertion(+)
 
 diff --git a/godot/editor/editor_node.cpp b/godot/editor/editor_node.cpp
-index b31b17a7..ca54f57c 100644
+index 2fb7e6c4..f74843e7 100644
 --- a/godot/editor/editor_node.cpp
 +++ b/godot/editor/editor_node.cpp
-@@ -8519,6 +8519,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
+@@ -8574,6 +8574,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
  	settings["gui/common/auto_focus_strategy"] = Control::AutoFocusStrategy::STRATEGY_BALLOON;
  	settings["input_devices/joypads/ignore_joypad_on_unfocused_application"] = true;
  	settings["physics/3d/physics_engine"] = PhysicsServer3DManager::JOLT_PHYSICS_NAME;

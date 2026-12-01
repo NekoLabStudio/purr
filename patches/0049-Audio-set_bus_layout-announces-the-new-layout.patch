@@ -21,7 +21,7 @@ saved bus volume is in effect again (Purr's samples/options).
  1 file changed, 3 insertions(+)
 
 diff --git a/godot/servers/audio/audio_server.cpp b/godot/servers/audio/audio_server.cpp
-index d5f542b0..e642ca12 100644
+index a7122746..44c614eb 100644
 --- a/godot/servers/audio/audio_server.cpp
 +++ b/godot/servers/audio/audio_server.cpp
 @@ -1648,6 +1648,9 @@ void AudioServer::set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout) {

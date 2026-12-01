@@ -108,10 +108,10 @@ index 96bfbc7a..d9a7bb45 100644
  	Variant get_option(const StringName &p_name) const;
  };
 diff --git a/godot/platform/macos/export/export_plugin.cpp b/godot/platform/macos/export/export_plugin.cpp
-index ecadaff5..705ce7e0 100644
+index 8ef59138..966b9522 100644
 --- a/godot/platform/macos/export/export_plugin.cpp
 +++ b/godot/platform/macos/export/export_plugin.cpp
-@@ -2498,6 +2498,27 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
+@@ -2573,6 +2573,27 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
  		Vector<SharedObject> shared_objects;
  		err = save_pack(p_preset, p_debug, pack_path, &shared_objects);
  

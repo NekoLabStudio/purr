@@ -1,0 +1,145 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Tue, 1 Dec 2026 19:20:00 +0000
+Subject: [PATCH] Rendering: fast-downsample unused high-res glow levels
+
+When an Environment leaves lower glow mip levels at 0 (for example glow
+starting at level 3), the clustered compute glow pass still ran a full
+shared-memory 9x9 separable Gaussian blur on the half-res and quarter-res
+mips even though tonemap never samples them.
+
+Add a 4-tap bilinear glow downsample mode (preserving Karis firefly
+weighting, exposure, threshold, bloom and luminance cap on the first pass)
+and use it for mip levels below min_glow_level.
+---
+ .../renderer_rd/effects/copy_effects.cpp      | 12 +++++--
+ .../renderer_rd/effects/copy_effects.h        |  4 ++-
+ .../renderer_rd/renderer_scene_render_rd.cpp  |  4 +--
+ .../renderer_rd/shaders/effects/copy.glsl     | 32 +++++++++++++++++++
+ 4 files changed, 47 insertions(+), 5 deletions(-)
+
+diff --git a/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp b/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp
+index 171bf8d5..e2b7c001 100644
+--- a/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp
++++ b/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp
+@@ -91,6 +91,8 @@ CopyEffects::CopyEffects(BitField<RasterEffects> p_raster_effects) {
+ 		copy_modes.push_back("\n#define MODE_GAUSSIAN_BLUR\n#define DST_IMAGE_8BIT\n");
+ 		copy_modes.push_back("\n#define MODE_GAUSSIAN_BLUR\n#define MODE_GLOW\n");
+ 		copy_modes.push_back("\n#define MODE_GAUSSIAN_BLUR\n#define MODE_GLOW\n#define GLOW_USE_AUTO_EXPOSURE\n");
++		copy_modes.push_back("\n#define MODE_GLOW_DOWNSAMPLE\n");
++		copy_modes.push_back("\n#define MODE_GLOW_DOWNSAMPLE\n#define GLOW_USE_AUTO_EXPOSURE\n");
+ 		copy_modes.push_back("\n#define MODE_SIMPLE_COPY\n");
+ 		copy_modes.push_back("\n#define MODE_SIMPLE_COPY\n#define DST_IMAGE_8BIT\n");
+ 		copy_modes.push_back("\n#define MODE_SIMPLE_COPY_DEPTH\n");
+@@ -847,7 +849,7 @@ void CopyEffects::gaussian_blur_raster(RID p_source_rd_texture, RID p_dest_textu
+ 	RD::get_singleton()->draw_list_end();
+ }
+ 
+-void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, const Size2i &p_size, float p_strength, bool p_first_pass, float p_luminance_cap, float p_exposure, float p_bloom, float p_hdr_bleed_threshold, float p_hdr_bleed_scale, RID p_auto_exposure, float p_auto_exposure_scale) {
++void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, const Size2i &p_size, float p_strength, bool p_first_pass, float p_luminance_cap, float p_exposure, float p_bloom, float p_hdr_bleed_threshold, float p_hdr_bleed_scale, RID p_auto_exposure, float p_auto_exposure_scale, bool p_fast_downsample) {
+ 	ERR_FAIL_COND_MSG(raster_effects.has_flag(RASTER_EFFECT_GAUSSIAN_BLUR), "Can't use the compute version of the gaussian glow.");
+ 
+ 	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+@@ -857,7 +859,13 @@ void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, con
+ 
+ 	memset(&copy.push_constant, 0, sizeof(CopyPushConstant));
+ 
+-	CopyMode copy_mode = p_first_pass && p_auto_exposure.is_valid() ? COPY_MODE_GAUSSIAN_GLOW_AUTO_EXPOSURE : COPY_MODE_GAUSSIAN_GLOW;
++	bool use_auto_exposure = p_first_pass && p_auto_exposure.is_valid();
++	CopyMode copy_mode;
++	if (p_fast_downsample) {
++		copy_mode = use_auto_exposure ? COPY_MODE_GAUSSIAN_GLOW_DOWNSAMPLE_AUTO_EXPOSURE : COPY_MODE_GAUSSIAN_GLOW_DOWNSAMPLE;
++	} else {
++		copy_mode = use_auto_exposure ? COPY_MODE_GAUSSIAN_GLOW_AUTO_EXPOSURE : COPY_MODE_GAUSSIAN_GLOW;
++	}
+ 	uint32_t base_flags = 0;
+ 
+ 	copy.push_constant.section[2] = p_size.x;
+diff --git a/godot/servers/rendering/renderer_rd/effects/copy_effects.h b/godot/servers/rendering/renderer_rd/effects/copy_effects.h
+index e4fa98a4..946b23a7 100644
+--- a/godot/servers/rendering/renderer_rd/effects/copy_effects.h
++++ b/godot/servers/rendering/renderer_rd/effects/copy_effects.h
+@@ -114,6 +114,8 @@ private:
+ 		COPY_MODE_GAUSSIAN_COPY_8BIT,
+ 		COPY_MODE_GAUSSIAN_GLOW,
+ 		COPY_MODE_GAUSSIAN_GLOW_AUTO_EXPOSURE,
++		COPY_MODE_GAUSSIAN_GLOW_DOWNSAMPLE,
++		COPY_MODE_GAUSSIAN_GLOW_DOWNSAMPLE_AUTO_EXPOSURE,
+ 		COPY_MODE_SIMPLY_COPY,
+ 		COPY_MODE_SIMPLY_COPY_8BIT,
+ 		COPY_MODE_SIMPLY_COPY_DEPTH,
+@@ -385,7 +387,7 @@ public:
+ 
+ 	void gaussian_blur(RID p_source_rd_texture, RID p_texture, const Rect2i &p_region, const Size2i &p_size, bool p_8bit_dst = false);
+ 	void gaussian_blur_raster(RID p_source_rd_texture, RID p_dest_texture, const Rect2i &p_region, const Size2i &p_size);
+-	void gaussian_glow(RID p_source_rd_texture, RID p_back_texture, const Size2i &p_size, float p_strength = 1.0, bool p_first_pass = false, float p_luminance_cap = 16.0, float p_exposure = 1.0, float p_bloom = 0.0, float p_hdr_bleed_threshold = 1.0, float p_hdr_bleed_scale = 1.0, RID p_auto_exposure = RID(), float p_auto_exposure_scale = 1.0);
++	void gaussian_glow(RID p_source_rd_texture, RID p_back_texture, const Size2i &p_size, float p_strength = 1.0, bool p_first_pass = false, float p_luminance_cap = 16.0, float p_exposure = 1.0, float p_bloom = 0.0, float p_hdr_bleed_threshold = 1.0, float p_hdr_bleed_scale = 1.0, RID p_auto_exposure = RID(), float p_auto_exposure_scale = 1.0, bool p_fast_downsample = false);
+ 	void gaussian_glow_downsample_raster(RID p_source_rd_texture, RID p_dest_texture, float p_luminance_multiplier, const Size2i &p_size, float p_strength = 1.0, bool p_first_pass = false, float p_luminance_cap = 16.0, float p_exposure = 1.0, float p_bloom = 0.0, float p_hdr_bleed_threshold = 1.0, float p_hdr_bleed_scale = 1.0);
+ 	void gaussian_glow_upsample_raster(RID p_source_rd_texture, RID p_dest_texture, RID p_blend_texture, float p_luminance_multiplier, const Size2i &p_source_size, const Size2i &p_dest_size, float p_level, float p_base_strength, bool p_use_debanding);
+ 
+diff --git a/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp b/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
+index d42e78b6..c30ac677 100644
+--- a/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
++++ b/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
+@@ -608,13 +608,13 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
+ 				Size2i vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
+ 				RID source = rb->get_internal_texture(l);
+ 				RID dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, 0);
+-				copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment), true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment), luminance_texture, auto_exposure_scale);
++				copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment), true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment), luminance_texture, auto_exposure_scale, 0 < min_glow_level);
+ 
+ 				for (int i = 1; i < (max_glow_index + 1); i++) {
+ 					source = dest;
+ 					vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, i);
+ 					dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, i);
+-					copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment));
++					copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment), false, 16.0, 1.0, 0.0, 1.0, 1.0, RID(), 1.0, i < min_glow_level);
+ 				}
+ 			}
+ 			RD::get_singleton()->draw_command_end_label();
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/copy.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/copy.glsl
+index 292e8cea..c3c629f1 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/copy.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/copy.glsl
+@@ -204,6 +204,38 @@ void main() {
+ 
+ #endif // MODE_GAUSSIAN_BLUR
+ 
++#ifdef MODE_GLOW_DOWNSAMPLE
++
++	vec2 uv = (vec2(pos) + 0.5) / vec2(params.section.zw);
++	vec2 half_texel = 0.25 / vec2(params.section.zw);
++	vec4 c0 = textureLod(source_color, uv + vec2(-half_texel.x, -half_texel.y), 0.0);
++	vec4 c1 = textureLod(source_color, uv + vec2(half_texel.x, -half_texel.y), 0.0);
++	vec4 c2 = textureLod(source_color, uv + vec2(-half_texel.x, half_texel.y), 0.0);
++	vec4 c3 = textureLod(source_color, uv + vec2(half_texel.x, half_texel.y), 0.0);
++	vec4 color;
++	if (bool(params.flags & FLAG_GLOW_FIRST_PASS)) {
++		vec3 tonemap_col = vec3(0.299, 0.587, 0.114) / max(params.glow_luminance_cap, 6.0);
++		c0 /= 1.0 + dot(c0.rgb, tonemap_col);
++		c1 /= 1.0 + dot(c1.rgb, tonemap_col);
++		c2 /= 1.0 + dot(c2.rgb, tonemap_col);
++		c3 /= 1.0 + dot(c3.rgb, tonemap_col);
++		color = (c0 + c1 + c2 + c3) * 0.25;
++		color /= 1.0 - dot(color.rgb, tonemap_col);
++		color *= params.glow_strength;
++#ifdef GLOW_USE_AUTO_EXPOSURE
++		color /= texelFetch(source_auto_exposure, ivec2(0, 0), 0).r / params.glow_auto_exposure_scale;
++#endif
++		color *= params.glow_exposure;
++		float max_value = max(color.r, max(color.g, color.b));
++		float feedback = max(smoothstep(params.glow_hdr_threshold, params.glow_hdr_threshold + params.glow_hdr_scale, max_value), params.glow_bloom);
++		color = min(color * feedback, vec4(params.glow_luminance_cap));
++	} else {
++		color = (c0 + c1 + c2 + c3) * (0.25 * params.glow_strength);
++	}
++	imageStore(dest_buffer, pos + params.target, color);
++
++#endif // MODE_GLOW_DOWNSAMPLE
++
+ #ifdef MODE_SIMPLE_COPY
+ 
+ 	vec4 color;
+-- 
+2.54.0 (Apple Git-157)
+

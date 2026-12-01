@@ -81,7 +81,7 @@ index 10753146..f3af43d3 100644
 +	}
 +}
 diff --git a/godot/core/math/dynamic_bvh.h b/godot/core/math/dynamic_bvh.h
-index 4838a895..932e9130 100644
+index 5891adb7..91301674 100644
 --- a/godot/core/math/dynamic_bvh.h
 +++ b/godot/core/math/dynamic_bvh.h
 @@ -299,6 +299,8 @@ public:
@@ -155,7 +155,7 @@ index 6be1c0b1..01ed1729 100644
  	virtual void reflection_probe_release_atlas_index(RID p_instance) override {}
  	virtual bool reflection_probe_instance_needs_redraw(RID p_instance) override { return false; }
 diff --git a/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp b/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp
-index 8909445b..b90e5b5c 100644
+index 14c03624..d2801b71 100644
 --- a/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp
 +++ b/godot/servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp
 @@ -2785,6 +2785,10 @@ void RendererSceneRenderImplementation::RenderForwardMobile::GeometryInstanceFor
@@ -334,7 +334,7 @@ index 1037554d..41663755 100644
  	virtual void scenario_set_reflection_atlas_size(RID p_scenario, int p_reflection_size, int p_reflection_count);
  	virtual bool is_scenario(RID p_scenario) const;
 diff --git a/godot/servers/rendering/renderer_viewport.cpp b/godot/servers/rendering/renderer_viewport.cpp
-index d8649e8d..e25425cb 100644
+index 60374910..df64d781 100644
 --- a/godot/servers/rendering/renderer_viewport.cpp
 +++ b/godot/servers/rendering/renderer_viewport.cpp
 @@ -1275,15 +1275,34 @@ void RendererViewport::viewport_set_prev_camera_data(RID p_viewport, const Rende

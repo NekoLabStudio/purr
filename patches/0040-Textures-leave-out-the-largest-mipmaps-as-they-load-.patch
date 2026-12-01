@@ -16,10 +16,10 @@ textures whole.
  3 files changed, 19 insertions(+)
 
 diff --git a/godot/doc/classes/ProjectSettings.xml b/godot/doc/classes/ProjectSettings.xml
-index d042f2f9..88266a1f 100644
+index bd82cfa1..15331ef4 100644
 --- a/godot/doc/classes/ProjectSettings.xml
 +++ b/godot/doc/classes/ProjectSettings.xml
-@@ -3571,6 +3571,9 @@
+@@ -3570,6 +3570,9 @@
  		<member name="rendering/textures/streaming/min_lod" type="int" setter="" getter="" default="0">
  			The minimum LOD (mipmap level) that streamed textures start at when loaded. Higher values result in lower initial resolution and faster loading. Valid values are [code]0[/code] (full resolution) to [code]13[/code] (lowest resolution).
  		</member>

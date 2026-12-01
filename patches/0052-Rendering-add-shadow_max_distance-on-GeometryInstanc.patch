@@ -1,0 +1,283 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Tue, 1 Dec 2026 17:55:00 +0000
+Subject: [PATCH] Rendering: add shadow_max_distance on GeometryInstance3D
+
+Lets a geometry instance stop casting directional shadows beyond a given
+distance from the camera (measured to the nearest point of its AABB) while
+staying visible, without duplicating meshes into SHADOWS_ONLY nodes.
+
+Also hoists the geometry-type, cast-shadows and caster-mask checks out of
+the directional shadow cascade loop in RendererSceneCull::_scene_cull(),
+skipping cascade culling for non-shadow-casting instances.
+---
+ godot/doc/classes/GeometryInstance3D.xml      |  3 ++
+ godot/doc/classes/RenderingServer.xml         |  8 ++++
+ godot/scene/3d/visual_instance_3d.cpp         | 14 ++++++
+ godot/scene/3d/visual_instance_3d.h           |  4 ++
+ .../servers/rendering/renderer_scene_cull.cpp | 47 +++++++++++++------
+ godot/servers/rendering/renderer_scene_cull.h |  9 ++++
+ godot/servers/rendering/rendering_method.h    |  1 +
+ godot/servers/rendering/rendering_server.cpp  |  1 +
+ godot/servers/rendering/rendering_server.h    |  1 +
+ .../rendering/rendering_server_default.h      |  1 +
+ 10 files changed, 74 insertions(+), 15 deletions(-)
+
+diff --git a/godot/doc/classes/GeometryInstance3D.xml b/godot/doc/classes/GeometryInstance3D.xml
+index abf87c8d..f45947d1 100644
+--- a/godot/doc/classes/GeometryInstance3D.xml
++++ b/godot/doc/classes/GeometryInstance3D.xml
+@@ -66,6 +66,9 @@
+ 			The material override for the whole geometry.
+ 			If a material is assigned to this property, it will be used instead of any material set in any material slot of the mesh.
+ 		</member>
++		<member name="shadow_max_distance" type="float" setter="set_shadow_max_distance" getter="get_shadow_max_distance" default="0.0">
++			Maximum distance from the camera at which this instance casts directional shadows, measured to the nearest point of its bounding box. A value of [code]0.0[/code] imposes no limit beyond the directional light's own shadow distance.
++		</member>
+ 		<member name="transparency" type="float" setter="set_transparency" getter="get_transparency" default="0.0" keywords="opacity">
+ 			The transparency applied to the whole geometry (as a multiplier of the materials' existing transparency). [code]0.0[/code] is fully opaque, while [code]1.0[/code] is fully transparent. Values greater than [code]0.0[/code] (exclusive) will force the geometry's materials to go through the transparent pipeline, which is slower to render and can exhibit rendering issues due to incorrect transparency sorting. However, unlike using a transparent material, setting [member transparency] to a value greater than [code]0.0[/code] (exclusive) will [i]not[/i] disable shadow rendering.
+ 			In spatial shaders, [code]1.0 - transparency[/code] is set as the default value of the [code]ALPHA[/code] built-in.
+diff --git a/godot/doc/classes/RenderingServer.xml b/godot/doc/classes/RenderingServer.xml
+index bcc299c6..5d6462a5 100644
+--- a/godot/doc/classes/RenderingServer.xml
++++ b/godot/doc/classes/RenderingServer.xml
+@@ -1970,6 +1970,14 @@
+ 				Sets the per-instance shader uniform on the specified 3D geometry instance. Equivalent to [method GeometryInstance3D.set_instance_shader_parameter].
+ 			</description>
+ 		</method>
++		<method name="instance_geometry_set_shadow_max_distance">
++			<return type="void" />
++			<param index="0" name="instance" type="RID" />
++			<param index="1" name="distance" type="float" />
++			<description>
++				Sets the maximum distance from the camera at which this geometry instance casts directional shadows, measured to the nearest point of its bounding box. A value of [code]0.0[/code] imposes no limit. Equivalent to [member GeometryInstance3D.shadow_max_distance].
++			</description>
++		</method>
+ 		<method name="instance_geometry_set_transparency">
+ 			<return type="void" />
+ 			<param index="0" name="instance" type="RID" />
+diff --git a/godot/scene/3d/visual_instance_3d.cpp b/godot/scene/3d/visual_instance_3d.cpp
+index 017960ae..dd33e3e8 100644
+--- a/godot/scene/3d/visual_instance_3d.cpp
++++ b/godot/scene/3d/visual_instance_3d.cpp
+@@ -425,6 +425,16 @@ GeometryInstance3D::ShadowCastingSetting GeometryInstance3D::get_cast_shadows_se
+ 	return shadow_casting_setting;
+ }
+ 
++void GeometryInstance3D::set_shadow_max_distance(float p_distance) {
++	ERR_FAIL_COND(p_distance < 0.0f);
++	shadow_max_distance = p_distance;
++	RS::get_singleton()->instance_geometry_set_shadow_max_distance(get_instance(), shadow_max_distance);
++}
++
++float GeometryInstance3D::get_shadow_max_distance() const {
++	return shadow_max_distance;
++}
++
+ void GeometryInstance3D::set_extra_cull_margin(float p_margin) {
+ 	ERR_FAIL_COND(p_margin < 0);
+ 	extra_cull_margin = p_margin;
+@@ -600,6 +610,9 @@ void GeometryInstance3D::_bind_methods() {
+ 	ClassDB::bind_method(D_METHOD("set_cast_shadows_setting", "shadow_casting_setting"), &GeometryInstance3D::set_cast_shadows_setting);
+ 	ClassDB::bind_method(D_METHOD("get_cast_shadows_setting"), &GeometryInstance3D::get_cast_shadows_setting);
+ 
++	ClassDB::bind_method(D_METHOD("set_shadow_max_distance", "distance"), &GeometryInstance3D::set_shadow_max_distance);
++	ClassDB::bind_method(D_METHOD("get_shadow_max_distance"), &GeometryInstance3D::get_shadow_max_distance);
++
+ 	ClassDB::bind_method(D_METHOD("set_lod_bias", "bias"), &GeometryInstance3D::set_lod_bias);
+ 	ClassDB::bind_method(D_METHOD("get_lod_bias"), &GeometryInstance3D::get_lod_bias);
+ 
+@@ -649,6 +662,7 @@ void GeometryInstance3D::_bind_methods() {
+ 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "material_overlay", PROPERTY_HINT_RESOURCE_TYPE, "BaseMaterial3D,ShaderMaterial", PROPERTY_USAGE_DEFAULT), "set_material_overlay", "get_material_overlay");
+ 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "transparency", PROPERTY_HINT_RANGE, "0.0,1.0,0.01"), "set_transparency", "get_transparency");
+ 	ADD_PROPERTY(PropertyInfo(Variant::INT, "cast_shadow", PROPERTY_HINT_ENUM, "Off,On,Double-Sided,Shadows Only"), "set_cast_shadows_setting", "get_cast_shadows_setting");
++	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shadow_max_distance", PROPERTY_HINT_RANGE, "0.0,4096.0,0.01,or_greater,suffix:m"), "set_shadow_max_distance", "get_shadow_max_distance");
+ 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "extra_cull_margin", PROPERTY_HINT_RANGE, "0,16384,0.01,suffix:m"), "set_extra_cull_margin", "get_extra_cull_margin");
+ 	ADD_PROPERTY(PropertyInfo(Variant::AABB, "custom_aabb", PROPERTY_HINT_NONE, "suffix:m"), "set_custom_aabb", "get_custom_aabb");
+ 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lod_bias", PROPERTY_HINT_RANGE, "0.001,128,0.001"), "set_lod_bias", "get_lod_bias");
+diff --git a/godot/scene/3d/visual_instance_3d.h b/godot/scene/3d/visual_instance_3d.h
+index 7cd70be6..379041e8 100644
+--- a/godot/scene/3d/visual_instance_3d.h
++++ b/godot/scene/3d/visual_instance_3d.h
+@@ -133,6 +133,7 @@ public:
+ 
+ private:
+ 	ShadowCastingSetting shadow_casting_setting = SHADOW_CASTING_SETTING_ON;
++	float shadow_max_distance = 0.0f;
+ 	Ref<Material> material_override;
+ 	Ref<Material> material_overlay;
+ 
+@@ -171,6 +172,9 @@ public:
+ 	void set_cast_shadows_setting(ShadowCastingSetting p_shadow_casting_setting);
+ 	ShadowCastingSetting get_cast_shadows_setting() const;
+ 
++	void set_shadow_max_distance(float p_distance);
++	float get_shadow_max_distance() const;
++
+ 	void set_transparency(float p_transparency);
+ 	float get_transparency() const;
+ 
+diff --git a/godot/servers/rendering/renderer_scene_cull.cpp b/godot/servers/rendering/renderer_scene_cull.cpp
+index 376f22ee..7c4aab7c 100644
+--- a/godot/servers/rendering/renderer_scene_cull.cpp
++++ b/godot/servers/rendering/renderer_scene_cull.cpp
+@@ -1475,6 +1475,18 @@ void RendererSceneCull::instance_geometry_set_cast_shadows_setting(RID p_instanc
+ 	_instance_queue_update(instance, false, true);
+ }
+ 
++void RendererSceneCull::instance_geometry_set_shadow_max_distance(RID p_instance, float p_distance) {
++	Instance *instance = instance_owner.get_or_null(p_instance);
++	ERR_FAIL_NULL(instance);
++	ERR_FAIL_COND(p_distance < 0.0f);
++
++	instance->shadow_max_distance = p_distance;
++
++	if (instance->scenario && instance->array_index >= 0) {
++		instance->scenario->instance_data[instance->array_index].shadow_max_distance_sq = p_distance * p_distance;
++	}
++}
++
+ void RendererSceneCull::instance_geometry_set_material_override(RID p_instance, RID p_material) {
+ 	Instance *instance = instance_owner.get_or_null(p_instance);
+ 	ERR_FAIL_NULL(instance);
+@@ -1968,6 +1980,7 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
+ 		if (p_instance->ignore_all_culling) {
+ 			idata.flags |= InstanceData::FLAG_IGNORE_ALL_CULLING;
+ 		}
++		idata.shadow_max_distance_sq = p_instance->shadow_max_distance * p_instance->shadow_max_distance;
+ 
+ 		p_instance->scenario->instance_data.push_back(idata);
+ 		p_instance->scenario->instance_aabbs.push_back(InstanceBounds(p_instance->transformed_aabb));
+@@ -3424,21 +3437,25 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
+ 				}
+ 			}
+ 
+-			for (uint32_t j = 0; j < cull_data.cull->shadow_count; j++) {
+-				for (uint32_t k = 0; k < cull_data.cull->shadows[j].cascade_count; k++) {
+-					if (cull_data.cull->shadows[j].cascades[k].reused) {
+-						continue;
+-					}
+-					if (!light_culler->cull_directional_light(cull_data.scenario->instance_aabbs[i], j, k)) { // pass the cascade index
+-						continue;
+-					}
+-					if (IN_FRUSTUM(cull_data.cull->shadows[j].cascades[k].frustum) && VIS_CHECK) {
+-						uint32_t base_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
+-
+-						const bool is_inactive_particle = (base_type == RSE::INSTANCE_PARTICLES) && RSG::particles_storage->particles_is_inactive(idata.base_rid);
+-						if (((1 << base_type) & RSE::INSTANCE_GEOMETRY_MASK) && idata.flags & InstanceData::FLAG_CAST_SHADOWS && (LAYER_CHECK & cull_data.cull->shadows[j].caster_mask) && !is_inactive_particle) {
+-							cull_result.directional_shadows[j].cascade_geometry_instances[k].push_back(idata.instance_geometry);
+-							mesh_visible = true;
++			if (cull_data.cull->shadow_count > 0 && (idata.flags & InstanceData::FLAG_CAST_SHADOWS)) {
++				uint32_t base_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
++				const bool is_shadow_geometry = ((1 << base_type) & RSE::INSTANCE_GEOMETRY_MASK) && !((base_type == RSE::INSTANCE_PARTICLES) && RSG::particles_storage->particles_is_inactive(idata.base_rid));
++				if (is_shadow_geometry && (idata.shadow_max_distance_sq <= 0.0f || cull_data.scenario->instance_aabbs[i].distance_to_squared(cull_data.cam_transform.origin) <= idata.shadow_max_distance_sq)) {
++					for (uint32_t j = 0; j < cull_data.cull->shadow_count; j++) {
++						if (!(LAYER_CHECK & cull_data.cull->shadows[j].caster_mask)) {
++							continue;
++						}
++						for (uint32_t k = 0; k < cull_data.cull->shadows[j].cascade_count; k++) {
++							if (cull_data.cull->shadows[j].cascades[k].reused) {
++								continue;
++							}
++							if (!light_culler->cull_directional_light(cull_data.scenario->instance_aabbs[i], j, k)) { // pass the cascade index
++								continue;
++							}
++							if (IN_FRUSTUM(cull_data.cull->shadows[j].cascades[k].frustum) && VIS_CHECK) {
++								cull_result.directional_shadows[j].cascade_geometry_instances[k].push_back(idata.instance_geometry);
++								mesh_visible = true;
++							}
+ 						}
+ 					}
+ 				}
+diff --git a/godot/servers/rendering/renderer_scene_cull.h b/godot/servers/rendering/renderer_scene_cull.h
+index 67a4dd9c..fd2f75d1 100644
+--- a/godot/servers/rendering/renderer_scene_cull.h
++++ b/godot/servers/rendering/renderer_scene_cull.h
+@@ -256,6 +256,12 @@ public:
+ 
+ 			return true;
+ 		}
++		_ALWAYS_INLINE_ real_t distance_to_squared(const Vector3 &p_point) const {
++			real_t dx = MAX(bounds[0] - p_point.x, MAX(real_t(0.0), p_point.x - bounds[3]));
++			real_t dy = MAX(bounds[1] - p_point.y, MAX(real_t(0.0), p_point.y - bounds[4]));
++			real_t dz = MAX(bounds[2] - p_point.z, MAX(real_t(0.0), p_point.z - bounds[5]));
++			return dx * dx + dy * dy + dz * dz;
++		}
+ 	};
+ 
+ 	struct InstanceVisibilityNotifierData;
+@@ -303,6 +309,7 @@ public:
+ 		// This creates a delay for occlusion culling, which prevents flickering
+ 		// when jittering the raster occlusion projection.
+ 		uint64_t occlusion_timeout = 0;
++		float shadow_max_distance_sq = 0.0f;
+ 	};
+ 
+ 	struct InstanceVisibilityData {
+@@ -428,6 +435,7 @@ public:
+ 		Vector<RID> materials;
+ 
+ 		RSE::ShadowCastingSetting cast_shadows;
++		float shadow_max_distance = 0.0f;
+ 
+ 		uint32_t layer_mask;
+ 		// Fit in 32 bits.
+@@ -1087,6 +1095,7 @@ public:
+ 
+ 	virtual void instance_geometry_set_flag(RID p_instance, RSE::InstanceFlags p_flags, bool p_enabled);
+ 	virtual void instance_geometry_set_cast_shadows_setting(RID p_instance, RSE::ShadowCastingSetting p_shadow_casting_setting);
++	virtual void instance_geometry_set_shadow_max_distance(RID p_instance, float p_distance);
+ 	virtual void instance_geometry_set_material_override(RID p_instance, RID p_material);
+ 	virtual void instance_geometry_set_material_overlay(RID p_instance, RID p_material);
+ 
+diff --git a/godot/servers/rendering/rendering_method.h b/godot/servers/rendering/rendering_method.h
+index b9c4f558..ca1797b4 100644
+--- a/godot/servers/rendering/rendering_method.h
++++ b/godot/servers/rendering/rendering_method.h
+@@ -116,6 +116,7 @@ public:
+ 
+ 	virtual void instance_geometry_set_flag(RID p_instance, RSE::InstanceFlags p_flags, bool p_enabled) = 0;
+ 	virtual void instance_geometry_set_cast_shadows_setting(RID p_instance, RSE::ShadowCastingSetting p_shadow_casting_setting) = 0;
++	virtual void instance_geometry_set_shadow_max_distance(RID p_instance, float p_distance) = 0;
+ 	virtual void instance_geometry_set_material_override(RID p_instance, RID p_material) = 0;
+ 	virtual void instance_geometry_set_material_overlay(RID p_instance, RID p_material) = 0;
+ 
+diff --git a/godot/servers/rendering/rendering_server.cpp b/godot/servers/rendering/rendering_server.cpp
+index b00d1301..4ed1b256 100644
+--- a/godot/servers/rendering/rendering_server.cpp
++++ b/godot/servers/rendering/rendering_server.cpp
+@@ -3250,6 +3250,7 @@ void RenderingServer::_bind_methods() {
+ 
+ 	ClassDB::bind_method(D_METHOD("instance_geometry_set_flag", "instance", "flag", "enabled"), &RenderingServer::instance_geometry_set_flag);
+ 	ClassDB::bind_method(D_METHOD("instance_geometry_set_cast_shadows_setting", "instance", "shadow_casting_setting"), &RenderingServer::instance_geometry_set_cast_shadows_setting);
++	ClassDB::bind_method(D_METHOD("instance_geometry_set_shadow_max_distance", "instance", "distance"), &RenderingServer::instance_geometry_set_shadow_max_distance);
+ 	ClassDB::bind_method(D_METHOD("instance_geometry_set_material_override", "instance", "material"), &RenderingServer::instance_geometry_set_material_override);
+ 	ClassDB::bind_method(D_METHOD("instance_geometry_set_material_overlay", "instance", "material"), &RenderingServer::instance_geometry_set_material_overlay);
+ 	ClassDB::bind_method(D_METHOD("instance_geometry_set_visibility_range", "instance", "min", "max", "min_margin", "max_margin", "fade_mode"), &RenderingServer::instance_geometry_set_visibility_range);
+diff --git a/godot/servers/rendering/rendering_server.h b/godot/servers/rendering/rendering_server.h
+index 50c2688e..c7dac14e 100644
+--- a/godot/servers/rendering/rendering_server.h
++++ b/godot/servers/rendering/rendering_server.h
+@@ -774,6 +774,7 @@ public:
+ 
+ 	virtual void instance_geometry_set_flag(RID p_instance, RSE::InstanceFlags p_flags, bool p_enabled) = 0;
+ 	virtual void instance_geometry_set_cast_shadows_setting(RID p_instance, RSE::ShadowCastingSetting p_shadow_casting_setting) = 0;
++	virtual void instance_geometry_set_shadow_max_distance(RID p_instance, float p_distance) = 0;
+ 	virtual void instance_geometry_set_material_override(RID p_instance, RID p_material) = 0;
+ 	virtual void instance_geometry_set_material_overlay(RID p_instance, RID p_material) = 0;
+ 	virtual void instance_geometry_set_visibility_range(RID p_instance, float p_min, float p_max, float p_min_margin, float p_max_margin, RSE::VisibilityRangeFadeMode p_fade_mode) = 0;
+diff --git a/godot/servers/rendering/rendering_server_default.h b/godot/servers/rendering/rendering_server_default.h
+index 0d7e5688..e965d78c 100644
+--- a/godot/servers/rendering/rendering_server_default.h
++++ b/godot/servers/rendering/rendering_server_default.h
+@@ -976,6 +976,7 @@ public:
+ 
+ 	FUNC3(instance_geometry_set_flag, RID, RSE::InstanceFlags, bool)
+ 	FUNC2(instance_geometry_set_cast_shadows_setting, RID, RSE::ShadowCastingSetting)
++	FUNC2(instance_geometry_set_shadow_max_distance, RID, float)
+ 	FUNC2(instance_geometry_set_material_override, RID, RID)
+ 	FUNC2(instance_geometry_set_material_overlay, RID, RID)
+ 
+-- 
+2.54.0 (Apple Git-157)
+

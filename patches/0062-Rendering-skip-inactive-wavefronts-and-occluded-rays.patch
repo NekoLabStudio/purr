@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Tue, 1 Dec 2026 21:10:00 +0000
+Subject: [PATCH] Rendering: skip inactive wavefronts and occluded rays in SSCS
+
+In screen_space_contact_shadows.glsl:
+- Exit whole 64-lane wavefronts after the first depth read when no lane
+  is an active on-screen geometry pixel (skipping subsequent depth
+  fetches and the entire shadow march on sky and offscreen waves).
+- Skip offscreen threads before the shadow loop.
+- Exit early once hard_shadow or all four shadow_value buckets reach
+  <= 0.5, since clamping to [0, 1] via (v * 2 - 1) fixes the final
+  shadow at 0.0 regardless of remaining samples.
+---
+ .../effects/screen_space_contact_shadows.glsl | 39 ++++++++++++++++---
+ 1 file changed, 34 insertions(+), 5 deletions(-)
+
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_contact_shadows.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_contact_shadows.glsl
+index 4f3d8eef..bc12d025 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_contact_shadows.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_contact_shadows.glsl
+@@ -35,6 +35,7 @@ params;
+ #define BILINEAR_THRESHOLD 0.02
+ 
+ shared float DepthData[READ_COUNT * WAVE_SIZE];
++shared uint wg_has_active;
+ 
+ // https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare
+ float interleaved_gradient_noise(vec2 screen_pos) {
+@@ -130,7 +131,15 @@ void main() {
+ 
+ 	bool is_edge = false;
+ 	ivec2 write_xy = ivec2(pixel_pos);
+-	const float edge_skip = 1e20;
++	bool in_screen = all(greaterThanEqual(write_xy, ivec2(0))) && all(lessThan(write_xy, params.screen_size));
++	bool active_pixel = false;
++	vec2 inv_screen_size = 1.0 / vec2(params.screen_size);
++
++	if (thread_id == 0) {
++		wg_has_active = 0u;
++	}
++	barrier();
++
+ 	for (int i = 0; i < READ_COUNT; i++) {
+ 		vec2 read_xy = floor(pixel_pos);
+ 		float minor_axis = x_major_axis ? pixel_pos.y : pixel_pos.x;
+@@ -139,10 +148,10 @@ void main() {
+ 		ivec2 neighbor_offset = x_major_axis ? ivec2(0, neighbor_bias) : ivec2(neighbor_bias, 0);
+ 
+ 		vec2 depths;
+-		vec2 uv = (read_xy + 0.5) / vec2(params.screen_size);
++		vec2 uv = (read_xy + 0.5) * inv_screen_size;
+ 		depths.x = textureLod(depth_buffer, uv, 0.0).x;
+ 
+-		vec2 uv_neighbor = (vec2(ivec2(read_xy) + neighbor_offset) + 0.5) / vec2(params.screen_size);
++		vec2 uv_neighbor = (vec2(ivec2(read_xy) + neighbor_offset) + 0.5) * inv_screen_size;
+ 		depths.y = textureLod(depth_buffer, uv_neighbor, 0.0).x;
+ 
+ 		depth_thickness_scale[i] = abs(DEPTH_FAR - depths.x);
+@@ -178,13 +187,24 @@ void main() {
+ 		int idx = (i * WAVE_SIZE) + thread_id;
+ 		DepthData[idx] = stored_depth;
+ 		pixel_pos += group_delta;
++
++		if (i == 0) {
++			active_pixel = in_screen && sampling_depth[0] > DEPTH_FAR;
++			if (active_pixel) {
++				atomicOr(wg_has_active, 1u);
++			}
++			barrier();
++			if (wg_has_active == 0u) {
++				return;
++			}
++		}
+ 	}
+ 
+ 	memoryBarrierShared();
+ 	barrier();
+ 
+-	// Check if a pixel is beyond the far plane (can't be shaded)
+-	if (sampling_depth[0] <= DEPTH_FAR) {
++	// Skip pixels beyond the far plane or outside the viewport (output cleared to 1.0).
++	if (!active_pixel) {
+ 		return;
+ 	}
+ 
+@@ -212,10 +232,19 @@ void main() {
+ 		hard_shadow = min(hard_shadow, depth_delta);
+ 	}
+ 
++	if (hard_shadow <= 0.5) {
++		imageStore(output_shadow, write_xy, vec4(0.0, 0.0, 0.0, 0.0));
++		return;
++	}
++
+ 	// Main averaged samples — accumulated into 4 buckets to soften aliasing
+ 	for (int i = HARD_SHADOW_SAMPLES; i < SAMPLE_COUNT - FADE_OUT_SAMPLES; i++) {
+ 		float depth_delta = abs(start_depth - DepthData[sample_index + i] * depth_scale);
+ 		shadow_value[i & 3] = min(shadow_value[i & 3], depth_delta);
++		if ((i & 3) == 3 && max(max(shadow_value.x, shadow_value.y), max(shadow_value.z, shadow_value.w)) <= 0.5) {
++			imageStore(output_shadow, write_xy, vec4(0.0, 0.0, 0.0, 0.0));
++			return;
++		}
+ 	}
+ 
+ 	// Fade out samples — push distant shadow edge toward lit
+-- 
+2.54.0 (Apple Git-157)
+

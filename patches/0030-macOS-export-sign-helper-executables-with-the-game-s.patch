@@ -16,10 +16,10 @@ ones get the helper entitlements; libraries still get none.
  1 file changed, 8 insertions(+)
 
 diff --git a/godot/platform/macos/export/export_plugin.cpp b/godot/platform/macos/export/export_plugin.cpp
-index 705ce7e0..4a908ef2 100644
+index 966b9522..2e15af29 100644
 --- a/godot/platform/macos/export/export_plugin.cpp
 +++ b/godot/platform/macos/export/export_plugin.cpp
-@@ -1396,6 +1396,10 @@ void EditorExportPlatformMacOS::_code_sign_directory(const Ref<EditorExportPrese
+@@ -1400,6 +1400,10 @@ void EditorExportPlatformMacOS::_code_sign_directory(const Ref<EditorExportPrese
  					ent_path = p_helper_ent_path;
  					set_bundle_id = true;
  				}
@@ -30,7 +30,7 @@ index 705ce7e0..4a908ef2 100644
  			}
  			_code_sign(p_preset, current_file_path, ent_path, false, set_bundle_id);
  			if (is_executable(current_file_path)) {
-@@ -1664,6 +1668,10 @@ Error EditorExportPlatformMacOS::_copy_and_sign_files(Ref<DirAccess> &dir_access
+@@ -1668,6 +1672,10 @@ Error EditorExportPlatformMacOS::_copy_and_sign_files(Ref<DirAccess> &dir_access
  						ent_path = p_helper_ent_path;
  						set_bundle_id = true;
  					}

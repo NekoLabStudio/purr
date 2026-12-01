@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Tue, 1 Dec 2026 19:24:00 +0000
+Subject: [PATCH] Rendering: skip zero-obscurance taps and faded pixels in SSIL
+ and SSAO
+
+SSIL and SSAO ran their full sample disks on sky pixels and geometry beyond
+fadeout_to before multiplying the result by zero. In addition, SSIL's inner
+tap loaded the sample's full-resolution normal, reprojected it and sampled
+last_frame even when obscurance was zero.
+
+Early-out before sampling when fade_out <= 0 (preserving depth-edge weights
+for the bilateral blur) and guard SSIL's normal/reprojection/last_frame
+fetches behind obscurance > 0.
+---
+ .../renderer_rd/shaders/effects/ssao.glsl     | 10 +++++
+ .../renderer_rd/shaders/effects/ssil.glsl     | 39 ++++++++++++-------
+ 2 files changed, 36 insertions(+), 13 deletions(-)
+
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/ssao.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/ssao.glsl
+index aff529ce..da9d37f0 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/ssao.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/ssao.glsl
+@@ -263,6 +263,16 @@ void generate_SSAO_shadows_internal(out float r_shadow_term, out vec4 r_edges, o
+ 	pix_right_z = valuesBR.z;
+ 	pix_bottom_z = valuesBR.x;
+ 
++	float early_fade = clamp((pix_z * 0.99) * params.fade_out_mul + params.fade_out_add, 0.0, 1.0);
++	if (!p_adaptive_base && early_fade <= 0.0) {
++		r_shadow_term = 1.0;
++		r_edges = (p_quality_level >= SSAO_DEPTH_BASED_EDGES_ENABLE_AT_QUALITY_PRESET)
++				? calculate_edges(pix_z, pix_left_z, pix_right_z, pix_top_z, pix_bottom_z)
++				: vec4(1.0);
++		r_weight = 1.0;
++		return;
++	}
++
+ 	vec2 normalized_screen_pos = pos_rounded * params.half_screen_pixel_size + params.half_screen_pixel_size_x025;
+ 	vec3 pix_center_pos = NDC_to_view_space(normalized_screen_pos, pix_z);
+ 
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/ssil.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/ssil.glsl
+index 9f1fd598..c3eac79d 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/ssil.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/ssil.glsl
+@@ -185,7 +185,6 @@ float calculate_pixel_obscurance(vec3 p_pixel_normal, vec3 p_hit_delta, float p_
+ void SSIL_tap_inner(const int p_quality_level, inout vec3 r_color_sum, inout float r_obscurance_sum, inout float r_weight_sum, const vec2 p_sampling_uv, const float p_mip_level, const vec3 p_pix_center_pos, vec3 p_pixel_normal, const float p_fallof_sq, const float p_weight_mod) {
+ 	// get depth at sample
+ 	float viewspace_sample_z = textureLod(source_depth_mipmaps, vec3(p_sampling_uv, params.pass), p_mip_level).x;
+-	vec3 sample_normal = load_normal(ivec2(p_sampling_uv * vec2(params.screen_size)));
+ 
+ 	// convert to viewspace
+ 	vec3 hit_pos = NDC_to_view_space(p_sampling_uv.xy, viewspace_sample_z);
+@@ -200,19 +199,22 @@ void SSIL_tap_inner(const int p_quality_level, inout vec3 r_color_sum, inout flo
+ 		weight = SSIL_HALOING_REDUCTION_AMOUNT * reduce + (1.0 - SSIL_HALOING_REDUCTION_AMOUNT);
+ 	}
+ 
+-	// Translate sampling_uv to last screen's coordinates
+-	const vec4 sample_pos = projection_constants.reprojection * vec4(p_sampling_uv * 2.0 - 1.0, (viewspace_sample_z - params.z_near) / (params.z_far - params.z_near) * 2.0 - 1.0, 1.0);
+-	vec2 reprojected_sampling_uv = (sample_pos.xy / sample_pos.w) * 0.5 + 0.5;
+-
+ 	weight *= p_weight_mod;
+-
+-	r_obscurance_sum += obscurance * weight;
+-
+-	vec3 sample_color = textureLod(last_frame, reprojected_sampling_uv, 5.0).rgb;
+-	// Reduce impact of fireflies by tonemapping before averaging: http://graphicrants.blogspot.com/2013/12/tone-mapping.html
+-	sample_color /= (1.0 + dot(sample_color, vec3(0.299, 0.587, 0.114)));
+-	r_color_sum += sample_color * obscurance * weight * mix(1.0, smoothstep(0.0, 0.1, -dot(sample_normal, normalize(hit_delta))), params.normal_rejection_amount);
+ 	r_weight_sum += weight;
++
++	if (obscurance > 0.0) {
++		r_obscurance_sum += obscurance * weight;
++
++		vec3 sample_normal = load_normal(ivec2(p_sampling_uv * vec2(params.screen_size)));
++		// Translate sampling_uv to last screen's coordinates
++		const vec4 sample_pos = projection_constants.reprojection * vec4(p_sampling_uv * 2.0 - 1.0, (viewspace_sample_z - params.z_near) / (params.z_far - params.z_near) * 2.0 - 1.0, 1.0);
++		vec2 reprojected_sampling_uv = (sample_pos.xy / sample_pos.w) * 0.5 + 0.5;
++
++		vec3 sample_color = textureLod(last_frame, reprojected_sampling_uv, 5.0).rgb;
++		// Reduce impact of fireflies by tonemapping before averaging: http://graphicrants.blogspot.com/2013/12/tone-mapping.html
++		sample_color /= (1.0 + dot(sample_color, vec3(0.299, 0.587, 0.114)));
++		r_color_sum += sample_color * obscurance * weight * mix(1.0, smoothstep(0.0, 0.1, -dot(sample_normal, normalize(hit_delta))), params.normal_rejection_amount);
++	}
+ }
+ 
+ void SSILTap(const int p_quality_level, inout vec3 r_color_sum, inout float r_obscurance_sum, inout float r_weight_sum, const int p_tap_index, const mat2 p_rot_scale, const vec3 p_pix_center_pos, vec3 p_pixel_normal, const vec2 p_normalized_screen_pos, const float p_mip_offset, const float p_fallof_sq, float p_weight_mod, vec2 p_norm_xy, float p_norm_xy_length) {
+@@ -274,6 +276,17 @@ void generate_SSIL(out vec3 r_color, out vec4 r_edges, out float r_obscurance, o
+ 	pix_right_z = valuesBR.z;
+ 	pix_bottom_z = valuesBR.x;
+ 
++	float early_fade = clamp((pix_z * 0.99) * params.fade_out_mul + params.fade_out_add, 0.0, 1.0);
++	if (!p_adaptive_base && early_fade <= 0.0) {
++		r_color = vec3(0.0);
++		r_edges = (p_quality_level >= SSIL_DEPTH_BASED_EDGES_ENABLE_AT_QUALITY_PRESET)
++				? calculate_edges(pix_z, pix_left_z, pix_right_z, pix_top_z, pix_bottom_z)
++				: vec4(1.0);
++		r_obscurance = 0.0;
++		r_weight = 1.0;
++		return;
++	}
++
+ 	vec2 normalized_screen_pos = pos_rounded * params.half_screen_pixel_size + params.half_screen_pixel_size_x025;
+ 	vec3 pix_center_pos = NDC_to_view_space(normalized_screen_pos, pix_z);
+ 
+@@ -411,7 +424,7 @@ void generate_SSIL(out vec3 r_color, out vec4 r_edges, out float r_obscurance, o
+ 	// outputs!
+ 	r_color = color;
+ 	r_edges = edgesLRTB; // These are used to prevent blurring across edges, 1 means no edge, 0 means edge, 0.5 means half way there, etc.
+-	r_obscurance = clamp((obscurance_sum / weight_sum) * params.intensity, 0.0, 1.0);
++	r_obscurance = clamp((obscurance_sum / weight_sum) * params.intensity * fade_out, 0.0, 1.0);
+ 	r_weight = weight_sum;
+ }
+ 
+-- 
+2.54.0 (Apple Git-157)
+

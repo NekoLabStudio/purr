@@ -1,0 +1,313 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Tue, 1 Dec 2026 20:22:00 +0000
+Subject: [PATCH] Rendering: half-size last-frame buffer and SSR tile/mip
+ optimisations
+
+Allocates the screen-space last-frame buffer at half resolution with 5
+mips whenever full-size SSR is not active (SSIL samples the 1/32 mip and
+half-size SSR samples half-res directly), removing a full-resolution
+colour copy pass and saving ~140 MB VRAM at 5K. Also checks all full-res
+sub-pixels in SSR Downsample so SSR Resolve can skip wholly rough/sky
+16x16 tiles via RB_TILE_MASK, caps SSR roughness filter mips to 6, and
+skips Gaussian blur on empty tiles in SSR Roughness Filter.
+---
+ .../renderer_rd/effects/ss_effects.cpp        | 36 +++++++---
+ .../effects/screen_space_reflection.glsl      |  2 +-
+ .../screen_space_reflection_downsample.glsl   | 69 ++++++++++++++++---
+ .../screen_space_reflection_filter.glsl       | 30 ++++++--
+ .../screen_space_reflection_resolve.glsl      |  8 +++
+ 5 files changed, 121 insertions(+), 24 deletions(-)
+
+diff --git a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp b/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
+index ec61a3ce..ba925097 100644
+--- a/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
++++ b/godot/servers/rendering/renderer_rd/effects/ss_effects.cpp
+@@ -397,12 +397,17 @@ void SSEffects::allocate_last_frame_buffer(Ref<RenderSceneBuffersRD> p_render_bu
+ 	uint32_t mipmaps = 1;
+ 	uint32_t view_count = p_render_buffers->get_view_count();
+ 
+-	if (!p_use_ssil && p_use_ssr && ssr_half_size) {
+-		last_frame_size /= 2;
++	// SSIL samples mip 5 (1/32 resolution) and half-size SSR samples half resolution.
++	// Whenever full-size SSR is not active, allocate last_frame at half resolution with
++	// 5 mips (mip 4 = 1/32 of full resolution) to avoid a full-res copy pass and save VRAM.
++	const bool half_last_frame = !p_use_ssr || ssr_half_size;
++	if (half_last_frame) {
++		last_frame_size.width = MAX(1, last_frame_size.width / 2);
++		last_frame_size.height = MAX(1, last_frame_size.height / 2);
+ 	}
+ 
+ 	if (p_use_ssil) {
+-		mipmaps = 6;
++		mipmaps = half_last_frame ? 5 : 6;
+ 	}
+ 
+ 	bool should_create = true;
+@@ -441,7 +446,14 @@ void SSEffects::copy_internal_texture_to_last_frame(Ref<RenderSceneBuffersRD> p_
+ 			Size2i dest_size = RD::get_singleton()->texture_size(dest);
+ 
+ 			if (m == 0 && source_size == dest_size) {
+-				p_copy_effects.copy_to_rect(source, dest, Rect2i(Vector2i(), source_size), false, false, false, false, false, true);
++				RD *rd = RD::get_singleton();
++				RD::TextureFormat src_fmt = rd->texture_get_format(source);
++				RD::TextureFormat dst_fmt = rd->texture_get_format(dest);
++				if (src_fmt.format == dst_fmt.format && (src_fmt.usage_bits & RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT) && (dst_fmt.usage_bits & RD::TEXTURE_USAGE_CAN_COPY_TO_BIT)) {
++					rd->texture_copy(source, dest, Vector3(0, 0, 0), Vector3(0, 0, 0), Vector3(source_size.x, source_size.y, 1), 0, 0, 0, 0);
++				} else {
++					p_copy_effects.copy_to_rect(source, dest, Rect2i(Vector2i(), source_size), false, false, false, false, false, true);
++				}
+ 			} else {
+ 				p_copy_effects.make_mipmap(source, dest, dest_size);
+ 			}
+@@ -768,7 +780,8 @@ void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_rende
+ 	RD::get_singleton()->draw_command_begin_label("Process Screen-Space Indirect Lighting");
+ 
+ 	// Obtain our (cached) buffer slices for the view we are rendering.
+-	RID last_frame = p_render_buffers->get_texture_slice(RB_SCOPE_SSLF, RB_LAST_FRAME, p_view, 0, 1, 6);
++	uint32_t last_frame_mipmaps = p_render_buffers->get_texture_format(RB_SCOPE_SSLF, RB_LAST_FRAME).mipmaps;
++	RID last_frame = p_render_buffers->get_texture_slice(RB_SCOPE_SSLF, RB_LAST_FRAME, p_view, 0, 1, last_frame_mipmaps);
+ 	RID deinterleaved = p_render_buffers->get_texture_slice(RB_SCOPE_SSIL, RB_DEINTERLEAVED, p_view * 4, 0, 4, 1);
+ 	RID deinterleaved_pong = p_render_buffers->get_texture_slice(RB_SCOPE_SSIL, RB_DEINTERLEAVED_PONG, 4 * p_view, 0, 4, 1);
+ 	RID edges = p_render_buffers->get_texture_slice(RB_SCOPE_SSIL, RB_EDGES, 4 * p_view, 0, 4, 1);
+@@ -1501,7 +1514,8 @@ void SSEffects::ssr_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
+ 	}
+ 
+ 	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_HIZ, RD::DATA_FORMAT_R32_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count, p_ssr_buffers.mipmaps);
+-	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_SSR, p_color_format, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count, p_ssr_buffers.mipmaps);
++	const uint32_t ssr_color_mipmaps = MIN(p_ssr_buffers.mipmaps, 6u);
++	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_SSR, p_color_format, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count, ssr_color_mipmaps);
+ 	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_MIP_LEVEL, RD::DATA_FORMAT_R8_UNORM, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, p_ssr_buffers.size, view_count);
+ 
+ 	if (ssr_half_size) {
+@@ -1713,8 +1727,10 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+ 
+ 	RID filter_shader = ssr.filter_shader.version_get_shader(ssr.filter_shader_version, 0);
+ 
++	const uint32_t ssr_color_mipmaps = MIN(p_ssr_buffers.mipmaps, 6u);
++
+ 	for (uint32_t v = 0; v < view_count; v++) {
+-		for (uint32_t m = 1; m < p_ssr_buffers.mipmaps; m++) {
++		for (uint32_t m = 1; m < ssr_color_mipmaps; m++) {
+ 			ScreenSpaceReflectionFilterPushConstant push_constant;
+ 			push_constant.screen_size[0] = MAX(1, p_ssr_buffers.size.width >> m);
+ 			push_constant.screen_size[1] = MAX(1, p_ssr_buffers.size.height >> m);
+@@ -1758,9 +1774,10 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+ 			RID depth_texture = p_render_buffers->get_depth_texture(v);
+ 			RID depth_half_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_HIZ, v, 0);
+ 			RID normal_roughness_half_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_NORMAL_ROUGHNESS, v, 0);
+-			RID ssr_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_SSR, v, 0, 1, p_ssr_buffers.mipmaps);
++			RID ssr_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_SSR, v, 0, 1, ssr_color_mipmaps);
+ 			RID mip_level_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_MIP_LEVEL, v, 0);
+ 			RID output_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_FINAL, v, 0);
++			RID tile_mask_texture = p_render_buffers->get_texture_slice(RB_SCOPE_SSR, RB_TILE_MASK, v, 0);
+ 
+ 			RD::Uniform u_depth(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>{ nearest_sampler, depth_texture });
+ 			RD::Uniform u_normal_roughness(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 1, Vector<RID>{ nearest_sampler, p_normal_roughness_slices[v] });
+@@ -1769,7 +1786,8 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+ 			RD::Uniform u_ssr(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 4, Vector<RID>{ linear_sampler, ssr_texture });
+ 			RD::Uniform u_mip_level(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 5, Vector<RID>{ nearest_sampler, mip_level_texture });
+ 			RD::Uniform u_output(RD::UNIFORM_TYPE_IMAGE, 6, output_texture);
+-			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(resolve_shader, 0, u_depth, u_normal_roughness, u_depth_half, u_normal_roughness_half, u_ssr, u_mip_level, u_output), 0);
++			RD::Uniform u_tile_mask(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 7, Vector<RID>{ nearest_sampler, tile_mask_texture });
++			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(resolve_shader, 0, u_depth, u_normal_roughness, u_depth_half, u_normal_roughness_half, u_ssr, u_mip_level, u_output, u_tile_mask), 0);
+ 
+ 			RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(push_constant));
+ 			RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.width, internal_size.height, 1);
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection.glsl
+index 648889d0..c191b722 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection.glsl
+@@ -326,7 +326,7 @@ void main() {
+ 			// and use a mip bias, `log2(/* screen_space_blur_radius */ + 1.0)`, to approximate the screen space blur.
+ 			// This + 1.0 is needed because mip level is logarithmic to the diameter (in pixels) of sampling region,
+ 			// which is 1 pixel when no blur is applied (log2(1) = 0).
+-			mip_level = clamp(log2(blur_radius * max(params.screen_size.x, params.screen_size.y) / 16.0 + 1.0), 0, params.mipmaps - 1);
++			mip_level = clamp(log2(blur_radius * max(params.screen_size.x, params.screen_size.y) / 16.0 + 1.0), 0.0, float(min(params.mipmaps - 1, 5)));
+ 		}
+ 
+ 		// Because we still write mip level for invalid pixels to allow for smooth roughness transitions,
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_downsample.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_downsample.glsl
+index f3fa3cf6..d06138b1 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_downsample.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_downsample.glsl
+@@ -29,6 +29,15 @@ void get_sample(ivec2 sample_pos, inout float depth, inout ivec2 winner_sample_p
+ 	}
+ }
+ 
++bool is_reflective_pixel(ivec2 pos, float d) {
++	if (d <= 0.0) {
++		return false;
++	}
++	float w = texelFetch(source_normal_roughness, pos, 0).w;
++	float r = w > 0.5 ? (1.0 - w) : w;
++	return r < 0.7 * (127.0 / 255.0);
++}
++
+ void main() {
+ 	if (gl_LocalInvocationIndex == 0u) {
+ 		tile_reflective = 0u;
+@@ -38,35 +47,75 @@ void main() {
+ 	ivec2 pixel_pos = ivec2(gl_GlobalInvocationID.xy);
+ 
+ 	if (all(lessThan(pixel_pos, params.screen_size))) {
+-		ivec2 sample_pos = pixel_pos * 2 + ivec2(0, 0);
+-		float depth = texelFetch(source_depth, sample_pos, 0).x;
++		ivec2 base = pixel_pos * 2;
++		ivec2 sample_pos = base;
++		float d00 = texelFetch(source_depth, base + ivec2(0, 0), 0).x;
++		float d10 = texelFetch(source_depth, base + ivec2(1, 0), 0).x;
++		float d01 = texelFetch(source_depth, base + ivec2(0, 1), 0).x;
++		float d11 = texelFetch(source_depth, base + ivec2(1, 1), 0).x;
++		float depth = d00;
+ 
+-		get_sample(pixel_pos * 2 + ivec2(1, 0), depth, sample_pos);
+-		get_sample(pixel_pos * 2 + ivec2(0, 1), depth, sample_pos);
+-		get_sample(pixel_pos * 2 + ivec2(1, 1), depth, sample_pos);
++		if (depth < d10) {
++			depth = d10;
++			sample_pos = base + ivec2(1, 0);
++		}
++		if (depth < d01) {
++			depth = d01;
++			sample_pos = base + ivec2(0, 1);
++		}
++		if (depth < d11) {
++			depth = d11;
++			sample_pos = base + ivec2(1, 1);
++		}
+ 
+ #ifdef MODE_ODD_WIDTH
+-		get_sample(pixel_pos * 2 + ivec2(2, 0), depth, sample_pos);
+-		get_sample(pixel_pos * 2 + ivec2(2, 1), depth, sample_pos);
++		get_sample(base + ivec2(2, 0), depth, sample_pos);
++		get_sample(base + ivec2(2, 1), depth, sample_pos);
+ #endif
+ 
+ #ifdef MODE_ODD_HEIGHT
+-		get_sample(pixel_pos * 2 + ivec2(0, 2), depth, sample_pos);
+-		get_sample(pixel_pos * 2 + ivec2(1, 2), depth, sample_pos);
++		get_sample(base + ivec2(0, 2), depth, sample_pos);
++		get_sample(base + ivec2(1, 2), depth, sample_pos);
+ #endif
+ 
+ #if defined(MODE_ODD_WIDTH) && defined(MODE_ODD_HEIGHT)
+-		get_sample(pixel_pos * 2 + ivec2(2, 2), depth, sample_pos);
++		get_sample(base + ivec2(2, 2), depth, sample_pos);
+ #endif
+ 
+ 		vec4 normal_roughness = texelFetch(source_normal_roughness, sample_pos, 0);
+ 		imageStore(dest_depth, pixel_pos, vec4(depth, 0.0, 0.0, 0.0));
+ 		imageStore(dest_normal_roughness, pixel_pos, normal_roughness);
+ 
++		// Check all full-res sub-pixels so tile_mask == 0 guarantees every pixel in the
++		// 16x16 full-res tile is sky or rough (>= 0.7), enabling SSR Resolve to skip it.
+ 		if (depth > 0.0) {
+ 			float roughness = normal_roughness.w > 0.5 ? (1.0 - normal_roughness.w) : normal_roughness.w;
+ 			if (roughness < 0.7 * (127.0 / 255.0)) {
+ 				tile_reflective = 1u;
++			} else if (tile_reflective == 0u) {
++				if ((sample_pos != base + ivec2(0, 0) && is_reflective_pixel(base + ivec2(0, 0), d00)) ||
++						(sample_pos != base + ivec2(1, 0) && is_reflective_pixel(base + ivec2(1, 0), d10)) ||
++						(sample_pos != base + ivec2(0, 1) && is_reflective_pixel(base + ivec2(0, 1), d01)) ||
++						(sample_pos != base + ivec2(1, 1) && is_reflective_pixel(base + ivec2(1, 1), d11))) {
++					tile_reflective = 1u;
++				}
++#ifdef MODE_ODD_WIDTH
++				if (tile_reflective == 0u && (is_reflective_pixel(base + ivec2(2, 0), texelFetch(source_depth, base + ivec2(2, 0), 0).x) ||
++						is_reflective_pixel(base + ivec2(2, 1), texelFetch(source_depth, base + ivec2(2, 1), 0).x))) {
++					tile_reflective = 1u;
++				}
++#endif
++#ifdef MODE_ODD_HEIGHT
++				if (tile_reflective == 0u && (is_reflective_pixel(base + ivec2(0, 2), texelFetch(source_depth, base + ivec2(0, 2), 0).x) ||
++						is_reflective_pixel(base + ivec2(1, 2), texelFetch(source_depth, base + ivec2(1, 2), 0).x))) {
++					tile_reflective = 1u;
++				}
++#endif
++#if defined(MODE_ODD_WIDTH) && defined(MODE_ODD_HEIGHT)
++				if (tile_reflective == 0u && is_reflective_pixel(base + ivec2(2, 2), texelFetch(source_depth, base + ivec2(2, 2), 0).x)) {
++					tile_reflective = 1u;
++				}
++#endif
+ 			}
+ 		}
+ 	}
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_filter.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_filter.glsl
+index be1263ad..5b83fffe 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_filter.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_filter.glsl
+@@ -105,18 +105,40 @@ vec4 get_sample(ivec2 pixel_pos) {
+ 	return textureLod(source, (vec2(pixel_pos) + 0.5) / params.screen_size, 0);
+ }
+ 
++shared uint tile_nonzero;
++
+ void main() {
++	if (gl_LocalInvocationIndex == 0u) {
++		tile_nonzero = 0u;
++	}
++	barrier();
++
+ 	ivec2 global = ivec2(gl_GlobalInvocationID.xy);
+ 	ivec2 local = ivec2(gl_LocalInvocationID.xy);
+ 
+-	cache[local.x * 2 + 0][local.y * 2 + 0] = get_sample(global + local - 4 + ivec2(0, 0));
+-	cache[local.x * 2 + 1][local.y * 2 + 0] = get_sample(global + local - 4 + ivec2(1, 0));
+-	cache[local.x * 2 + 0][local.y * 2 + 1] = get_sample(global + local - 4 + ivec2(0, 1));
+-	cache[local.x * 2 + 1][local.y * 2 + 1] = get_sample(global + local - 4 + ivec2(1, 1));
++	vec4 s00 = get_sample(global + local - 4 + ivec2(0, 0));
++	vec4 s10 = get_sample(global + local - 4 + ivec2(1, 0));
++	vec4 s01 = get_sample(global + local - 4 + ivec2(0, 1));
++	vec4 s11 = get_sample(global + local - 4 + ivec2(1, 1));
++	cache[local.x * 2 + 0][local.y * 2 + 0] = s00;
++	cache[local.x * 2 + 1][local.y * 2 + 0] = s10;
++	cache[local.x * 2 + 0][local.y * 2 + 1] = s01;
++	cache[local.x * 2 + 1][local.y * 2 + 1] = s11;
++
++	if (max(max(s00.a, s10.a), max(s01.a, s11.a)) > 0.0) {
++		tile_nonzero = 1u;
++	}
+ 
+ 	memoryBarrierShared();
+ 	barrier();
+ 
++	if (tile_nonzero == 0u) {
++		if (all(lessThan(global, params.screen_size))) {
++			imageStore(dest, global, vec4(0.0));
++		}
++		return;
++	}
++
+ 	temp_cache[local.x][local.y * 2 + 0] = apply_gaus_horz(ivec2(local.x + 4, local.y * 2 + 0));
+ 	temp_cache[local.x][local.y * 2 + 1] = apply_gaus_horz(ivec2(local.x + 4, local.y * 2 + 1));
+ 
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_resolve.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_resolve.glsl
+index 4b218866..c2542998 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_resolve.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_resolve.glsl
+@@ -13,6 +13,7 @@ layout(set = 0, binding = 3) uniform sampler2D source_normal_roughness_half;
+ layout(set = 0, binding = 4) uniform sampler2D source_color;
+ layout(set = 0, binding = 5) uniform sampler2D source_mip_level;
+ layout(rgba16f, set = 0, binding = 6) uniform restrict writeonly image2D output_color;
++layout(set = 0, binding = 7) uniform sampler2D source_tile_mask;
+ 
+ layout(push_constant, std430) uniform Params {
+ 	ivec2 screen_size;
+@@ -62,6 +63,13 @@ void main() {
+ 		return;
+ 	}
+ 
++	// Skip reading full-res depth and normal_roughness on 16x16 tiles classified as wholly rough or sky.
++	ivec2 tile_pos = min(ivec2(gl_WorkGroupID.xy >> 1), textureSize(source_tile_mask, 0) - ivec2(1));
++	if (texelFetch(source_tile_mask, tile_pos, 0).x == 0.0) {
++		imageStore(output_color, pixel_pos, vec4(0.0));
++		return;
++	}
++
+ 	float depth = texelFetch(source_depth, pixel_pos, 0).x;
+ 	if (depth == 0.0) {
+ 		imageStore(output_color, pixel_pos, vec4(0.0));
+-- 
+2.54.0 (Apple Git-157)
+

@@ -12,10 +12,10 @@ looked like success: a test script with a parse error passed CI.
  1 file changed, 8 insertions(+)
 
 diff --git a/godot/platform/macos/os_macos.mm b/godot/platform/macos/os_macos.mm
-index 10e92d0e..18a8ab84 100644
+index c07c9e28..a490f49b 100644
 --- a/godot/platform/macos/os_macos.mm
 +++ b/godot/platform/macos/os_macos.mm
-@@ -1229,6 +1229,10 @@ static void handle_interrupt(int sig) {
+@@ -1231,6 +1231,10 @@ static void handle_interrupt(int sig) {
  		ret = Main::start();
  	}
  
@@ -26,7 +26,7 @@ index 10e92d0e..18a8ab84 100644
  	if (ret == EXIT_SUCCESS && main_loop) {
  		@autoreleasepool {
  			main_loop->initialize();
-@@ -1293,6 +1297,10 @@ static void handle_interrupt(int sig) {
+@@ -1295,6 +1299,10 @@ static void handle_interrupt(int sig) {
  		ret = Main::start();
  	}
  
