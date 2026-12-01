@@ -1,0 +1,186 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Tue, 1 Dec 2026 20:20:00 +0000
+Subject: [PATCH] Rendering: ping-pong TAA history with hardware copies and 5-tap Catmull-Rom
+
+Replaces the TAA temp + history copy pair with ping-pong history buffers
+(eliminating one full-resolution colour copy every frame), uses hardware
+texture_copy instead of full-screen graphics render passes for the
+resolved colour and previous velocity updates, switches history sampling
+to 5-tap Catmull-Rom, and balances LDS tile loads across all 64 lanes.
+---
+diff --git a/godot/servers/rendering/renderer_rd/effects/taa.cpp b/godot/servers/rendering/renderer_rd/effects/taa.cpp
+index 9125301c..e7141ab1 100644
+--- a/godot/servers/rendering/renderer_rd/effects/taa.cpp
++++ b/godot/servers/rendering/renderer_rd/effects/taa.cpp
+@@ -87,43 +87,64 @@ void TAA::resolve(RID p_frame, RID p_temp, RID p_depth, RID p_velocity, RID p_pr
+ 	RD::get_singleton()->compute_list_end();
+ }
+ 
++static void _copy_texture_or_rect(CopyEffects *p_copy_effects, RID p_src, RID p_dst, Size2i p_size) {
++	RD *rd = RD::get_singleton();
++	const uint32_t src_bits = rd->texture_get_format(p_src).usage_bits;
++	const uint32_t dst_bits = rd->texture_get_format(p_dst).usage_bits;
++	if ((src_bits & RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT) && (dst_bits & RD::TEXTURE_USAGE_CAN_COPY_TO_BIT)) {
++		rd->texture_copy(p_src, p_dst, Vector3(0, 0, 0), Vector3(0, 0, 0), Vector3(p_size.x, p_size.y, 1), 0, 0, 0, 0);
++	} else {
++		p_copy_effects->copy_to_rect(p_src, p_dst, Rect2i(0, 0, p_size.x, p_size.y));
++	}
++}
++
+ void TAA::process(Ref<RenderSceneBuffersRD> p_render_buffers, RD::DataFormat p_format, float p_z_near, float p_z_far) {
+ 	CopyEffects *copy_effects = CopyEffects::get_singleton();
+ 
+ 	uint32_t view_count = p_render_buffers->get_view_count();
+ 	Size2i internal_size = p_render_buffers->get_internal_size();
+-	Size2i target_size = p_render_buffers->get_target_size();
+ 
++	ObjectID rb_id = p_render_buffers->get_instance_id();
+ 	bool just_allocated = false;
+-	if (!p_render_buffers->has_texture(SNAME("taa"), SNAME("history"))) {
+-		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT;
++	if (!p_render_buffers->has_texture(SNAME("taa"), SNAME("history_a"))) {
++		uint32_t color_usage = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
++		uint32_t vel_usage = RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+ 
+-		p_render_buffers->create_texture(SNAME("taa"), SNAME("history"), p_format, usage_bits);
+-		p_render_buffers->create_texture(SNAME("taa"), SNAME("temp"), p_format, usage_bits);
+-
+-		p_render_buffers->create_texture(SNAME("taa"), SNAME("prev_velocity"), RD::DATA_FORMAT_R16G16_SFLOAT, usage_bits);
++		p_render_buffers->create_texture(SNAME("taa"), SNAME("history_a"), p_format, color_usage);
++		p_render_buffers->create_texture(SNAME("taa"), SNAME("history_b"), p_format, color_usage);
++		p_render_buffers->create_texture(SNAME("taa"), SNAME("prev_velocity"), RD::DATA_FORMAT_R16G16_SFLOAT, vel_usage);
+ 
++		history_parity[rb_id] = false;
+ 		just_allocated = true;
+ 	}
+ 
++	bool &parity = history_parity[rb_id];
++	const StringName read_history_name = parity ? SNAME("history_b") : SNAME("history_a");
++	const StringName write_history_name = parity ? SNAME("history_a") : SNAME("history_b");
++
+ 	RD::get_singleton()->draw_command_begin_label("TAA");
+ 
+ 	for (uint32_t v = 0; v < view_count; v++) {
+-		// Get our (cached) slices
+ 		RID internal_texture = p_render_buffers->get_internal_texture(v);
+ 		RID velocity_buffer = p_render_buffers->get_velocity_buffer(false, v);
+-		RID taa_history = p_render_buffers->get_texture_slice(SNAME("taa"), SNAME("history"), v, 0);
+ 		RID taa_prev_velocity = p_render_buffers->get_texture_slice(SNAME("taa"), SNAME("prev_velocity"), v, 0);
+ 
+-		if (!just_allocated) {
++		if (just_allocated) {
++			RID init_history = p_render_buffers->get_texture_slice(SNAME("taa"), SNAME("history_a"), v, 0);
++			_copy_texture_or_rect(copy_effects, internal_texture, init_history, internal_size);
++		} else {
+ 			RID depth_texture = p_render_buffers->get_depth_texture(v);
+-			RID taa_temp = p_render_buffers->get_texture_slice(SNAME("taa"), SNAME("temp"), v, 0);
+-			resolve(internal_texture, taa_temp, depth_texture, velocity_buffer, taa_prev_velocity, taa_history, Size2(internal_size.x, internal_size.y), p_z_near, p_z_far);
+-			copy_effects->copy_to_rect(taa_temp, internal_texture, Rect2(0, 0, internal_size.x, internal_size.y));
++			RID read_history = p_render_buffers->get_texture_slice(SNAME("taa"), read_history_name, v, 0);
++			RID write_history = p_render_buffers->get_texture_slice(SNAME("taa"), write_history_name, v, 0);
++			resolve(internal_texture, write_history, depth_texture, velocity_buffer, taa_prev_velocity, read_history, Size2(internal_size.x, internal_size.y), p_z_near, p_z_far);
++			_copy_texture_or_rect(copy_effects, write_history, internal_texture, internal_size);
+ 		}
+ 
+-		copy_effects->copy_to_rect(internal_texture, taa_history, Rect2(0, 0, internal_size.x, internal_size.y));
+-		copy_effects->copy_to_rect(velocity_buffer, taa_prev_velocity, Rect2(0, 0, target_size.x, target_size.y));
++		_copy_texture_or_rect(copy_effects, velocity_buffer, taa_prev_velocity, internal_size);
++	}
++
++	if (!just_allocated) {
++		parity = !parity;
+ 	}
+ 
+ 	RD::get_singleton()->draw_command_end_label();
+diff --git a/godot/servers/rendering/renderer_rd/effects/taa.h b/godot/servers/rendering/renderer_rd/effects/taa.h
+index 06075c66..43f2168c 100644
+--- a/godot/servers/rendering/renderer_rd/effects/taa.h
++++ b/godot/servers/rendering/renderer_rd/effects/taa.h
+@@ -53,6 +53,7 @@ private:
+ 	TaaResolveShaderRD taa_shader;
+ 	RID shader_version;
+ 	RID pipeline;
++	HashMap<ObjectID, bool> history_parity;
+ 
+ 	void resolve(RID p_frame, RID p_temp, RID p_depth, RID p_velocity, RID p_prev_velocity, RID p_history, Size2 p_resolution, float p_z_near, float p_z_far);
+ };
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/taa_resolve.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/taa_resolve.glsl
+index 94bc126d..c9d1d2f4 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/taa_resolve.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/taa_resolve.glsl
+@@ -119,18 +119,15 @@ void store_color_depth(uvec2 group_thread_id, ivec2 thread_id) {
+ }
+ 
+ void populate_group_shared_memory(uvec2 group_id, uint group_index) {
+-	// Populate group shared memory
++	// Populate group shared memory across all 64 lanes (1-2 loads/thread instead of 4 loads on 25 threads).
+ 	ivec2 group_top_left = ivec2(group_id) * kGroupSize - kBorderSize;
+-	if (group_index < (kTileDimension2 >> 2)) {
+-		ivec2 group_thread_id_1 = ivec2(group_index % kTileDimension, group_index / kTileDimension);
+-		ivec2 group_thread_id_2 = ivec2((group_index + (kTileDimension2 >> 2)) % kTileDimension, (group_index + (kTileDimension2 >> 2)) / kTileDimension);
+-		ivec2 group_thread_id_3 = ivec2((group_index + (kTileDimension2 >> 1)) % kTileDimension, (group_index + (kTileDimension2 >> 1)) / kTileDimension);
+-		ivec2 group_thread_id_4 = ivec2((group_index + kTileDimension2 * 3 / 4) % kTileDimension, (group_index + kTileDimension2 * 3 / 4) / kTileDimension);
++	ivec2 tid0 = ivec2(group_index % uint(kTileDimension), group_index / uint(kTileDimension));
++	store_color_depth(tid0, group_top_left + tid0);
+ 
+-		store_color_depth(group_thread_id_1, group_top_left + group_thread_id_1);
+-		store_color_depth(group_thread_id_2, group_top_left + group_thread_id_2);
+-		store_color_depth(group_thread_id_3, group_top_left + group_thread_id_3);
+-		store_color_depth(group_thread_id_4, group_top_left + group_thread_id_4);
++	uint idx1 = group_index + 64u;
++	if (idx1 < uint(kTileDimension2)) {
++		ivec2 tid1 = ivec2(idx1 % uint(kTileDimension), idx1 / uint(kTileDimension));
++		store_color_depth(tid1, group_top_left + tid1);
+ 	}
+ 
+ 	// Wait for group threads to load store data.
+@@ -210,19 +207,20 @@ vec3 sample_catmull_rom_9(sampler2D stex, vec2 uv, vec2 resolution) {
+ 	texPos3 /= resolution;
+ 	texPos12 /= resolution;
+ 
+-	vec3 result = vec3(0.0f, 0.0f, 0.0f);
++	// 5-tap Catmull-Rom drops the 4 negligible corner lobes (<= 0.4% weight each)
++	// and renormalises the 5 cross taps, cutting history texture fetches by 44%.
++	float w_tc = w12.x * w0.y;
++	float w_ml = w0.x * w12.y;
++	float w_mc = w12.x * w12.y;
++	float w_mr = w3.x * w12.y;
++	float w_bc = w12.x * w3.y;
+ 
+-	result += textureLod(stex, vec2(texPos0.x, texPos0.y), 0.0).xyz * w0.x * w0.y;
+-	result += textureLod(stex, vec2(texPos12.x, texPos0.y), 0.0).xyz * w12.x * w0.y;
+-	result += textureLod(stex, vec2(texPos3.x, texPos0.y), 0.0).xyz * w3.x * w0.y;
+-
+-	result += textureLod(stex, vec2(texPos0.x, texPos12.y), 0.0).xyz * w0.x * w12.y;
+-	result += textureLod(stex, vec2(texPos12.x, texPos12.y), 0.0).xyz * w12.x * w12.y;
+-	result += textureLod(stex, vec2(texPos3.x, texPos12.y), 0.0).xyz * w3.x * w12.y;
+-
+-	result += textureLod(stex, vec2(texPos0.x, texPos3.y), 0.0).xyz * w0.x * w3.y;
+-	result += textureLod(stex, vec2(texPos12.x, texPos3.y), 0.0).xyz * w12.x * w3.y;
+-	result += textureLod(stex, vec2(texPos3.x, texPos3.y), 0.0).xyz * w3.x * w3.y;
++	vec3 result = textureLod(stex, vec2(texPos12.x, texPos0.y), 0.0).xyz * w_tc;
++	result += textureLod(stex, vec2(texPos0.x, texPos12.y), 0.0).xyz * w_ml;
++	result += textureLod(stex, vec2(texPos12.x, texPos12.y), 0.0).xyz * w_mc;
++	result += textureLod(stex, vec2(texPos3.x, texPos12.y), 0.0).xyz * w_mr;
++	result += textureLod(stex, vec2(texPos12.x, texPos3.y), 0.0).xyz * w_bc;
++	result /= (w_tc + w_ml + w_mc + w_mr + w_bc);
+ 
+ 	return max(result, 0.0f);
+ }
+diff --git a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
+index 85990c41..8f211b4d 100644
+--- a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
++++ b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
+@@ -816,10 +816,8 @@ uint32_t RenderSceneBuffersRD::get_color_usage_bits(bool p_resolve, bool p_msaa,
+ 	uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RD::TEXTURE_USAGE_INPUT_ATTACHMENT_BIT;
+ 	if (p_msaa) {
+ 		usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+-	} else if (p_resolve) {
+-		usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_TO_BIT | (p_storage ? RD::TEXTURE_USAGE_STORAGE_BIT : 0);
+ 	} else {
+-		usage_bits |= (p_storage ? RD::TEXTURE_USAGE_STORAGE_BIT : 0);
++		usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT | (p_storage ? RD::TEXTURE_USAGE_STORAGE_BIT : 0);
+ 	}
+ 
+ 	return usage_bits;

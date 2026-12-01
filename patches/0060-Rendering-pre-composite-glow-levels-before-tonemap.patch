@@ -1,0 +1,294 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Tue, 1 Dec 2026 21:00:00 +0000
+Subject: [PATCH] Rendering: pre-composite glow levels before tonemap
+
+When multiple glow levels are active on the clustered renderer, tonemap
+sampled every active mip level at full viewport resolution (4 bicubic
+fetches per level per pixel). Pre-composite the active mip levels into
+the unused blur_0 slice at min_glow_level resolution so tonemap performs
+a single lookup at full resolution.
+---
+diff --git a/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp b/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp
+index e2b7c001..c7d28595 100644
+--- a/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp
++++ b/godot/servers/rendering/renderer_rd/effects/copy_effects.cpp
+@@ -93,6 +93,7 @@ CopyEffects::CopyEffects(BitField<RasterEffects> p_raster_effects) {
+ 		copy_modes.push_back("\n#define MODE_GAUSSIAN_BLUR\n#define MODE_GLOW\n#define GLOW_USE_AUTO_EXPOSURE\n");
+ 		copy_modes.push_back("\n#define MODE_GLOW_DOWNSAMPLE\n");
+ 		copy_modes.push_back("\n#define MODE_GLOW_DOWNSAMPLE\n#define GLOW_USE_AUTO_EXPOSURE\n");
++		copy_modes.push_back("\n#define MODE_GLOW_COMPOSITE\n");
+ 		copy_modes.push_back("\n#define MODE_SIMPLE_COPY\n");
+ 		copy_modes.push_back("\n#define MODE_SIMPLE_COPY\n#define DST_IMAGE_8BIT\n");
+ 		copy_modes.push_back("\n#define MODE_SIMPLE_COPY_DEPTH\n");
+@@ -906,6 +907,49 @@ void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, con
+ 	RD::get_singleton()->compute_list_end();
+ }
+ 
++void CopyEffects::glow_composite(RID p_source_rd_texture, RID p_dest_texture, const Size2i &p_dest_size, const Size2i &p_base_size, int p_min_level, int p_max_level, const float *p_levels, bool p_bicubic) {
++	ERR_FAIL_COND_MSG(raster_effects.has_flag(RASTER_EFFECT_GAUSSIAN_BLUR), "Can't use the compute version of the glow composite.");
++
++	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
++	ERR_FAIL_NULL(uniform_set_cache);
++	MaterialStorage *material_storage = MaterialStorage::get_singleton();
++	ERR_FAIL_NULL(material_storage);
++
++	memset(&copy.push_constant, 0, sizeof(CopyPushConstant));
++
++	copy.push_constant.section[0] = p_min_level;
++	copy.push_constant.section[1] = p_max_level;
++	copy.push_constant.section[2] = p_dest_size.x;
++	copy.push_constant.section[3] = p_dest_size.y;
++	copy.push_constant.target[0] = p_base_size.x;
++	copy.push_constant.target[1] = p_base_size.y;
++	copy.push_constant.flags = p_bicubic ? COPY_FLAG_GLOW_BICUBIC : 0;
++
++	copy.push_constant.glow_strength = p_levels[0];
++	copy.push_constant.glow_bloom = p_levels[1];
++	copy.push_constant.glow_hdr_threshold = p_levels[2];
++	copy.push_constant.glow_hdr_scale = p_levels[3];
++	copy.push_constant.glow_exposure = p_levels[4];
++	copy.push_constant.glow_white = p_levels[5];
++	copy.push_constant.glow_luminance_cap = p_levels[6];
++
++	RID mipmap_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
++
++	RD::Uniform u_source_rd_texture(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ mipmap_sampler, p_source_rd_texture }));
++	RD::Uniform u_dest_texture(RD::UNIFORM_TYPE_IMAGE, 0, p_dest_texture);
++
++	RID shader = copy.shader.version_get_shader(copy.shader_version, COPY_MODE_GLOW_COMPOSITE);
++	ERR_FAIL_COND(shader.is_null());
++
++	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
++	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, copy.pipelines[COPY_MODE_GLOW_COMPOSITE].get_rid());
++	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 0, u_source_rd_texture), 0);
++	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 3, u_dest_texture), 3);
++	RD::get_singleton()->compute_list_set_push_constant(compute_list, &copy.push_constant, sizeof(CopyPushConstant));
++	RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_dest_size.width, p_dest_size.height, 1);
++	RD::get_singleton()->compute_list_end();
++}
++
+ void CopyEffects::gaussian_glow_downsample_raster(RID p_source_rd_texture, RID p_dest_texture, float p_luminance_multiplier, const Size2i &p_size, float p_strength, bool p_first_pass, float p_luminance_cap, float p_exposure, float p_bloom, float p_hdr_bleed_threshold, float p_hdr_bleed_scale) {
+ 	ERR_FAIL_COND_MSG(!raster_effects.has_flag(RASTER_EFFECT_GAUSSIAN_BLUR), "Can't use the raster version of the gaussian glow.");
+ 
+diff --git a/godot/servers/rendering/renderer_rd/effects/copy_effects.h b/godot/servers/rendering/renderer_rd/effects/copy_effects.h
+index 946b23a7..013a9269 100644
+--- a/godot/servers/rendering/renderer_rd/effects/copy_effects.h
++++ b/godot/servers/rendering/renderer_rd/effects/copy_effects.h
+@@ -116,6 +116,7 @@ private:
+ 		COPY_MODE_GAUSSIAN_GLOW_AUTO_EXPOSURE,
+ 		COPY_MODE_GAUSSIAN_GLOW_DOWNSAMPLE,
+ 		COPY_MODE_GAUSSIAN_GLOW_DOWNSAMPLE_AUTO_EXPOSURE,
++		COPY_MODE_GLOW_COMPOSITE,
+ 		COPY_MODE_SIMPLY_COPY,
+ 		COPY_MODE_SIMPLY_COPY_8BIT,
+ 		COPY_MODE_SIMPLY_COPY_DEPTH,
+@@ -140,6 +141,7 @@ private:
+ 		COPY_FLAG_ALL_SOURCE = (1 << 7),
+ 		COPY_FLAG_ALPHA_TO_ONE = (1 << 8),
+ 		COPY_FLAG_SANITIZE_INF_NAN = (1 << 9),
++		COPY_FLAG_GLOW_BICUBIC = (1 << 10),
+ 	};
+ 
+ 	struct CopyPushConstant {
+@@ -388,6 +390,7 @@ public:
+ 	void gaussian_blur(RID p_source_rd_texture, RID p_texture, const Rect2i &p_region, const Size2i &p_size, bool p_8bit_dst = false);
+ 	void gaussian_blur_raster(RID p_source_rd_texture, RID p_dest_texture, const Rect2i &p_region, const Size2i &p_size);
+ 	void gaussian_glow(RID p_source_rd_texture, RID p_back_texture, const Size2i &p_size, float p_strength = 1.0, bool p_first_pass = false, float p_luminance_cap = 16.0, float p_exposure = 1.0, float p_bloom = 0.0, float p_hdr_bleed_threshold = 1.0, float p_hdr_bleed_scale = 1.0, RID p_auto_exposure = RID(), float p_auto_exposure_scale = 1.0, bool p_fast_downsample = false);
++	void glow_composite(RID p_source_rd_texture, RID p_dest_texture, const Size2i &p_dest_size, const Size2i &p_base_size, int p_min_level, int p_max_level, const float *p_levels, bool p_bicubic);
+ 	void gaussian_glow_downsample_raster(RID p_source_rd_texture, RID p_dest_texture, float p_luminance_multiplier, const Size2i &p_size, float p_strength = 1.0, bool p_first_pass = false, float p_luminance_cap = 16.0, float p_exposure = 1.0, float p_bloom = 0.0, float p_hdr_bleed_threshold = 1.0, float p_hdr_bleed_scale = 1.0);
+ 	void gaussian_glow_upsample_raster(RID p_source_rd_texture, RID p_dest_texture, RID p_blend_texture, float p_luminance_multiplier, const Size2i &p_source_size, const Size2i &p_dest_size, float p_level, float p_base_strength, bool p_use_debanding);
+ 
+diff --git a/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp b/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
+index c30ac677..94edcd94 100644
+--- a/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
++++ b/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
+@@ -577,6 +577,9 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
+ 		RD::get_singleton()->draw_command_end_label();
+ 	}
+ 
++	bool glow_composited = false;
++	int glow_composite_mip = 0;
++
+ 	if (can_use_effects && p_render_data->environment.is_valid() && environment_get_glow_enabled(p_render_data->environment)) {
+ 		RENDER_TIMESTAMP("Glow");
+ 
+@@ -604,6 +607,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
+ 			if (RSG::camera_attributes->camera_attributes_uses_auto_exposure(p_render_data->camera_attributes)) {
+ 				luminance_texture = luminance->get_current_luminance_buffer(rb); // this will return and empty RID if we don't have an auto exposure buffer
+ 			}
++			bool can_composite = max_glow_index > min_glow_level && (min_glow_level + 1) < int(rb->get_texture_format(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0).mipmaps);
+ 			for (uint32_t l = 0; l < rb->get_view_count(); l++) {
+ 				Size2i vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
+ 				RID source = rb->get_internal_texture(l);
+@@ -616,6 +620,18 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
+ 					dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, i);
+ 					copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment), false, 16.0, 1.0, 0.0, 1.0, 1.0, RID(), 1.0, i < min_glow_level);
+ 				}
++
++				if (can_composite) {
++					Size2i base_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
++					Size2i comp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, min_glow_level + 1);
++					RID blur_src = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, 0, 1, mipmaps);
++					RID comp_dst = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, l, min_glow_level + 1);
++					copy_effects->glow_composite(blur_src, comp_dst, comp_size, base_size, min_glow_level, max_glow_index, glow_levels.ptr(), glow_bicubic_upscale);
++				}
++			}
++			if (can_composite) {
++				glow_composited = true;
++				glow_composite_mip = min_glow_level + 1;
+ 			}
+ 			RD::get_singleton()->draw_command_end_label();
+ 		} else {
+@@ -692,19 +708,31 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
+ 			tonemap.use_glow = true;
+ 			tonemap.glow_mode = environment_get_glow_blend_mode(p_render_data->environment);
+ 			tonemap.glow_intensity = tonemap.glow_mode == RSE::ENV_GLOW_BLEND_MODE_MIX ? environment_get_glow_mix(p_render_data->environment) : environment_get_glow_intensity(p_render_data->environment);
+-			for (int i = 0; i < RSE::MAX_GLOW_LEVELS; i++) {
+-				tonemap.glow_levels[i] = environment_get_glow_levels(p_render_data->environment)[i];
+-			}
+-
+-			Size2i msize = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
+-			tonemap.glow_texture_size.x = msize.width;
+-			tonemap.glow_texture_size.y = msize.height;
+-			tonemap.glow_use_bicubic_upscale = glow_bicubic_upscale;
+-
+-			if (can_use_storage) {
+-				tonemap.glow_texture = rb->get_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1);
++			if (glow_composited) {
++				tonemap.glow_levels[0] = 1.0f;
++				for (int i = 1; i < RSE::MAX_GLOW_LEVELS; i++) {
++					tonemap.glow_levels[i] = 0.0f;
++				}
++				Size2i msize = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, glow_composite_mip);
++				tonemap.glow_texture_size.x = msize.width;
++				tonemap.glow_texture_size.y = msize.height;
++				tonemap.glow_use_bicubic_upscale = glow_bicubic_upscale;
++				tonemap.glow_texture = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, glow_composite_mip, rb->get_view_count(), 1);
+ 			} else {
+-				tonemap.glow_texture = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 2, rb->get_view_count());
++				for (int i = 0; i < RSE::MAX_GLOW_LEVELS; i++) {
++					tonemap.glow_levels[i] = environment_get_glow_levels(p_render_data->environment)[i];
++				}
++
++				Size2i msize = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
++				tonemap.glow_texture_size.x = msize.width;
++				tonemap.glow_texture_size.y = msize.height;
++				tonemap.glow_use_bicubic_upscale = glow_bicubic_upscale;
++
++				if (can_use_storage) {
++					tonemap.glow_texture = rb->get_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1);
++				} else {
++					tonemap.glow_texture = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 2, rb->get_view_count());
++				}
+ 			}
+ 
+ 			if (environment_get_glow_map(p_render_data->environment).is_valid()) {
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/copy.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/copy.glsl
+index c3c629f1..e5bc50fc 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/copy.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/copy.glsl
+@@ -18,6 +18,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+ #define FLAG_COPY_ALL_SOURCE (1 << 7)
+ #define FLAG_ALPHA_TO_ONE (1 << 8)
+ #define FLAG_SANITIZE_INF_NAN (1 << 9)
++#define FLAG_GLOW_BICUBIC (1 << 10)
+ 
+ layout(push_constant, std430) uniform Params {
+ 	ivec4 section;
+@@ -69,6 +70,59 @@ shared vec4 local_cache[256];
+ shared vec4 temp_cache[128];
+ #endif
+ 
++#ifdef MODE_GLOW_COMPOSITE
++float glow_w0(float a) {
++	return (1.0 / 6.0) * (a * (a * (-a + 3.0) - 3.0) + 1.0);
++}
++float glow_w1(float a) {
++	return (1.0 / 6.0) * (a * a * (3.0 * a - 6.0) + 4.0);
++}
++float glow_w2(float a) {
++	return (1.0 / 6.0) * (a * (a * (-3.0 * a + 3.0) + 3.0) + 1.0);
++}
++float glow_w3(float a) {
++	return (1.0 / 6.0) * (a * a * a);
++}
++float glow_g0(float a) {
++	return glow_w0(a) + glow_w1(a);
++}
++float glow_g1(float a) {
++	return glow_w2(a) + glow_w3(a);
++}
++float glow_h0(float a) {
++	return -1.0 + glow_w1(a) / (glow_w0(a) + glow_w1(a));
++}
++float glow_h1(float a) {
++	return 1.0 + glow_w3(a) / (glow_w2(a) + glow_w3(a));
++}
++
++vec4 glow_sample_bicubic(sampler2D tex, vec2 uv, ivec2 base_size, int p_lod) {
++	float lod = float(p_lod);
++	vec2 tex_size = vec2(max(base_size >> p_lod, ivec2(1)));
++	vec2 pixel_size = vec2(1.0) / tex_size;
++
++	uv = uv * tex_size + vec2(0.5);
++
++	vec2 iuv = floor(uv);
++	vec2 fuv = fract(uv);
++
++	float g0x = glow_g0(fuv.x);
++	float g1x = glow_g1(fuv.x);
++	float h0x = glow_h0(fuv.x);
++	float h1x = glow_h1(fuv.x);
++	float h0y = glow_h0(fuv.y);
++	float h1y = glow_h1(fuv.y);
++
++	vec2 p0 = (vec2(iuv.x + h0x, iuv.y + h0y) - vec2(0.5)) * pixel_size;
++	vec2 p1 = (vec2(iuv.x + h1x, iuv.y + h0y) - vec2(0.5)) * pixel_size;
++	vec2 p2 = (vec2(iuv.x + h0x, iuv.y + h1y) - vec2(0.5)) * pixel_size;
++	vec2 p3 = (vec2(iuv.x + h1x, iuv.y + h1y) - vec2(0.5)) * pixel_size;
++
++	return (glow_g0(fuv.y) * (g0x * textureLod(tex, p0, lod) + g1x * textureLod(tex, p1, lod))) +
++			(glow_g1(fuv.y) * (g0x * textureLod(tex, p2, lod) + g1x * textureLod(tex, p3, lod)));
++}
++#endif
++
+ void main() {
+ 	// Pixel being shaded
+ 	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+@@ -236,6 +290,33 @@ void main() {
+ 
+ #endif // MODE_GLOW_DOWNSAMPLE
+ 
++#ifdef MODE_GLOW_COMPOSITE
++
++	float levels[7] = float[7](
++			params.glow_strength,
++			params.glow_bloom,
++			params.glow_hdr_threshold,
++			params.glow_hdr_scale,
++			params.glow_exposure,
++			params.glow_white,
++			params.glow_luminance_cap);
++
++	int min_level = params.section.x;
++	int max_level = params.section.y;
++	vec2 uv = (vec2(pos) + 0.5) / vec2(params.section.zw);
++	bool use_bicubic = bool(params.flags & FLAG_GLOW_BICUBIC);
++
++	vec4 color = texelFetch(source_color, pos, min_level) * levels[min_level];
++	for (int i = min_level + 1; i <= max_level; i++) {
++		if (levels[i] > 0.0001) {
++			vec4 s = use_bicubic ? glow_sample_bicubic(source_color, uv, params.target, i) : textureLod(source_color, uv, float(i));
++			color += s * levels[i];
++		}
++	}
++	imageStore(dest_buffer, pos, color);
++
++#endif // MODE_GLOW_COMPOSITE
++
+ #ifdef MODE_SIMPLE_COPY
+ 
+ 	vec4 color;
+-- 
+2.54.0

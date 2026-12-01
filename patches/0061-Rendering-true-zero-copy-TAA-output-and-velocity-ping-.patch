@@ -1,0 +1,277 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Tue, 1 Dec 2026 21:05:00 +0000
+Subject: [PATCH] Rendering: true zero-copy TAA output and velocity ping-pong
+
+Eliminates both remaining full-resolution copies per frame in TAA:
+- Ping-pong prev_velocity_a / prev_velocity_b and write the current
+  pixel's velocity directly inside taa_resolve.glsl while it is already
+  in register.
+- Point post-processing (Glow, Auto Exposure, Tonemap) directly at TAA's
+  just-written history buffer when DoF and debug draw modes are inactive,
+  skipping the write_history -> internal_texture copy completely.
+---
+diff --git a/godot/servers/rendering/renderer_rd/effects/taa.cpp b/godot/servers/rendering/renderer_rd/effects/taa.cpp
+index e7141ab1..871b60ee 100644
+--- a/godot/servers/rendering/renderer_rd/effects/taa.cpp
++++ b/godot/servers/rendering/renderer_rd/effects/taa.cpp
+@@ -48,7 +48,7 @@ TAA::~TAA() {
+ 	taa_shader.version_free(shader_version);
+ }
+ 
+-void TAA::resolve(RID p_frame, RID p_temp, RID p_depth, RID p_velocity, RID p_prev_velocity, RID p_history, Size2 p_resolution, float p_z_near, float p_z_far) {
++void TAA::resolve(RID p_frame, RID p_temp, RID p_depth, RID p_velocity, RID p_prev_velocity, RID p_next_velocity, RID p_history, Size2 p_resolution, float p_z_near, float p_z_far) {
+ 	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+ 	ERR_FAIL_NULL(uniform_set_cache);
+ 	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+@@ -80,8 +80,9 @@ void TAA::resolve(RID p_frame, RID p_temp, RID p_depth, RID p_velocity, RID p_pr
+ 	RD::Uniform u_prev_velocity(RD::UNIFORM_TYPE_IMAGE, 3, { p_prev_velocity });
+ 	RD::Uniform u_history(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 4, { default_sampler, p_history });
+ 	RD::Uniform u_frame_dest(RD::UNIFORM_TYPE_IMAGE, 5, { p_temp });
++	RD::Uniform u_next_velocity(RD::UNIFORM_TYPE_IMAGE, 6, { p_next_velocity });
+ 
+-	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 0, u_frame_source, u_depth, u_velocity, u_prev_velocity, u_history, u_frame_dest), 0);
++	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 0, u_frame_source, u_depth, u_velocity, u_prev_velocity, u_history, u_frame_dest, u_next_velocity), 0);
+ 	RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(TAAResolvePushConstant));
+ 	RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_resolution.width, p_resolution.height, 1);
+ 	RD::get_singleton()->compute_list_end();
+@@ -98,7 +99,7 @@ static void _copy_texture_or_rect(CopyEffects *p_copy_effects, RID p_src, RID p_
+ 	}
+ }
+ 
+-void TAA::process(Ref<RenderSceneBuffersRD> p_render_buffers, RD::DataFormat p_format, float p_z_near, float p_z_far) {
++void TAA::process(Ref<RenderSceneBuffersRD> p_render_buffers, RD::DataFormat p_format, float p_z_near, float p_z_far, bool p_copy_to_internal) {
+ 	CopyEffects *copy_effects = CopyEffects::get_singleton();
+ 
+ 	uint32_t view_count = p_render_buffers->get_view_count();
+@@ -112,7 +113,8 @@ void TAA::process(Ref<RenderSceneBuffersRD> p_render_buffers, RD::DataFormat p_f
+ 
+ 		p_render_buffers->create_texture(SNAME("taa"), SNAME("history_a"), p_format, color_usage);
+ 		p_render_buffers->create_texture(SNAME("taa"), SNAME("history_b"), p_format, color_usage);
+-		p_render_buffers->create_texture(SNAME("taa"), SNAME("prev_velocity"), RD::DATA_FORMAT_R16G16_SFLOAT, vel_usage);
++		p_render_buffers->create_texture(SNAME("taa"), SNAME("prev_velocity_a"), RD::DATA_FORMAT_R16G16_SFLOAT, vel_usage);
++		p_render_buffers->create_texture(SNAME("taa"), SNAME("prev_velocity_b"), RD::DATA_FORMAT_R16G16_SFLOAT, vel_usage);
+ 
+ 		history_parity[rb_id] = false;
+ 		just_allocated = true;
+@@ -121,30 +123,38 @@ void TAA::process(Ref<RenderSceneBuffersRD> p_render_buffers, RD::DataFormat p_f
+ 	bool &parity = history_parity[rb_id];
+ 	const StringName read_history_name = parity ? SNAME("history_b") : SNAME("history_a");
+ 	const StringName write_history_name = parity ? SNAME("history_a") : SNAME("history_b");
++	const StringName read_velocity_name = parity ? SNAME("prev_velocity_b") : SNAME("prev_velocity_a");
++	const StringName write_velocity_name = parity ? SNAME("prev_velocity_a") : SNAME("prev_velocity_b");
+ 
+ 	RD::get_singleton()->draw_command_begin_label("TAA");
+ 
+ 	for (uint32_t v = 0; v < view_count; v++) {
+ 		RID internal_texture = p_render_buffers->get_internal_texture(v);
+ 		RID velocity_buffer = p_render_buffers->get_velocity_buffer(false, v);
+-		RID taa_prev_velocity = p_render_buffers->get_texture_slice(SNAME("taa"), SNAME("prev_velocity"), v, 0);
+ 
+ 		if (just_allocated) {
+ 			RID init_history = p_render_buffers->get_texture_slice(SNAME("taa"), SNAME("history_a"), v, 0);
++			RID init_velocity = p_render_buffers->get_texture_slice(SNAME("taa"), SNAME("prev_velocity_a"), v, 0);
+ 			_copy_texture_or_rect(copy_effects, internal_texture, init_history, internal_size);
++			_copy_texture_or_rect(copy_effects, velocity_buffer, init_velocity, internal_size);
+ 		} else {
+ 			RID depth_texture = p_render_buffers->get_depth_texture(v);
+ 			RID read_history = p_render_buffers->get_texture_slice(SNAME("taa"), read_history_name, v, 0);
+ 			RID write_history = p_render_buffers->get_texture_slice(SNAME("taa"), write_history_name, v, 0);
+-			resolve(internal_texture, write_history, depth_texture, velocity_buffer, taa_prev_velocity, read_history, Size2(internal_size.x, internal_size.y), p_z_near, p_z_far);
+-			_copy_texture_or_rect(copy_effects, write_history, internal_texture, internal_size);
++			RID read_velocity = p_render_buffers->get_texture_slice(SNAME("taa"), read_velocity_name, v, 0);
++			RID write_velocity = p_render_buffers->get_texture_slice(SNAME("taa"), write_velocity_name, v, 0);
++			resolve(internal_texture, write_history, depth_texture, velocity_buffer, read_velocity, write_velocity, read_history, Size2(internal_size.x, internal_size.y), p_z_near, p_z_far);
++			if (p_copy_to_internal) {
++				_copy_texture_or_rect(copy_effects, write_history, internal_texture, internal_size);
++			}
+ 		}
+-
+-		_copy_texture_or_rect(copy_effects, velocity_buffer, taa_prev_velocity, internal_size);
+ 	}
+ 
+ 	if (!just_allocated) {
+ 		parity = !parity;
++		p_render_buffers->set_taa_output_texture_name(p_copy_to_internal ? StringName() : write_history_name);
++	} else {
++		p_render_buffers->set_taa_output_texture_name(StringName());
+ 	}
+ 
+ 	RD::get_singleton()->draw_command_end_label();
+diff --git a/godot/servers/rendering/renderer_rd/effects/taa.h b/godot/servers/rendering/renderer_rd/effects/taa.h
+index 43f2168c..8ab301ab 100644
+--- a/godot/servers/rendering/renderer_rd/effects/taa.h
++++ b/godot/servers/rendering/renderer_rd/effects/taa.h
+@@ -40,7 +40,7 @@ public:
+ 	TAA();
+ 	~TAA();
+ 
+-	void process(Ref<RenderSceneBuffersRD> p_render_buffers, RD::DataFormat p_format, float p_z_near, float p_z_far);
++	void process(Ref<RenderSceneBuffersRD> p_render_buffers, RD::DataFormat p_format, float p_z_near, float p_z_far, bool p_copy_to_internal = true);
+ 
+ private:
+ 	struct TAAResolvePushConstant {
+@@ -55,7 +55,7 @@ private:
+ 	RID pipeline;
+ 	HashMap<ObjectID, bool> history_parity;
+ 
+-	void resolve(RID p_frame, RID p_temp, RID p_depth, RID p_velocity, RID p_prev_velocity, RID p_history, Size2 p_resolution, float p_z_near, float p_z_far);
++	void resolve(RID p_frame, RID p_temp, RID p_depth, RID p_velocity, RID p_prev_velocity, RID p_next_velocity, RID p_history, Size2 p_resolution, float p_z_near, float p_z_far);
+ };
+ 
+ } // namespace RendererRD
+diff --git a/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 9cdb882b..cbdba9ed 100644
+--- a/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/godot/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -2588,6 +2588,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 		_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_TRANSPARENT, p_render_data);
+ 	}
+ 
++	if (rb.is_valid()) {
++		rb->set_taa_output_texture_name(StringName());
++	}
++
+ 	if (rb_data.is_valid() && (using_upscaling || using_taa)) {
+ 		if (scale_type == SCALE_FSR2) {
+ 			rb_data->ensure_fsr2(fsr2_effect);
+@@ -2668,7 +2672,8 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 		} else if (using_taa) {
+ 			RD::get_singleton()->draw_command_begin_label("TAA");
+ 			RENDER_TIMESTAMP("TAA");
+-			taa->process(rb, rb->get_base_data_format(), p_render_data->scene_data->z_near, p_render_data->scene_data->z_far);
++			bool copy_to_internal = RSG::camera_attributes->camera_attributes_uses_dof(p_render_data->camera_attributes) || get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
++			taa->process(rb, rb->get_base_data_format(), p_render_data->scene_data->z_near, p_render_data->scene_data->z_far, copy_to_internal);
+ 			RD::get_singleton()->draw_command_end_label();
+ 		}
+ 	}
+diff --git a/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp b/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
+index 94edcd94..0f2b4a40 100644
+--- a/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
++++ b/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
+@@ -487,12 +487,6 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
+ 	// If doing bilinear or nearest scaling + FXAA / SMAA, the framebuffer must be scaled in a framebuffer copy after AA is applied.
+ 	bool using_scaling_pass = spatial_upscaler || ((use_fxaa || use_smaa) && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_NEAREST));
+ 
+-	RID render_target = rb->get_render_target();
+-	RID color_texture = use_upscaled_texture ? rb->get_upscaled_texture() : rb->get_internal_texture();
+-	Size2i color_size = use_upscaled_texture ? target_size : rb->get_internal_size();
+-
+-	bool dest_is_msaa_2d = rb->get_view_count() == 1 && texture_storage->render_target_get_msaa(render_target) != RSE::VIEWPORT_MSAA_DISABLED;
+-
+ 	bool using_dof = RSG::camera_attributes->camera_attributes_uses_dof(p_render_data->camera_attributes);
+ 
+ 	if (using_dof && p_render_data->transparent_bg) {
+@@ -500,6 +494,14 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
+ 		using_dof = false;
+ 	}
+ 
++	bool use_taa_texture = !use_upscaled_texture && !using_dof && rb->has_taa_output_texture();
++
++	RID render_target = rb->get_render_target();
++	RID color_texture = use_upscaled_texture ? rb->get_upscaled_texture() : (use_taa_texture ? rb->get_taa_output_texture() : rb->get_internal_texture());
++	Size2i color_size = use_upscaled_texture ? target_size : rb->get_internal_size();
++
++	bool dest_is_msaa_2d = rb->get_view_count() == 1 && texture_storage->render_target_get_msaa(render_target) != RSE::VIEWPORT_MSAA_DISABLED;
++
+ 	if (can_use_effects && using_dof) {
+ 		RENDER_TIMESTAMP("Depth of Field");
+ 		RD::get_singleton()->draw_command_begin_label("DOF");
+@@ -567,7 +569,8 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
+ 		double step = RSG::camera_attributes->camera_attributes_get_auto_exposure_adjust_speed(p_render_data->camera_attributes) * time_step;
+ 		float auto_exposure_min_sensitivity = RSG::camera_attributes->camera_attributes_get_auto_exposure_min_sensitivity(p_render_data->camera_attributes);
+ 		float auto_exposure_max_sensitivity = RSG::camera_attributes->camera_attributes_get_auto_exposure_max_sensitivity(p_render_data->camera_attributes);
+-		luminance->luminance_reduction(rb->get_internal_texture(0), rb->get_internal_size(), luminance_buffers, auto_exposure_min_sensitivity, auto_exposure_max_sensitivity, step, set_immediate);
++		RID ae_source = use_taa_texture ? rb->get_taa_output_texture(0) : rb->get_internal_texture(0);
++		luminance->luminance_reduction(ae_source, rb->get_internal_size(), luminance_buffers, auto_exposure_min_sensitivity, auto_exposure_max_sensitivity, step, set_immediate);
+ 
+ 		// Swap final reduce with prev luminance.
+ 
+@@ -610,7 +613,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
+ 			bool can_composite = max_glow_index > min_glow_level && (min_glow_level + 1) < int(rb->get_texture_format(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0).mipmaps);
+ 			for (uint32_t l = 0; l < rb->get_view_count(); l++) {
+ 				Size2i vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
+-				RID source = rb->get_internal_texture(l);
++				RID source = use_taa_texture ? rb->get_taa_output_texture(l) : rb->get_internal_texture(l);
+ 				RID dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, 0);
+ 				copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment), true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment), luminance_texture, auto_exposure_scale, 0 < min_glow_level);
+ 
+@@ -647,7 +650,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
+ 
+ 				Size2i source_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_COLOR, 0);
+ 
+-				source = rb->get_internal_texture(l);
++				source = use_taa_texture ? rb->get_taa_output_texture(l) : rb->get_internal_texture(l);
+ 				dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, 1); // Level 1 is quarter res.
+ 
+ 				copy_effects->gaussian_glow_downsample_raster(source, dest, luminance_multiplier, source_size, environment_get_glow_strength(p_render_data->environment), true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment));
+diff --git a/godot/servers/rendering/renderer_rd/shaders/effects/taa_resolve.glsl b/godot/servers/rendering/renderer_rd/shaders/effects/taa_resolve.glsl
+index c9d1d2f4..a5acfa4d 100644
+--- a/godot/servers/rendering/renderer_rd/shaders/effects/taa_resolve.glsl
++++ b/godot/servers/rendering/renderer_rd/shaders/effects/taa_resolve.glsl
+@@ -49,6 +49,7 @@ layout(rg16f, set = 0, binding = 2) uniform restrict readonly image2D velocity_b
+ layout(rg16f, set = 0, binding = 3) uniform restrict readonly image2D last_velocity_buffer;
+ layout(set = 0, binding = 4) uniform sampler2D history_buffer;
+ layout(rgba16f, set = 0, binding = 5) uniform restrict writeonly image2D output_buffer;
++layout(rg16f, set = 0, binding = 6) uniform restrict writeonly image2D next_velocity_buffer;
+ 
+ layout(push_constant, std430) uniform Params {
+ 	vec2 resolution;
+@@ -310,8 +311,9 @@ float get_factor_disocclusion(vec2 uv_reprojected, vec2 velocity) {
+ }
+ 
+ vec3 temporal_antialiasing(uvec2 pos_group_top_left, uvec2 pos_group, uvec2 pos_screen, vec2 uv, sampler2D tex_history) {
+-	// Get the velocity of the current pixel
++	// Get the velocity of the current pixel and store it for next frame's disocclusion check.
+ 	vec2 velocity = imageLoad(velocity_buffer, ivec2(pos_screen)).xy;
++	imageStore(next_velocity_buffer, ivec2(pos_screen), vec4(velocity, 0.0, 0.0));
+ 
+ 	// Get reprojected uv
+ 	vec2 uv_reprojected = uv + velocity;
+diff --git a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
+index 8f211b4d..a1c695dc 100644
+--- a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
++++ b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
+@@ -135,6 +135,7 @@ void RenderSceneBuffersRD::cleanup() {
+ 		free_named_texture(E.value);
+ 	}
+ 	named_textures.clear();
++	taa_output_texture_name = StringName();
+ 
+ 	// Clear weight_buffer / blur textures.
+ 	for (WeightBuffers &weight_buffer : weight_buffers) {
+diff --git a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
+index 82074090..c7e35e7a 100644
+--- a/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
++++ b/godot/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
+@@ -96,6 +96,7 @@ private:
+ 	RSE::ViewportScreenSpaceAA screen_space_aa = RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED;
+ 	bool use_taa = false;
+ 	bool use_debanding = false;
++	StringName taa_output_texture_name;
+ 	RD::TextureSamples texture_samples = RD::TEXTURE_SAMPLES_1;
+ 
+ 	// Named Textures
+@@ -328,6 +329,20 @@ public:
+ 		return get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_COLOR_UPSCALED, p_layer, 0);
+ 	}
+ 
++	// TAA resolved output (zero-copy direct read by post-process & tonemap).
++	_FORCE_INLINE_ void set_taa_output_texture_name(const StringName &p_name) {
++		taa_output_texture_name = p_name;
++	}
++	_FORCE_INLINE_ bool has_taa_output_texture() const {
++		return taa_output_texture_name != StringName() && has_texture(SNAME("taa"), taa_output_texture_name);
++	}
++	_FORCE_INLINE_ RID get_taa_output_texture() const {
++		return get_texture(SNAME("taa"), taa_output_texture_name);
++	}
++	_FORCE_INLINE_ RID get_taa_output_texture(const uint32_t p_layer) {
++		return get_texture_slice(SNAME("taa"), taa_output_texture_name, p_layer, 0);
++	}
++
+ 	// Velocity, currently only used by TAA (Clustered) but we'll be using this in other places soon too.
+ 
+ 	void ensure_velocity();
+-- 
+2.54.0
