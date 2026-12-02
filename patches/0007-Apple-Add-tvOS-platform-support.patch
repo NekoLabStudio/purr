@@ -43,7 +43,7 @@ Drop this patch when Purr moves to a Godot release that includes it.
  .../godot_view_apple_embedded.h               |   2 +-
  .../godot_view_apple_embedded.mm              |  95 ++-
  .../apple_embedded/godot_view_controller.h    |   7 +
- .../apple_embedded/godot_view_controller.mm   |  34 +-
+ .../apple_embedded/godot_view_controller.mm   |  38 +-
  .../apple_embedded/godot_view_renderer.mm     |   4 -
  godot/drivers/gles3/shader_gles3.cpp          |   4 +-
  godot/drivers/gles3/storage/config.cpp        |   4 +-
@@ -96,7 +96,7 @@ Drop this patch when Purr moves to a Godot release that includes it.
  godot/platform/tvos/tvos.h                    |  37 ++
  .../platform/visionos/godot_view_visionos.mm  |  28 -
  godot/platform_methods.py                     |  10 +
- 67 files changed, 2685 insertions(+), 183 deletions(-)
+ 67 files changed, 2689 insertions(+), 183 deletions(-)
  rename godot/{platform/ios/display_layer_ios.mm => drivers/apple_embedded/display_layer_apple_embedded.mm} (93%)
  create mode 100644 godot/platform/tvos/SCsub
  create mode 100644 godot/platform/tvos/api/api.cpp
@@ -646,7 +646,7 @@ index 1cdd6b42..bb7e81d3 100644
  @property(nonatomic, readonly, strong) GDTView *godotView;
  @property(nonatomic, readonly, strong) GDTKeyboardInputView *keyboardView;
 diff --git a/godot/drivers/apple_embedded/godot_view_controller.mm b/godot/drivers/apple_embedded/godot_view_controller.mm
-index 466f6f74..1f0930ff 100644
+index 466f6f74..d11f28fc 100644
 --- a/godot/drivers/apple_embedded/godot_view_controller.mm
 +++ b/godot/drivers/apple_embedded/godot_view_controller.mm
 @@ -37,6 +37,7 @@
@@ -732,7 +732,25 @@ index 466f6f74..1f0930ff 100644
  
  - (void)displayLoadingOverlay {
  #if !defined(VISIONOS_ENABLED)
-@@ -315,6 +341,7 @@ - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIVi
+@@ -224,6 +250,9 @@ - (BOOL)godotViewFinishedSetup:(GDTView *)view {
+ 	[self.godotLoadingOverlay removeFromSuperview];
+ 	self.godotLoadingOverlay = nil;
+ 
++#ifdef TVOS_ENABLED
++	int out = DisplayServerEnums::SENSOR_ORIENTATION_LANDSCAPE;
++#else
+ #if defined(VISIONOS_ENABLED)
+ 	UIInterfaceOrientation orientation = self.view.window.windowScene.effectiveGeometry.interfaceOrientation;
+ #else
+@@ -235,6 +264,7 @@ - (BOOL)godotViewFinishedSetup:(GDTView *)view {
+ 	} else if (UIInterfaceOrientationIsLandscape(orientation)) {
+ 		out = DisplayServerEnums::SENSOR_ORIENTATION_LANDSCAPE;
+ 	}
++#endif
+ 	DisplayServerAppleEmbedded::get_singleton()->emit_signal(SNAME("orientation_changed"), out);
+ 
+ 	return YES;
+@@ -315,6 +345,7 @@ - (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIVi
  }
  #endif
  
@@ -740,7 +758,7 @@ index 466f6f74..1f0930ff 100644
  - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures {
  	if (GLOBAL_GET("display/window/ios/suppress_ui_gesture")) {
  		return UIRectEdgeAll;
-@@ -384,9 +411,11 @@ - (BOOL)prefersHomeIndicatorAutoHidden {
+@@ -384,9 +415,11 @@ - (BOOL)prefersHomeIndicatorAutoHidden {
  		return NO;
  	}
  }
@@ -752,7 +770,7 @@ index 466f6f74..1f0930ff 100644
  - (void)keyboardOnScreen:(NSNotification *)notification {
  	NSDictionary *info = notification.userInfo;
  	NSValue *value = info[UIKeyboardFrameEndUserInfoKey];
-@@ -404,5 +433,6 @@ - (void)keyboardHidden:(NSNotification *)notification {
+@@ -404,5 +437,6 @@ - (void)keyboardHidden:(NSNotification *)notification {
  		DisplayServerAppleEmbedded::get_singleton()->virtual_keyboard_set_height(0);
  	}
  }
@@ -2783,7 +2801,7 @@ index 00000000..2ac4eea2
 +void register_tvos_exporter();
 diff --git a/godot/platform/tvos/export/export_plugin.cpp b/godot/platform/tvos/export/export_plugin.cpp
 new file mode 100644
-index 00000000..5a3de81e
+index 00000000..d55c4a06
 --- /dev/null
 +++ b/godot/platform/tvos/export/export_plugin.cpp
 @@ -0,0 +1,581 @@

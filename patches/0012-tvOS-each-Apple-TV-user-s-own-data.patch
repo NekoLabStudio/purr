@@ -40,7 +40,7 @@ index 00102452..2133823f 100644
  
  		strnew += p_line.replace("$entitlements_full", entitlements);
 diff --git a/godot/platform/tvos/export/export_plugin.cpp b/godot/platform/tvos/export/export_plugin.cpp
-index 5a3de81e..a141d1a9 100644
+index d55c4a06..cbc76a67 100644
 --- a/godot/platform/tvos/export/export_plugin.cpp
 +++ b/godot/platform/tvos/export/export_plugin.cpp
 @@ -57,6 +57,8 @@ void EditorExportPlatformTVOS::get_export_options(List<ExportOption> *r_options)
