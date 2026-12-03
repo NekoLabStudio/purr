@@ -369,7 +369,7 @@ index bb7e81d3..bb7c55e1 100644
  #ifdef IOS_ENABLED
  - (void)propagateUIPreferencesToRootViewController;
 diff --git a/godot/drivers/apple_embedded/godot_view_controller.mm b/godot/drivers/apple_embedded/godot_view_controller.mm
-index ed07e4b3..21cdd623 100644
+index 1b45a73b..b637c18a 100644
 --- a/godot/drivers/apple_embedded/godot_view_controller.mm
 +++ b/godot/drivers/apple_embedded/godot_view_controller.mm
 @@ -34,7 +34,11 @@

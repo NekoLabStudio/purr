@@ -34,7 +34,7 @@ favour of #118332, which has the gap).
  1 file changed, 183 insertions(+), 1 deletion(-)
 
 diff --git a/godot/drivers/apple_embedded/godot_view_controller.mm b/godot/drivers/apple_embedded/godot_view_controller.mm
-index 1f0930ff..a0785e81 100644
+index d11f28fc..5f014765 100644
 --- a/godot/drivers/apple_embedded/godot_view_controller.mm
 +++ b/godot/drivers/apple_embedded/godot_view_controller.mm
 @@ -31,6 +31,8 @@

@@ -28,7 +28,7 @@ Upstream: https://github.com/godotengine/godot/pull/123885
  1 file changed, 49 insertions(+), 5 deletions(-)
 
 diff --git a/godot/drivers/apple_embedded/godot_view_controller.mm b/godot/drivers/apple_embedded/godot_view_controller.mm
-index a0785e81..ed07e4b3 100644
+index 5f014765..1b45a73b 100644
 --- a/godot/drivers/apple_embedded/godot_view_controller.mm
 +++ b/godot/drivers/apple_embedded/godot_view_controller.mm
 @@ -56,6 +56,9 @@ @interface GDTViewController () <GDTViewDelegate> {
