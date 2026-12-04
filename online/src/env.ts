@@ -47,6 +47,8 @@ export interface GameSettings {
 	turn_needs_platform?: boolean;
 	// Whether players' crash reports are taken (true unless set to false).
 	crash_reports?: boolean;
+	// Whether crossplay lobbies and matchmaking are on for this game (true unless set to false).
+	lobbies?: boolean;
 }
 
 export interface Env {

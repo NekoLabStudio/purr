@@ -179,6 +179,7 @@ public:
 	bool game_center_ready() const;
 	Object *play_games() const;
 	bool play_games_ready() const;
+	bool online_ready() const;
 	bool online_lobbies() const;
 	// The lobby the player is now in (empty once they've left), for friends to see.
 	void set_lobby_presence(const String &p_code, bool p_crossplay);

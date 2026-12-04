@@ -221,6 +221,10 @@ bool PurrSteamLobby::start_peer(bool p_host, int64_t p_peer_id) {
 		peer->close();
 	}
 	peer = Ref<MultiplayerPeer>(Object::cast_to<MultiplayerPeer>(ClassDB::instantiate("SteamMultiplayerPeer")));
+	if (peer.is_valid()) {
+		// Guests only connect to the lobby host, so turn on server relay for 3+ player peer-to-peer RPCs.
+		peer->call("set_server_relay", true);
+	}
 	const Error error = peer.is_null() ? ERR_UNAVAILABLE : p_host ? (Error)(int)peer->call("host_with_lobby", lobby_id) : (Error)(int)peer->call("connect_to_lobby", lobby_id, p_peer_id);
 	if (error != OK) {
 		peer.unref();

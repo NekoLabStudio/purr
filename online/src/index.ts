@@ -228,7 +228,11 @@ async function route(request: Request, env: Env): Promise<Response> {
 		await limitAccount(env.LOBBY_LIMITER, caller, "Too many lobbies; try again in a minute.");
 		await requireNotBanned(env, caller.accountId);
 		const game = requireString(await readJson(request), "game", MAX_NAME);
-		await requireOwner(env, game, requireGame(env, game), caller);
+		const settings = requireGame(env, game);
+		if (settings.lobbies === false) {
+			throw new HttpError(403, "lobbies_off", "Crossplay lobbies are turned off for this game.");
+		}
+		await requireOwner(env, game, settings, caller);
 		for (let attempt = 0; attempt < 5; attempt++) {
 			const code = randomCode();
 			if (await env.LOBBIES.getByName(code).create(game, caller.accountId)) {
@@ -244,6 +248,9 @@ async function route(request: Request, env: Env): Promise<Response> {
 		const code = normaliseCode(path[1]);
 		const game = url.searchParams.get("game") ?? "";
 		const settings = requireGame(env, game);
+		if (settings.lobbies === false) {
+			throw new HttpError(403, "lobbies_off", "Crossplay lobbies are turned off for this game.");
+		}
 		const caller = await authenticateAccount(env, request);
 		await limitAccount(env.LOBBY_LIMITER, caller, "Too many lobbies; try again in a minute.");
 		if (!/^[0-9A-Z]{6}$/.test(code)) {
@@ -274,6 +281,9 @@ async function route(request: Request, env: Env): Promise<Response> {
 		}
 		const game = checkName("game", path[1]);
 		const settings = requireGame(env, game);
+		if (settings.lobbies === false) {
+			throw new HttpError(403, "lobbies_off", "Crossplay lobbies are turned off for this game.");
+		}
 		const mode = checkName("mode", path[2]);
 		const players = Number(url.searchParams.get("players") ?? "2");
 		if (!Number.isInteger(players) || players < 2 || players > MAX_MEMBERS) {

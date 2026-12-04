@@ -7,6 +7,10 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 
+#if defined(MACOS_ENABLED)
+#import <Security/Security.h>
+#endif
+
 GameCenter *GameCenter::singleton = nullptr;
 
 void GameCenterCall::_bind_methods() {
@@ -54,6 +58,33 @@ void dismiss(GameCenterViewController *p_controller) {
 
 void emit_on_main_thread(const StringName &p_signal, const Variant &p_value) {
 	GameCenter::get_singleton()->call_deferred(SNAME("emit_signal"), p_signal, p_value);
+}
+
+// On macOS, a build without the Game Center entitlement (run from the editor, or a Steam-only
+// export) shouldn't prompt for Game Center sign-in. Apple's other platforms can't read their own
+// entitlements; the export plugin checks them there.
+bool has_game_center_entitlement() {
+#if defined(MACOS_ENABLED)
+	static bool read = false;
+	static bool entitled = false;
+	if (!read) {
+		read = true;
+		SecTaskRef task = SecTaskCreateFromSelf(kCFAllocatorDefault);
+		if (task != nullptr) {
+			CFTypeRef value = SecTaskCopyValueForEntitlement(task, CFSTR("com.apple.developer.game-center"), nullptr);
+			if (value != nullptr && CFGetTypeID(value) == CFBooleanGetTypeID()) {
+				entitled = CFBooleanGetValue((CFBooleanRef)value);
+			}
+			if (value != nullptr) {
+				CFRelease(value);
+			}
+			CFRelease(task);
+		}
+	}
+	return entitled;
+#else
+	return true;
+#endif
 }
 
 } // namespace
@@ -200,9 +231,21 @@ void GameCenter::finish_sign_in(const Dictionary &p_result) {
 	waiting_for_sign_in.clear();
 }
 
+bool GameCenter::is_available() const {
+	return has_game_center_entitlement();
+}
+
 Signal GameCenter::authenticate() {
 	const Ref<GameCenterCall> call = begin_call();
 	const Signal completed(call.ptr(), SNAME("completed"));
+	if (!is_available()) {
+		Dictionary done;
+		done["ok"] = false;
+		done["error"] = "unavailable";
+		done["message"] = "This build doesn't have the Game Center entitlement.";
+		finish(call, done);
+		return completed;
+	}
 	if (GKLocalPlayer.local.isAuthenticated) {
 		Dictionary done = result(nil);
 		done["player_name"] = get_player_name();
@@ -482,6 +525,7 @@ void GameCenter::end_party() {
 }
 
 void GameCenter::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("is_available"), &GameCenter::is_available);
 	ClassDB::bind_method(D_METHOD("authenticate"), &GameCenter::authenticate);
 	ClassDB::bind_method(D_METHOD("is_authenticated"), &GameCenter::is_authenticated);
 	ClassDB::bind_method(D_METHOD("get_player_name"), &GameCenter::get_player_name);

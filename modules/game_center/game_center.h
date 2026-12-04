@@ -51,6 +51,7 @@ public:
 	void finish_call(const Ref<GameCenterCall> &p_call, const Dictionary &p_result);
 	void finish_sign_in(const Dictionary &p_result);
 
+	bool is_available() const;
 	Signal authenticate();
 	bool is_authenticated() const;
 	String get_player_name() const;

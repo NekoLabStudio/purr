@@ -83,6 +83,12 @@
 				Returns [code]true[/code] if the player is signed in to Game Center.
 			</description>
 		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if this build can use Game Center (on macOS, it carries the [code]com.apple.developer.game-center[/code] entitlement).
+			</description>
+		</method>
 		<method name="load_friends">
 			<return type="Signal" />
 			<description>

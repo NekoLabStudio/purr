@@ -46,7 +46,7 @@ Turn on `lobbies/host_migration` to keep the game going instead. The player who 
 
 ## Without the online services
 
-Without the online services (or when the player isn't signed in to them), lobbies are the platform's own, for players on that platform: Steam lobbies, or Game Center matches on Apple platforms. Everything above works the same: removing, blocking, host migration, [checks and flags](checks.md) and [ranked play](ranked.md). With no service to decide them, every player's game decides them together from the same messages, by the same rules, so no player can decide for the others.
+Without the online services (when the player isn't signed in to them, or when `lobbies/backend` is set to `platform` in Project Settings to keep lobbies on the platform even while using the online services for crash reports and accounts), lobbies are the platform's own, for players on that platform: Steam lobbies, or Game Center matches on Apple platforms. Everything above works the same: removing, blocking, host migration, [checks and flags](checks.md) and [ranked play](ranked.md). With no service to decide them, every player's game decides them together from the same messages, by the same rules, so no player can decide for the others. Set `lobbies/backend` to `online` to require the online services and never fall back to the platform.
 
 ### Steam
 
