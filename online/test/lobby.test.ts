@@ -96,4 +96,12 @@ describe("lobbies", () => {
 			socket.close();
 		}
 	});
+
+	it("refuses lobbies and matchmaking when a game has lobbies turned off", async () => {
+		const player = await deviceAccount();
+		const ws = { upgrade: "websocket" };
+		expect((await call("POST", "/lobbies", { token: player.token, body: { game: "no_lobbies" } })).status).toBe(403);
+		expect((await call("GET", "/lobbies/ZZZZZZ/socket?game=no_lobbies", { token: player.token, headers: ws })).status).toBe(403);
+		expect((await call("GET", "/matchmaking/no_lobbies/duel/socket?players=2", { token: player.token, headers: ws })).status).toBe(403);
+	});
 });

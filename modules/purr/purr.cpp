@@ -77,6 +77,7 @@ Purr::Purr() {
 	leaderboards.instantiate();
 	store_items.instantiate();
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "saves/backend", PROPERTY_HINT_ENUM, "automatic,online,platform,local"), "automatic");
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "lobbies/backend", PROPERTY_HINT_ENUM, "automatic,online,platform"), "automatic");
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "lobbies/max_players", PROPERTY_HINT_RANGE, "2,8"), 4);
 	// Crossplay lobbies connect only through TURN, so players never see each other's IP address.
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "lobbies/relay_only"), false);
@@ -232,10 +233,12 @@ Signal Purr::sign_in() {
 	// Before Game Center signs in, which is when it hands over an invite the game was opened with.
 	friends->start();
 
-	// Steam, if the game was started from it.
+	// Steam, if the game was started from it. Valve's Spacewar test app (480) can't be verified
+	// against a studio's Steam Web API key, so it signs in through Steam alone.
 	if (start_steam()) {
 		provider = "steam";
-		if (online->is_configured()) {
+		const bool spacewar = (int64_t)steam()->call("getAppID") == 480;
+		if (online->is_configured() && !spacewar) {
 			sign_in_steam_online(call);
 		} else {
 			finish_sign_in(false, steam()->call("getSteamID").operator String(), steam()->call("getPersonaName"), call);
@@ -259,9 +262,10 @@ void Purr::sign_in_proven(const Dictionary &p_proof, const Ref<RefCounted> &p_ca
 }
 
 void Purr::sign_in_platform(const Ref<RefCounted> &p_call) {
-	// Game Center on Apple platforms. Listened to first: GameKit hands over an invite accepted at
-	// launch as soon as the player is authenticated, before signing in finishes.
-	if (game_center()) {
+	// Game Center on Apple platforms, when this build is entitled for it. Listened to first:
+	// GameKit hands over an invite accepted at launch as soon as the player is authenticated,
+	// before signing in finishes.
+	if (game_center() && (bool)game_center()->call("is_available")) {
 		if (!game_center()->is_connected(SNAME("match_invite_accepted"), callable_mp(this, &Purr::game_center_match_invite_accepted))) {
 			game_center()->connect(SNAME("match_invite_accepted"), callable_mp(this, &Purr::game_center_match_invite_accepted));
 		}
@@ -502,7 +506,7 @@ String Purr::get_player_name() const {
 }
 
 bool Purr::is_available(const String &p_feature) const {
-	const bool online = PurrOnline::get_singleton()->is_configured() && !PurrOnline::get_singleton()->get_token().is_empty() && PurrOnline::get_singleton()->get_blocked_reason().is_empty();
+	const bool online = online_ready();
 	if (p_feature == "sign_in" || p_feature == "saves") {
 		return true;
 	}
@@ -515,9 +519,17 @@ bool Purr::is_available(const String &p_feature) const {
 	if (p_feature == "achievements") {
 		return steam_ready() || game_center_ready() || play_games_ready();
 	}
-	// The platform's own lobbies, where there's no online service: Steam's or Game Center's.
+	// The platform's own lobbies, where there's no online service (or lobbies/backend is platform):
+	// Steam's or Game Center's.
 	const bool platform_lobbies = steam_ready() || (game_center_ready() && PurrGameCenterLobby::is_supported());
 	if (p_feature == "lobbies" || p_feature == "matchmaking") {
+		const String backend = GLOBAL_GET("lobbies/backend");
+		if (backend == "platform") {
+			return platform_lobbies;
+		}
+		if (backend == "online") {
+			return online;
+		}
 		return online || platform_lobbies;
 	}
 	if (p_feature == "invites") {
@@ -529,7 +541,10 @@ bool Purr::is_available(const String &p_feature) const {
 	if (p_feature == "local_profiles") {
 		return true;
 	}
-	if (p_feature == "guests" || p_feature == "linking" || p_feature == "crossplay") {
+	if (p_feature == "crossplay") {
+		return online_lobbies();
+	}
+	if (p_feature == "guests" || p_feature == "linking") {
 		return online;
 	}
 	return false;
@@ -598,8 +613,12 @@ void Purr::store_done(const Dictionary &p_result, const Ref<RefCounted> &p_call)
 // in to it (see PurrLobby), otherwise the platform's own (see PurrPlatformLobby): a Steam lobby
 // where Steam runs, a Game Center match on Apple platforms.
 
-bool Purr::online_lobbies() const {
+bool Purr::online_ready() const {
 	return PurrOnline::get_singleton()->is_configured() && !PurrOnline::get_singleton()->get_token().is_empty() && PurrOnline::get_singleton()->get_blocked_reason().is_empty();
+}
+
+bool Purr::online_lobbies() const {
+	return String(GLOBAL_GET("lobbies/backend")) != "platform" && online_ready();
 }
 
 // The platform's lobbies, made for whichever platform is ready now.
@@ -639,6 +658,10 @@ Signal Purr::lobby_create() {
 		lobby->create(call);
 		return signal_of(call);
 	}
+	if (String(GLOBAL_GET("lobbies/backend")) == "online") {
+		complete(call, purr_failure("unavailable", "Lobbies need the online service, signed in."));
+		return signal_of(call);
+	}
 	const Ref<PurrPlatformLobby> platform = platform_lobby();
 	if (platform.is_null()) {
 		complete(call, purr_failure("unavailable", "Lobbies need the online services, Steam or Game Center here."));
@@ -653,6 +676,10 @@ Signal Purr::lobby_join(const String &p_code) {
 	if (online_lobbies()) {
 		leave_platform_lobby();
 		lobby->join(p_code, call);
+		return signal_of(call);
+	}
+	if (String(GLOBAL_GET("lobbies/backend")) == "online") {
+		complete(call, purr_failure("unavailable", "Lobbies need the online service, signed in."));
 		return signal_of(call);
 	}
 	const Ref<PurrPlatformLobby> platform = platform_lobby();
@@ -795,6 +822,10 @@ Signal Purr::matchmake(const String &p_mode, int p_players) {
 	if (online_lobbies()) {
 		leave_platform_lobby();
 		lobby->matchmake(p_mode, p_players, call);
+		return signal_of(call);
+	}
+	if (String(GLOBAL_GET("lobbies/backend")) == "online") {
+		complete(call, purr_failure("unavailable", "Matchmaking needs the online service, signed in."));
 		return signal_of(call);
 	}
 	const Ref<PurrPlatformLobby> platform = platform_lobby();
@@ -1066,7 +1097,7 @@ void Purr::email_verified(const Dictionary &p_result, const Ref<RefCounted> &p_c
 
 Signal Purr::get_devices() {
 	const Ref<PurrOnlineCall> call = new_call();
-	if (!online_lobbies()) {
+	if (!online_ready()) {
 		complete(call, purr_failure("offline", "Devices need the online service, signed in."));
 		return signal_of(call);
 	}
@@ -1087,7 +1118,7 @@ Signal Purr::get_devices() {
 
 Signal Purr::get_activity() {
 	const Ref<PurrOnlineCall> call = new_call();
-	if (!online_lobbies()) {
+	if (!online_ready()) {
 		complete(call, purr_failure("offline", "Activity needs the online service, signed in."));
 		return signal_of(call);
 	}
@@ -1106,7 +1137,7 @@ Signal Purr::get_activity() {
 }
 
 Signal Purr::forget_device(const String &p_device_id) {
-	if (!online_lobbies()) {
+	if (!online_ready()) {
 		return deferred_result(purr_failure("offline", "Devices need the online service, signed in."));
 	}
 	return PurrOnline::get_singleton()->revoke_grant(p_device_id);
@@ -1114,7 +1145,7 @@ Signal Purr::forget_device(const String &p_device_id) {
 
 Signal Purr::delete_account() {
 	const Ref<PurrOnlineCall> call = new_call();
-	if (!online_lobbies()) {
+	if (!online_ready()) {
 		complete(call, purr_failure("offline", "Deleting the account needs the online service, signed in."));
 		return signal_of(call);
 	}
