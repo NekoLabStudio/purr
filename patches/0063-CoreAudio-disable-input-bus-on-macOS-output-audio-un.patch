@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Sun, 6 Dec 2026 11:01:11 +0000
+Subject: [PATCH] CoreAudio: disable input bus on macOS output audio unit
+
+AudioDriverCoreAudio::init() opens a bidirectional kAudioUnitSubType_HALOutput
+unit for playback without explicitly disabling its input bus. On macOS, when an
+app carries the audio-input entitlement and NSMicrophoneUsageDescription (for
+example for VR audio capture) and the default output device is a duplex audio
+interface, initializing AUHAL can trigger a microphone permission prompt even
+with audio/driver/enable_input disabled.
+
+Explicitly set kAudioOutputUnitProperty_EnableIO to 0 on kInputBus before
+configuring or initializing the playback unit.
+
+No upstream issue yet.
+---
+ godot/drivers/coreaudio/audio_driver_coreaudio.mm | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/godot/drivers/coreaudio/audio_driver_coreaudio.mm b/godot/drivers/coreaudio/audio_driver_coreaudio.mm
+index e0e785fb..2ea78f2c 100644
+--- a/godot/drivers/coreaudio/audio_driver_coreaudio.mm
++++ b/godot/drivers/coreaudio/audio_driver_coreaudio.mm
+@@ -118,6 +118,17 @@
+ 	ERR_FAIL_COND_V(result != noErr, FAILED);
+ 	audio_unit = unit;
+ 
++#ifdef MACOS_ENABLED
++	// Disable the input bus on the playback AUHAL unit so output-only audio
++	// never touches the input side of duplex interfaces or prompts for microphone access.
++	UInt32 enable_input = 0;
++	result = AudioUnitSetProperty(audio_unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, kInputBus, &enable_input, sizeof(enable_input));
++	if (result != noErr) {
++		_release_output_unit();
++		ERR_FAIL_V(FAILED);
++	}
++#endif
++
+ #ifdef MACOS_ENABLED
+ 	AudioObjectPropertyAddress prop;
+ 	prop.mSelector = kAudioHardwarePropertyDefaultOutputDevice;
+-- 
+2.54.0 (Apple Git-157)
+
