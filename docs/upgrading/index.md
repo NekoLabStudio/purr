@@ -9,6 +9,7 @@ GDExtensions built against an earlier Purr version need building again against t
 ## Versions
 
 <!-- newest-first: the docs site build regenerates this list -->
+- [Purr 0.4.3](/upgrading/0.4.3/)
 - [Purr 0.4.2](/upgrading/0.4.2/)
 - [Purr 0.4.1](/upgrading/0.4.1/)
 - [Purr 0.4.0](/upgrading/0.4.0/)
