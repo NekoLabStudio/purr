@@ -34,7 +34,9 @@ libdatachannel and libjuice are under the Mozilla Public License 2.0, which cove
 
 ## The VR streamer
 
-`modules/vr_streamer/` builds Purr's OpenXR runtime for macOS (`libvr_runtime.dylib`; Purr's own code) and the streamer it runs (`vr_streamer`, Purr's own code, written in Rust). macOS exports ship both when the export preset's Include VR Streamer option is on (it is by default in projects with OpenXR on).
+`modules/vr_streamer/` builds Purr's OpenXR runtime for macOS (`libvr_runtime.dylib`) and the streamer it runs (`vr_streamer`, Purr's own code, written in Rust). macOS exports ship both when the export preset's Include VR Streamer option is on (it is by default in projects with OpenXR on).
+
+For PlayStation VR2 the runtime adapts USB tracking and lens correction from [GAV PSVR2 Player](https://github.com/GAVProject/gav-psvr2-player-mac) (MIT), including [Monado](https://gitlab.freedesktop.org/monado/monado)'s distortion table and [Sense LED geometry](https://monado.pages.freedesktop.org/monado/pssense__led__model_8h_source.html) (Boost Software License 1.0). The [licences](modules/vr_streamer/runtime/psvr2_license.txt) ship in `vr_streamer_notices.txt`.
 
 The streamer speaks Valve's Steam Link VR protocol, as described in [OpenVRLink](https://github.com/shinyquagsire23/OpenVRLink)'s documentation; no code from it is included.
 

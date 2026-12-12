@@ -19,11 +19,18 @@ pub struct Options {
     /// The game's process, whose sound goes to the headset. Unset, the process that started this
     /// one: a program that runs the streamer itself (PURR_VR_STREAMER=external) passes the game's.
     pub game: Option<i32>,
+    pub quest_usb_adb: bool,
+    /// Only an explicit integrator argument can relax the desktop client requirement.
+    pub require_steam: bool,
+    pub microphone: bool,
+    pub hands: bool,
+    pub automatic: bool,
+    pub foveated: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { frames: None, data: None, eye: (2080, 2240), fps: 72.0, bitrate_mbps: 100, mute_mac: true, controllers: true, game: None }
+        Self { frames: None, data: None, eye: (2080, 2240), fps: 72.0, bitrate_mbps: 100, mute_mac: true, controllers: true, game: None, require_steam: true, quest_usb_adb: true, microphone: false, hands: false, automatic: true, foveated: true }
     }
 }
 
@@ -54,6 +61,9 @@ fn apply_player_choices(options: &mut Options, path: &Path) {
     if let Some(mute) = choices.get("mute").and_then(|v| v.as_bool()) {
         args.extend(["--mute".to_owned(), if mute { "1" } else { "0" }.to_owned()]);
     }
+    options.quest_usb_adb &= choices.get("quest_usb_adb").and_then(|v| v.as_bool()).unwrap_or(true);
+    options.automatic = choices.get("automatic").and_then(|v| v.as_bool()).unwrap_or(true);
+    options.foveated = choices.get("foveated").and_then(|v| v.as_bool()).unwrap_or(true);
     apply_arguments(options, args.into_iter());
 }
 
@@ -69,6 +79,10 @@ fn apply_arguments(options: &mut Options, args: impl Iterator<Item = String>) {
             }
             ("--mute", Some(v)) => options.mute_mac = v == "1",
             ("--controllers", Some(v)) => options.controllers = v == "1",
+            ("--quest-usb-adb", Some(v)) => options.quest_usb_adb = v == "1",
+            ("--require-steam", Some(v)) => options.require_steam = v != "0",
+            ("--microphone", Some(v)) => options.microphone = v == "1",
+            ("--hands", Some(v)) => options.hands = v == "1",
             ("--game", Some(v)) => options.game = v.parse::<i32>().ok().filter(|pid| *pid > 0),
             ("--frames", Some(v)) => options.frames = Some(PathBuf::from(v)),
             ("--data", Some(v)) => options.data = Some(PathBuf::from(v)),
@@ -97,6 +111,15 @@ mod tests {
 
     fn parse(args: &[&str]) -> Options {
         parse_options(args.iter().map(|a| a.to_string()))
+    }
+
+    #[test]
+    fn only_an_explicit_zero_disables_the_client_check() {
+        assert!(parse(&[]).quest_usb_adb);
+        assert!(!parse(&["--quest-usb-adb", "0"]).quest_usb_adb);
+        assert!(parse(&[]).require_steam);
+        assert!(parse(&["--require-steam", "false"]).require_steam);
+        assert!(!parse(&["--require-steam", "0"]).require_steam);
     }
 
     #[test]
@@ -135,6 +158,13 @@ mod tests {
         std::fs::write(data.join(PLAYER_CHOICES), r#"{"bitrate": 999.0, "mute": false}"#).unwrap();
         let options = parse(&["--data", data.to_str().unwrap(), "--bitrate", "50"]);
         assert_eq!(options.bitrate_mbps, 200);
+        assert!(options.foveated);
+        assert!(options.require_steam);
+        std::fs::write(data.join(PLAYER_CHOICES), r#"{"foveated": false, "require_steam": false, "quest_usb_adb": false}"#).unwrap();
+        let changed = parse(&["--data", data.to_str().unwrap()]);
+        assert!(!changed.foveated);
+        assert!(!changed.quest_usb_adb);
+        assert!(changed.require_steam);
         assert!(!options.mute_mac);
         std::fs::write(data.join(PLAYER_CHOICES), "not json").unwrap();
         assert_eq!(parse(&["--data", data.to_str().unwrap(), "--bitrate", "50"]).bitrate_mbps, 50);

@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <mutex>
+#include <map>
 #include <thread>
 #include <vector>
 
@@ -212,6 +213,8 @@ std::mutex g_lock;
 std::condition_variable g_changed;
 // The current streamer (below), for answering its PIN prompt.
 Child g_child;
+// Last JSON object per topic. Only pass known diagnostics to the game's JSON parser.
+std::map<std::string, std::string> g_status;
 
 #ifdef __APPLE__
 // A string field of one of the streamer's JSON status lines (flat, no escapes in what it sends).
@@ -253,7 +256,21 @@ void read_status(int reader, pid_t pid) {
             const std::string line = pending.substr(0, end);
             pending.erase(0, end + 1);
             const std::string event = json_field(line, "event");
-            if (event == "connected") {
+            {
+                std::lock_guard<std::mutex> lock(g_lock);
+                if (event == "waiting" || event == "steam_required" || event == "disconnected") {
+                    g_status.clear();
+                }
+                if (event == "waiting" || event == "steam_required" || event == "connecting" || event == "connected" ||
+                    event == "recovering" || event == "disconnected") {
+                    g_status["state"] = line;
+                }
+                if (event == "transport" || event == "model" || event == "connecting" || event == "stats" || event == "render" || event == "network" ||
+                    event == "display" || event == "audio" || event == "power" || event == "power_left" || event == "power_right") {
+                    g_status[event] = line;
+                }
+            }
+            if (event == "connected" || event == "connecting") {
                 g_headset_connected = true;
             } else if (event == "vision_pro") {
                 std::function<void(bool)> listener;
@@ -296,6 +313,7 @@ void keep_running(std::vector<std::string> options) {
             g_wanted = false;  // not there to start: VR runs on without a headset
             break;
         }
+        g_status.clear();
         g_child = child;
         g_exited = false;
         lock.unlock();
@@ -356,6 +374,12 @@ void start(const std::string& frames_path, unsigned eye_width, unsigned eye_heig
     const char* controllers = std::getenv("PURR_VR_CONTROLLERS");
     options.push_back("--controllers");
     options.push_back(controllers && std::string(controllers) == "0" ? "0" : "1");
+    for (auto setting : {std::make_pair("PURR_VR_HANDS", "--hands"), std::make_pair("PURR_VR_MICROPHONE", "--microphone")}) {
+        if (const char* value = std::getenv(setting.first); value && std::string(value) == "1") {
+            options.push_back(setting.second);
+            options.push_back("1");
+        }
+    }
     g_keeper = std::thread(keep_running, options);
 }
 
@@ -380,6 +404,27 @@ void stop() {
         }
     }
     join_keeper();
+}
+
+std::string diagnostics() {
+    std::lock_guard<std::mutex> lock(g_lock);
+    std::string result = "{";
+    for (const auto& entry : g_status) {
+        if (result.size() > 1) {
+            result += ",";
+        }
+        result += "\"" + entry.first + "\":" + entry.second;
+    }
+    return result + "}";
+}
+
+void reconnect() {
+#ifdef __APPLE__
+    std::lock_guard<std::mutex> lock(g_lock);
+    if (g_child.stdin_writer >= 0) {
+        (void)!write(g_child.stdin_writer, "reconnect\n", 10);
+    }
+#endif
 }
 
 bool headset_connected() {

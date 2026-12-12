@@ -8,6 +8,7 @@
 
 #include "core/object/object.h"
 #include "core/variant/dictionary.h"
+#include "core/variant/type_info.h"
 
 class VR : public Object {
 	GDCLASS(VR, Object);
@@ -31,6 +32,30 @@ protected:
 	static void _bind_methods();
 
 public:
+	enum ConnectionState {
+		CONNECTION_INACTIVE,
+		CONNECTION_STEAM_REQUIRED,
+		CONNECTION_WAITING,
+		CONNECTION_CONNECTING,
+		CONNECTION_CONNECTED,
+		CONNECTION_RECOVERING,
+		CONNECTION_DISCONNECTED,
+	};
+
+	Dictionary get_streaming_stats() const;
+	ConnectionState get_connection_state() const;
+	String get_headset_name() const;
+	Vector3 get_eye_gaze() const;
+	PackedVector2Array read_microphone_frames();
+	void recenter();
+	void reconnect();
+	void set_quest_usb_adb(bool p_enabled);
+	bool get_quest_usb_adb() const;
+	void set_automatic_quality(bool p_enabled);
+	bool get_automatic_quality() const;
+	void set_foveated_streaming(bool p_enabled);
+	bool get_foveated_streaming() const;
+
 	static VR *get_singleton() { return singleton; }
 
 	// Called as the engine starts, before OpenXR: decides whether OpenXR starts this run, and on
@@ -56,3 +81,5 @@ public:
 	VR();
 	~VR();
 };
+
+VARIANT_ENUM_CAST(VR::ConnectionState);

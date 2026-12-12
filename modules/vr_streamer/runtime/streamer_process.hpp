@@ -20,6 +20,8 @@ void stop();
 
 // Whether a headset is connected to the streamer now.
 bool headset_connected();
+std::string diagnostics();
+void reconnect();
 
 // Told whether an Apple Vision Pro is on the network, as the streamer sees it (macOS).
 void on_vision_pro(std::function<void(bool nearby)> listener);

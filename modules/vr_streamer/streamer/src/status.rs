@@ -1,8 +1,14 @@
 //! The streamer's state for whoever started it, one JSON object per line on stdout (the log goes
 //! to its log file, never here):
+//! - `steam_required` until the desktop client is running (Vision Pro discovery continues);
+//! - `connecting` with headset name, resolution, foveation and requested rate;
+//! - `transport` with `usb` or `lan` and an `ipv6` flag on each active route change;
+//! - `model`, `display`, `power`, `power_left`, `power_right` when reported by the headset;
+//! - `audio` with the capture state, `network` and `render` with timing and loss counters;
+//! - `recovering` with a reason on a stall, `disconnected` before normal shutdown;
 //! - `{"event":"waiting","audio":<bool>}` once it listens for a headset (audio: whether the
 //!   game's sound can reach it);
-//! - `{"event":"connected","fps":<number>}` when a headset connects;
+//! - `{"event":"connected","fps":<number>}` when a headset acknowledges decoding;
 //! - `{"event":"stats","fps":<number>,"mbps":<number>,"encode_ms":<number>}` about once a second
 //!   while streaming;
 //! - `{"event":"vision_pro","nearby":<bool>}` at the first look and whenever an Apple Vision Pro

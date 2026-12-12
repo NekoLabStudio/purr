@@ -17,11 +17,15 @@ void VRStreamerExportPlugin::_get_export_options(const Ref<EditorExportPlatform>
 
 // What the runtime and streamer need of a Mac game with VR, set for it: recording the game's sound
 // (the hardened runtime asks for the audio input entitlement) and, in the App Sandbox, the
-// network both ways (the streamer connects to the headset and listens for it).
+// network both ways for streaming, USB for PlayStation VR2 and Bluetooth for Sense controllers.
 Dictionary VRStreamerExportPlugin::_get_export_options_overrides(const Ref<EditorExportPlatform> &p_export_platform) const {
 	Dictionary overrides;
 	if (p_export_platform->get_os_name() == "macOS" && (bool)GLOBAL_GET("xr/openxr/enabled")) {
 		overrides["codesign/entitlements/audio_input"] = true;
+		overrides["codesign/entitlements/app_sandbox/device_usb"] = true;
+		if ((bool)GLOBAL_GET("xr/controllers")) {
+			overrides["codesign/entitlements/app_sandbox/device_bluetooth"] = true;
+		}
 		overrides["codesign/entitlements/app_sandbox/network_client"] = true;
 		overrides["codesign/entitlements/app_sandbox/network_server"] = true;
 	}

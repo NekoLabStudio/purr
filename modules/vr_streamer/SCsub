@@ -35,7 +35,7 @@ if env["platform"] == "macos":
     runtime_sources += scene
     swift_libraries = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip() + "/usr/lib/swift"
     env_runtime.Append(
-        LINKFLAGS=["-framework", "Metal", "-framework", "Foundation", "-framework", "AppKit", "-framework", "SwiftUI"]
+        LINKFLAGS=["-framework", "IOKit", "-framework", "QuartzCore", "-framework", "Metal", "-framework", "Foundation", "-framework", "AppKit", "-framework", "SwiftUI"]
         + ["-weak_framework", "CompositorServices", "-weak_framework", "ARKit"]
         + ["-L" + swift_libraries, "-Wl,-rpath,/usr/lib/swift"]
     )

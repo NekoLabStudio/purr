@@ -60,6 +60,7 @@ def main() -> None:
     shipped.discard(metadata["resolve"]["root"])
 
     lines = [
+        (MANIFEST.parents[1] / "runtime/psvr2_license.txt").read_text(encoding="utf-8"),
         "The VR streamer is built from these open source crates. Their licences and notices follow.",
         "",
     ]

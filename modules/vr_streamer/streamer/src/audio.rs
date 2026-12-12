@@ -1,6 +1,6 @@
 //! Game audio capture. macOS has no loopback device, so we create a Core
 //! Audio process tap of the game (the process that started us), and wrap it
-//! in a private aggregate device named "Game Audio for VR", which `record`
+//! in a private aggregate device named for this process, which `record`
 //! then records from by name.
 //!
 //! Needs macOS 14.2 or later and the audio recording permission; the first
@@ -24,8 +24,9 @@ use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFStrin
 use objc2_foundation::{NSArray, NSNumber, NSString};
 use std::{ffi::CStr, ptr::NonNull};
 
-/// The tap's device, found by this name (substring match).
-pub const DEVICE_NAME: &str = "Game Audio for VR";
+fn device_name() -> String {
+    format!("Game Audio for VR ({})", std::process::id())
+}
 const DEVICE_UID: &str = "studio.nekolab.vr-streamer.game-audio";
 // kAudioSubTapDriftCompensationKey from AudioHardware.h; missing from the bindings.
 const SUB_TAP_DRIFT_COMPENSATION_KEY: &CStr = c"drift";
@@ -159,23 +160,12 @@ impl GameAudioCapture {
         // the tap must be the only one: anchor on a device with no inputs.
         let output_uid = output_only_device_uid()?;
 
-        // Only the game's sound goes to the headset (and is muted on the Mac):
-        // the player's other sounds stay where they are. Should Core Audio not
-        // know the game yet, everything is tapped instead, as this process
-        // plays nothing itself.
-        let description: Retained<CATapDescription> = match game_process_object(game) {
-            Some(game) => {
-                let included: Retained<NSArray<NSNumber>> = NSArray::from_slice(&[&*NSNumber::new_u32(game)]);
-                unsafe { CATapDescription::initStereoMixdownOfProcesses(CATapDescription::alloc(), &included) }
-            }
-            None => {
-                log::warn!("game audio: the game's process isn't known to Core Audio; tapping all sound");
-                let excluded: Retained<NSArray<NSNumber>> = NSArray::from_slice(&[]);
-                unsafe { CATapDescription::initStereoGlobalTapButExcludeProcesses(CATapDescription::alloc(), &excluded) }
-            }
-        };
+        // Never widen capture to other applications when the game has not produced audio yet.
+        let Some(object) = game_process_object(game) else { bail!("waiting for the game's Core Audio process") };
+        let included: Retained<NSArray<NSNumber>> = NSArray::from_slice(&[&*NSNumber::new_u32(object)]);
+        let description = unsafe { CATapDescription::initStereoMixdownOfProcesses(CATapDescription::alloc(), &included) };
         unsafe {
-            description.setName(&NSString::from_str(DEVICE_NAME));
+            description.setName(&NSString::from_str(&device_name()));
             description.setMuteBehavior(if mute_locally {
                 CATapMuteBehavior::MutedWhenTapped
             } else {
@@ -202,8 +192,8 @@ impl GameAudioCapture {
         let tap_list: CFRetained<CFArray<CFType>> = CFArray::from_objects(&[&*tap_entry as &CFType]);
         let sub_device_list: CFRetained<CFArray<CFType>> = CFArray::from_objects(&[&*sub_device_entry as &CFType]);
         let one = CFNumber::new_i32(1);
-        let name = CFString::from_str(DEVICE_NAME);
-        let uid = CFString::from_str(DEVICE_UID);
+        let name = CFString::from_str(&device_name());
+        let uid = CFString::from_str(&format!("{DEVICE_UID}.{}", std::process::id()));
 
         let keys = [
             key(kAudioAggregateDeviceUIDKey),
@@ -228,7 +218,7 @@ impl GameAudioCapture {
             bail!("AudioHardwareCreateAggregateDevice failed ({status})");
         }
 
-        log::info!("game audio: tapping into \"{DEVICE_NAME}\"");
+        log::info!("game audio: tapping into \"{}\"", device_name());
         Ok(Self { tap_id, aggregate_id })
     }
 }
@@ -245,15 +235,15 @@ impl Drop for GameAudioCapture {
 /// Records the game's sound from its device (an output device found by name, recorded through
 /// its input format). `deliver` gets interleaved samples, with the channel count
 /// and rate. The stream records until dropped; it stays on the thread that made it.
-pub fn record(mut deliver: impl FnMut(&[f32], u16, u32) + Send + 'static) -> Result<cpal::Stream> {
+pub fn record(failed: std::sync::Arc<std::sync::atomic::AtomicBool>, mut deliver: impl FnMut(&[f32], u16, u32) + Send + 'static) -> Result<cpal::Stream> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
     let host = cpal::default_host();
     let device = host
         .output_devices()?
-        .find(|d| d.name().map(|n| n.contains(DEVICE_NAME)).unwrap_or(false));
+        .find(|d| d.name().map(|n| n == device_name()).unwrap_or(false));
     let Some(device) = device else {
-        bail!("\"{DEVICE_NAME}\" is not listed among the output devices");
+        bail!("\"{}\" is not listed among the output devices", device_name());
     };
     let config = device.default_input_config()?;
     let (channels, rate) = (config.channels(), config.sample_rate().0);
@@ -261,7 +251,10 @@ pub fn record(mut deliver: impl FnMut(&[f32], u16, u32) + Send + 'static) -> Res
     let stream = device.build_input_stream(
         &config.into(),
         move |data: &[f32], _| deliver(data, channels, rate),
-        |e| log::error!("game audio stream error: {e}"),
+        move |e| {
+            failed.store(true, std::sync::atomic::Ordering::Release);
+            log::error!("game audio stream error: {e}");
+        },
         None,
     )?;
     stream.play()?;
@@ -274,7 +267,7 @@ pub fn self_test(seconds: u64) -> Result<()> {
     use std::sync::{Arc, Mutex};
 
     let peak = Arc::new(Mutex::new((0.0f32, 0usize)));
-    let stream = record({
+    let stream = record(Default::default(), {
         let peak = Arc::clone(&peak);
         move |data, _, _| {
             let mut lock = peak.lock().unwrap();

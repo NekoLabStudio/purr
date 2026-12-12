@@ -13,6 +13,10 @@
 #include "servers/xr/xr_interface.h"
 #include "servers/xr/xr_server.h"
 
+#ifdef MACOS_ENABLED
+#include <dlfcn.h>
+#endif
+
 #ifdef WINDOWS_ENABLED
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -129,7 +133,11 @@ void use_purr_runtime(const String &p_data) {
 	OS::get_singleton()->set_environment("PURR_VR_LOG", OS::get_singleton()->get_user_data_dir().path_join("logs").path_join("vr.log"));
 	// The headset's controllers, for games that use them (most do; a game played with a pad or
 	// wheel can turn them off).
-	const bool controllers = GLOBAL_DEF(PropertyInfo(Variant::BOOL, "xr/controllers"), true);
+	const bool controllers = GLOBAL_GET("xr/controllers");
+	const bool hands = ProjectSettings::get_singleton()->get_setting("xr/openxr/extensions/hand_tracking", false);
+	const bool mic = GLOBAL_GET("xr/steam_link/microphone");
+	OS::get_singleton()->set_environment("PURR_VR_HANDS", hands && controllers ? "1" : "0");
+	OS::get_singleton()->set_environment("PURR_VR_MICROPHONE", mic ? "1" : "0");
 	OS::get_singleton()->set_environment("PURR_VR_CONTROLLERS", controllers ? "1" : "0");
 	runtime_in_use = true;
 }
@@ -142,6 +150,10 @@ String VR::data_dir() {
 }
 
 void VR::start_up() {
+	// Also used by the editor when exporting a Mac game.
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "xr/controllers"), true);
+	GLOBAL_DEF("xr/steam_link/microphone", false);
+	GLOBAL_DEF("xr/steam_link/eye_gaze", false);
 	if (Engine::get_singleton()->is_editor_hint() || Engine::get_singleton()->is_project_manager_hint()) {
 		return;
 	}
@@ -281,7 +293,150 @@ bool VR::get_mute_computer() const {
 	return get_choice("mute", true);
 }
 
+// OpenXR owns the runtime. Look up its optional interface only while it is loaded.
+template <typename Function, typename Callback>
+static void with_runtime(const char *p_symbol, Callback p_call) {
+#ifdef MACOS_ENABLED
+	if (runtime_in_use) {
+		const String path = OS::get_singleton()->get_executable_path().get_base_dir().path_join(RUNTIME_LIBRARY);
+		if (void *library = dlopen(path.utf8().get_data(), RTLD_LAZY | RTLD_NOLOAD)) {
+			if (auto function = reinterpret_cast<Function>(dlsym(library, p_symbol))) {
+				p_call(function);
+			}
+			dlclose(library);
+		}
+	}
+#endif
+}
+
+Dictionary VR::get_streaming_stats() const {
+	char json[8192] = {};
+	float gaze[3] = {};
+	with_runtime<void (*)(char *, int, float *)>("purr_vr_status", [&](auto status) {
+		status(json, sizeof(json), gaze);
+	});
+	Dictionary stats;
+	if (*json) {
+		Dictionary topics = JSON::parse_string(String::utf8(json));
+		for (const Variant &key : topics.keys()) {
+			stats.merge(topics[key], true);
+		}
+		stats.erase("event");
+		Dictionary state = topics.get("state", Dictionary());
+		stats["state"] = state.get("event", "");
+		if (bool(GLOBAL_GET("xr/steam_link/eye_gaze"))) {
+			stats["eye_gaze"] = Vector3(gaze[0], gaze[1], gaze[2]).normalized();
+		}
+	}
+	return stats;
+}
+
+VR::ConnectionState VR::get_connection_state() const {
+	const String state = get_streaming_stats().get("state", "");
+	if (state == "steam_required") {
+		return CONNECTION_STEAM_REQUIRED;
+	}
+	if (state == "waiting") {
+		return CONNECTION_WAITING;
+	}
+	if (state == "connecting") {
+		return CONNECTION_CONNECTING;
+	}
+	if (state == "connected") {
+		return CONNECTION_CONNECTED;
+	}
+	if (state == "recovering") {
+		return CONNECTION_RECOVERING;
+	}
+	if (state == "disconnected") {
+		return CONNECTION_DISCONNECTED;
+	}
+	return CONNECTION_INACTIVE;
+}
+
+String VR::get_headset_name() const {
+	return get_streaming_stats().get("headset", "");
+}
+
+Vector3 VR::get_eye_gaze() const {
+	return get_streaming_stats().get("eye_gaze", Vector3());
+}
+
+PackedVector2Array VR::read_microphone_frames() {
+	PackedVector2Array result;
+	if (bool(GLOBAL_GET("xr/steam_link/microphone"))) {
+		with_runtime<int (*)(int16_t *)>("purr_vr_microphone", [&](auto read_frames) {
+			int16_t samples[8192];
+			int count = read_frames(samples);
+			result.resize(count);
+			Vector2 *out = result.ptrw();
+			for (int i = 0; i < count; i++) {
+				float value = samples[i] / 32768.0f;
+				out[i] = Vector2(value, value);
+			}
+		});
+	}
+	return result;
+}
+
+void VR::recenter() {
+	with_runtime<void (*)(bool)>("purr_vr_command", [](auto command) { command(false); });
+}
+
+void VR::reconnect() {
+	with_runtime<void (*)(bool)>("purr_vr_command", [](auto command) { command(true); });
+}
+
+void VR::set_quest_usb_adb(bool p_enabled) {
+	set_choice("quest_usb_adb", p_enabled);
+}
+
+bool VR::get_quest_usb_adb() const {
+	return get_choice("quest_usb_adb", true);
+}
+
+void VR::set_automatic_quality(bool p_enabled) {
+	set_choice("automatic", p_enabled);
+}
+
+bool VR::get_automatic_quality() const {
+	return get_choice("automatic", true);
+}
+
+void VR::set_foveated_streaming(bool p_enabled) {
+	set_choice("foveated", p_enabled);
+}
+
+bool VR::get_foveated_streaming() const {
+	return get_choice("foveated", true);
+}
+
 void VR::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_streaming_stats"), &VR::get_streaming_stats);
+	ClassDB::bind_method(D_METHOD("get_connection_state"), &VR::get_connection_state);
+	ClassDB::bind_method(D_METHOD("get_headset_name"), &VR::get_headset_name);
+	ClassDB::bind_method(D_METHOD("get_eye_gaze"), &VR::get_eye_gaze);
+	ClassDB::bind_method(D_METHOD("read_microphone_frames"), &VR::read_microphone_frames);
+	ClassDB::bind_method(D_METHOD("recenter"), &VR::recenter);
+	ClassDB::bind_method(D_METHOD("reconnect"), &VR::reconnect);
+	ClassDB::bind_method(D_METHOD("set_quest_usb_adb", "enabled"), &VR::set_quest_usb_adb);
+	ClassDB::bind_method(D_METHOD("get_quest_usb_adb"), &VR::get_quest_usb_adb);
+	ClassDB::bind_method(D_METHOD("get_automatic_quality"), &VR::get_automatic_quality);
+	ClassDB::bind_method(D_METHOD("set_automatic_quality", "enabled"), &VR::set_automatic_quality);
+	ClassDB::bind_method(D_METHOD("get_foveated_streaming"), &VR::get_foveated_streaming);
+	ClassDB::bind_method(D_METHOD("set_foveated_streaming", "enabled"), &VR::set_foveated_streaming);
+	BIND_ENUM_CONSTANT(CONNECTION_INACTIVE);
+	BIND_ENUM_CONSTANT(CONNECTION_STEAM_REQUIRED);
+	BIND_ENUM_CONSTANT(CONNECTION_WAITING);
+	BIND_ENUM_CONSTANT(CONNECTION_CONNECTING);
+	BIND_ENUM_CONSTANT(CONNECTION_CONNECTED);
+	BIND_ENUM_CONSTANT(CONNECTION_RECOVERING);
+	BIND_ENUM_CONSTANT(CONNECTION_DISCONNECTED);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "connection_state", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_connection_state");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "headset_name", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_headset_name");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "quest_usb_adb"), "set_quest_usb_adb", "get_quest_usb_adb");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "automatic_quality"), "set_automatic_quality", "get_automatic_quality");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "foveated_streaming"), "set_foveated_streaming", "get_foveated_streaming");
 	ClassDB::bind_method(D_METHOD("is_available"), &VR::is_available);
 	ClassDB::bind_method(D_METHOD("can_choose"), &VR::can_choose);
 	ClassDB::bind_method(D_METHOD("is_running"), &VR::is_running);

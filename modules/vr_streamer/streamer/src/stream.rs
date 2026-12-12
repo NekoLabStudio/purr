@@ -45,7 +45,9 @@ pub struct StreamControl {
     /// frames only while the game has not yet reported which sample it
     /// rendered with.
     pub latest_tracking_ns: AtomicU64,
+    pub encoder_recovering: AtomicBool,
     pub idr_requested: AtomicBool,
+    pub microphone: parking_lot::Mutex<std::collections::VecDeque<i16>>,
     /// Head pose and optics for the game, written into the shared buffer
     /// by the pump whenever the event loop updates them.
     pub host_state: parking_lot::Mutex<shared_frames::HostState>,
@@ -58,7 +60,7 @@ pub struct StreamControl {
 /// The field of view of the centre of a picture `drawn` pixels across that's cropped to `kept`:
 /// what the headset is sent when the game draws larger eyes than the stream carries (left, right,
 /// up and down angles).
-fn cropped_fov(fov: [[f32; 4]; 2], drawn: (u32, u32), kept: (u32, u32)) -> [[f32; 4]; 2] {
+pub(crate) fn cropped_fov(fov: [[f32; 4]; 2], drawn: (u32, u32), kept: (u32, u32)) -> [[f32; 4]; 2] {
     let crop = |low: f32, high: f32, drawn: u32, kept: u32| {
         let (low, high) = (low.tan(), high.tan());
         let cut = (high - low) * (drawn.saturating_sub(kept)) as f32 / 2.0 / drawn.max(1) as f32;
@@ -78,7 +80,7 @@ fn cropped_fov(fov: [[f32; 4]; 2], drawn: (u32, u32), kept: (u32, u32)) -> [[f32
 const REPEAT_AFTER: Duration = Duration::from_millis(100);
 const REPEAT_EVERY: Duration = Duration::from_millis(50);
 
-fn wall_now_unix_ns() -> u64 {
+pub fn wall_now_unix_ns() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)
 }
 
@@ -90,22 +92,43 @@ pub fn run(
     fps: f32,
     bitrate_bps: u64,
 ) {
+    for _ in 0..3 {
+        run_encoder(&headset, &control, frames_path, eye, fps, bitrate_bps);
+        if !control.running.load(Ordering::Relaxed) { return; }
+        control.encoder_recovering.store(true, Ordering::Release);
+        crate::status::status("recovering", serde_json::json!({"reason":"encoder"}));
+        control.idr_requested.store(true, Ordering::Relaxed);
+    }
+}
+
+fn run_encoder(headset: &Arc<dyn Headset>, control: &Arc<StreamControl>, frames_path: &Path, eye: (u32,u32), fps: f32, bitrate_bps: u64) {
     let (view_width, view_height) = eye;
     let (width, height) = headset.picture();
-    let (mut encoder, encoded) = match Encoder::new(width, height, fps, bitrate_bps) {
-        Ok(pair) => pair,
-        Err(e) => {
-            error!("encoder: {e}");
-            return;
+    // Recover in the same session, so the headset does not have to pair or reconnect.
+    let mut attempts = 0;
+    let (mut encoder, encoded) = loop {
+        match Encoder::new(width, height, fps, bitrate_bps) {
+            Ok(pair) => break pair,
+            Err(e) => {
+                error!("encoder: {e}");
+                control.encoder_recovering.store(true, Ordering::Release);
+                crate::status::status("recovering", serde_json::json!({"reason":"encoder"}));
+                if attempts >= 3 || !control.running.load(Ordering::Relaxed) {
+                    return;
+                }
+                attempts += 1;
+                thread::sleep(Duration::from_millis(250 * attempts));
+            }
         }
     };
     info!("encoder ready: HEVC {width}x{height} @ {fps} fps, {} Mbps", bitrate_bps / 1_000_000);
 
     // Deliver encoded frames from their own thread so a slow network path never blocks the
     // encode submission.
+    let mut failures = 0;
     let sender_thread = thread::spawn({
-        let headset = Arc::clone(&headset);
-        let control = Arc::clone(&control);
+        let headset = Arc::clone(headset);
+        let control = Arc::clone(control);
         move || {
             // VR_STREAMER_RECORD=<path> writes the raw Annex B stream to disk so
             // the encoder output can be checked with ffmpeg without a headset.
@@ -178,13 +201,19 @@ pub fn run(
     let mut copy_total = Duration::ZERO;
 
     while control.running.load(Ordering::Relaxed) {
+        if sender_thread.is_finished() {
+            break;
+        }
         // The game makes the file with the game's first frame and takes it
         // away when VR stops.
         if frames.as_ref().is_none_or(|f| !f.alive()) {
             frames = match SharedFrames::open(frames_path.to_owned()) {
                 Ok(opened) => {
                     info!("reading frames: {}x{} per eye, {:?}", opened.eye_width, opened.eye_height, opened.format);
+                    control.host_state_dirty.store(true, Ordering::Release);
+                    control.input_state_dirty.store(true, Ordering::Release);
                     first_frame = true;
+                    haptics_seen = opened.read_haptics().map(|pair| pair.map(|pulse| pulse.serial)).unwrap_or_default();
                     Some(opened)
                 }
                 Err(e) => {
@@ -202,9 +231,13 @@ pub fn run(
             continue;
         };
         shared.heartbeat();
+        shared.write_microphone(&mut control.microphone.lock());
         if control.host_state_dirty.swap(false, Ordering::AcqRel) {
             let state = *control.host_state.lock();
             shared.write_host_state(&state);
+            if state.display_hz > 0.0 {
+                encoder.set_fps(state.display_hz);
+            }
         }
         if control.input_state_dirty.swap(false, Ordering::AcqRel) {
             let hands = *control.input_state.lock();
@@ -266,23 +299,25 @@ pub fn run(
         let mut target_timestamp = Duration::from_nanos(control.latest_tracking_ns.load(Ordering::Relaxed));
         let result = encoder.encode_with(force_idr, |out, stride| {
             let started = Instant::now();
-            let copied = shared.copy_latest_bgra(out, width, height, stride);
+            let gaze = (height == view_height).then(|| control.host_state.lock().gaze);
+            let copied = shared.copy_latest_bgra(out, width, height, stride, gaze);
             copy_time = started.elapsed();
             match copied {
                 Some(info) => {
-                    headset.rendered_with(info.tracking_timestamp_ns, cropped_fov(info.fov, (shared.eye_width, shared.eye_height), eye));
+                    headset.rendered_with(info.tracking_timestamp_ns, info.fov);
                     submitted_at_unix_ns = info.submitted_at_unix_ns;
                     frame_id = info.frame_id;
                     if info.tracking_timestamp_ns != 0 {
                         target_timestamp = Duration::from_nanos(info.tracking_timestamp_ns);
                     }
-                    Some(target_timestamp)
+                    Some((target_timestamp, info.insets))
                 }
                 None => None,
             }
         });
         match result {
             Ok(true) => {
+                failures = 0;
                 last_submitted = Instant::now();
                 if first_frame {
                     let age_ms = wall_now_unix_ns().saturating_sub(submitted_at_unix_ns) as f64 / 1e6;
@@ -296,6 +331,10 @@ pub fn run(
                     let seconds = submit_stats_started.elapsed().as_secs_f64();
                     let published = shared.frames_published();
                     let game_fps = published_at_stats.map_or(f64::NAN, |before| published.saturating_sub(before) as f64 / seconds);
+                    crate::status::status("render", serde_json::json!({
+                        "game_fps": game_fps, "copy_ms": copy_total.as_secs_f64() * 1000.0 / submitted.max(1) as f64,
+                        "dropped": shared.frames_dropped()
+                    }));
                     published_at_stats = Some(published);
                     info!(
                         "game published {game_fps:.1} fps, submitted {:.1} fps, copy into pixel buffer {:.1} ms, game dropped {} so far",
@@ -314,6 +353,10 @@ pub fn run(
             }
             Err(e) => {
                 error!("encode: {e}");
+                failures += 1;
+                if failures >= 3 {
+                    break;
+                }
                 thread::sleep(Duration::from_millis(100));
             }
         }

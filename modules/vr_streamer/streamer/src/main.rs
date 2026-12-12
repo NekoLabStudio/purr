@@ -14,10 +14,13 @@ compile_error!("the streamer runs on macOS: elsewhere, players use their own Ope
 
 mod audio;
 mod encoder;
+mod foveation;
 mod logger;
 mod options;
 mod shared_frames;
 mod status;
+mod steam;
+mod quest_usb;
 mod steam_link;
 mod stream;
 mod vision_pro;
@@ -70,12 +73,13 @@ fn install_panic_hook() {
 
 /// Takes frames for VR_STREAMER_ENCODE_TEST and sends them nowhere.
 struct NoHeadset {
+    foveated: bool,
     eye: (u32, u32),
 }
 
 impl stream::Headset for NoHeadset {
     fn picture(&self) -> (u32, u32) {
-        (self.eye.0, self.eye.1 * 2)
+        (self.eye.0, if self.foveated { self.eye.1 } else { self.eye.1 * 2 })
     }
 
     fn send_frame(&self, _frame: encoder::EncodedFrame) -> bool {
@@ -114,7 +118,9 @@ fn main() {
     let control = Arc::new(StreamControl {
         running: AtomicBool::new(false),
         latest_tracking_ns: AtomicU64::new(0),
+        encoder_recovering: AtomicBool::new(false),
         idr_requested: AtomicBool::new(true),
+        microphone: Default::default(),
         host_state: parking_lot::Mutex::new(HostState::default()),
         host_state_dirty: AtomicBool::new(false),
         input_state: parking_lot::Mutex::new(Default::default()),
@@ -129,7 +135,7 @@ fn main() {
         let handle = thread::spawn({
             let control = Arc::clone(&control);
             let frames_path = frames_path.clone();
-            move || stream::run(Arc::new(NoHeadset { eye }), control, &frames_path, eye, fps, bitrate_bps)
+            move || stream::run(Arc::new(NoHeadset { eye, foveated: options.foveated }), control, &frames_path, eye, fps, bitrate_bps)
         });
         let until = Instant::now() + Duration::from_secs(seconds);
         while Instant::now() < until && !STOP_REQUESTED.load(Ordering::Relaxed) {
@@ -140,39 +146,66 @@ fn main() {
         return;
     }
 
-    // The game's sound comes from our own tap (audio.rs), made before a headset connects. Failure
-    // is loud but not fatal: video still streams without sound.
-    let game_audio = match audio::GameAudioCapture::start(options.mute_mac, options.game) {
-        Ok(capture) => Some(capture),
-        Err(e) => {
-            error!("game audio unavailable: {e}");
-            None
-        }
-    };
     if let Some(seconds) = std::env::var("VR_STREAMER_AUDIO_TEST").ok().and_then(|s| s.parse::<u64>().ok()) {
-        if let Err(e) = audio::self_test(seconds) {
-            error!("audio self-test: {e}");
+        match audio::GameAudioCapture::start(options.mute_mac, options.game).and_then(|_tap| audio::self_test(seconds)) {
+            Ok(()) => {}
+            Err(e) => error!("audio self-test: {e}"),
         }
         return;
     }
 
+    // Vision Pro discovery belongs to the game even when Steam Link is unavailable.
+    vision_pro::watch();
+    if options.require_steam && !steam::running() {
+        info!("Steam Link: waiting for the Steam desktop client");
+        status::status("steam_required", serde_json::json!({}));
+        while !STOP_REQUESTED.load(Ordering::Relaxed) && !steam::running() {
+            thread::sleep(Duration::from_millis(500));
+        }
+        if STOP_REQUESTED.load(Ordering::Relaxed) {
+            return;
+        }
+    }
+    let mut checked = Instant::now();
     let mut host: Option<steam_link::host::Host> = None;
     let mut host_tried: Option<Instant> = None;
     let mut session: Option<Arc<steam_link::session::Session>> = None;
+    let mut sound = None;
     let mut pump: Option<JoinHandle<()>> = None;
-    info!("waiting for a headset (game audio {})", if game_audio.is_some() { "on" } else { "off" });
-    status::status("waiting", serde_json::json!({ "audio": game_audio.is_some() }));
-    vision_pro::watch();
-
+    info!("waiting for a headset");
+    status::status("waiting", serde_json::json!({ "audio": false }));
     while !STOP_REQUESTED.load(Ordering::Relaxed) {
+        if options.require_steam && checked.elapsed() >= Duration::from_millis(500) {
+            checked = Instant::now();
+            if !steam::running() {
+                info!("Steam Link: Steam closed");
+                break;
+            }
+        }
+        if pump.as_ref().is_some_and(|thread| thread.is_finished()) {
+            error!("video thread stopped, restarting the session");
+            break;
+        }
         if host.is_none() && host_tried.is_none_or(|at| at.elapsed() >= HOST_RETRY) {
             host = steam_link::host::start(steam_link::devices::shared_file());
+            if host.is_none() {
+                status::status("recovering", serde_json::json!({"reason":"discovery"}));
+            } else if host_tried.is_some() {
+                status::status("waiting", serde_json::json!({"audio":false}));
+            }
+            if host.is_some() && options.quest_usb_adb {
+                quest_usb::watch();
+            }
             if host.is_none() && host_tried.is_none() {
                 warn!("Steam Link: no free port to announce this Mac on; trying again every {HOST_RETRY:?}");
             }
             host_tried = Some(Instant::now());
         }
         while let Ok(command) = commands.try_recv() {
+            if command == "reconnect" {
+                STOP_REQUESTED.store(true, Ordering::Relaxed);
+                break;
+            }
             if let (Some(host), Some(pin)) = (&host, command.strip_prefix("pin ")) {
                 host.answer_pin(if pin == "cancel" {
                     steam_link::host::PinAnswer::Cancel
@@ -184,9 +217,9 @@ fn main() {
         if let (Some(host), None) = (&host, &session) {
             if let Ok(start) = host.sessions.recv_timeout(Duration::from_millis(100)) {
                 info!("Steam Link: {} connected, streaming HEVC at {fps} fps", start.device_name);
-                status::status("connected", serde_json::json!({ "fps": fps }));
-                let started = steam_link::session::Session::start(start, Arc::clone(&control), eye, fps, bitrate_bps, options.controllers, data.clone());
-                steam_link::session::send_game_audio(Arc::clone(&started));
+                status::status("connecting", serde_json::json!({ "headset": start.device_name, "fps": fps, "eye_width": eye.0, "eye_height": eye.1, "foveated": options.foveated }));
+                let started = steam_link::session::Session::start(start, Arc::clone(&control), eye, fps, bitrate_bps, &options, data.clone());
+                sound = steam_link::session::send_game_audio(Arc::clone(&started), options.mute_mac, options.game);
                 control.running.store(true, Ordering::Relaxed);
                 control.idr_requested.store(true, Ordering::Relaxed);
                 let control = Arc::clone(&control);
@@ -205,9 +238,7 @@ fn main() {
         }
         thread::sleep(Duration::from_millis(100));
     }
-    if STOP_REQUESTED.load(Ordering::Relaxed) {
-        info!("stop requested");
-    }
+    STOP_REQUESTED.store(true, Ordering::Relaxed);
 
     // Leaving, however it goes: a streamer left running after the game kept the game in the Dock,
     // "running in the background".
@@ -216,11 +247,16 @@ fn main() {
         warn!("shutdown took over {SHUTDOWN_TIME:?}; leaving anyway");
         std::process::exit(0);
     });
+    status::status("disconnected", serde_json::json!({}));
+    if let Some(session) = &session {
+        session.end();
+    }
     control.running.store(false, Ordering::Relaxed);
     if let Some(handle) = pump.take() {
         handle.join().ok();
     }
-    // Dropping the capture destroys the tap and unmutes the Mac.
-    drop(session);
-    drop(game_audio);
+    if let Some(thread) = sound {
+        thread.join().ok();
+    }
+
 }

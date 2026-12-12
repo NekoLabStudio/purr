@@ -37,6 +37,7 @@ const ANNEX_B_START_CODE: [u8; 4] = [0, 0, 0, 1];
 pub struct EncodedFrame {
     /// The tracking timestamp this frame was rendered for.
     pub target_timestamp: Duration,
+    pub insets: crate::foveation::Insets,
     pub is_idr: bool,
     /// Annex B NAL units for this frame, parameter sets excluded.
     pub nals: Vec<u8>,
@@ -53,6 +54,7 @@ struct CallbackContext {
 
 /// Per frame, handed to VideoToolbox and back through the callback.
 struct FrameContext {
+    insets: crate::foveation::Insets,
     target_timestamp: Duration,
     submitted_at: Instant,
 }
@@ -62,7 +64,7 @@ pub struct Encoder {
     pool: CFRetained<CVPixelBufferPool>,
     callback_context: *mut CallbackContext,
     height: u32,
-    frame_index: i64,
+    next_pts_us: f64,
     fps: f32,
     current_bitrate_bps: u64,
 }
@@ -196,12 +198,16 @@ impl Encoder {
                 pool,
                 callback_context,
                 height,
-                frame_index: 0,
+                next_pts_us: 0.0,
                 fps,
                 current_bitrate_bps: bitrate_bps,
             },
             receiver,
         ))
+    }
+
+    pub fn set_fps(&mut self, fps: f32) {
+        self.fps = fps;
     }
 
     pub fn set_bitrate(&mut self, bitrate_bps: u64) {
@@ -220,7 +226,7 @@ impl Encoder {
     pub fn encode_with(
         &mut self,
         force_idr: bool,
-        fill: impl FnOnce(&mut [u8], usize) -> Option<Duration>,
+        fill: impl FnOnce(&mut [u8], usize) -> Option<(Duration, crate::foveation::Insets)>,
     ) -> Result<bool> {
         let height = self.height as usize;
         self.encode_buffer_with(force_idr, |buffer| unsafe {
@@ -239,7 +245,7 @@ impl Encoder {
     pub fn encode_buffer_with(
         &mut self,
         force_idr: bool,
-        fill: impl FnOnce(&CVPixelBuffer) -> Option<Duration>,
+        fill: impl FnOnce(&CVPixelBuffer) -> Option<(Duration, crate::foveation::Insets)>,
     ) -> Result<bool> {
         let mut buffer_ptr: *mut CVPixelBuffer = ptr::null_mut();
         let status = unsafe { CVPixelBufferPool::create_pixel_buffer(None, &self.pool, NonNull::from(&mut buffer_ptr)) };
@@ -254,17 +260,17 @@ impl Encoder {
             CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags::empty());
             filled
         };
-        let Some(target_timestamp) = filled else {
+        let Some((target_timestamp, insets)) = filled else {
             return Ok(false);
         };
 
-        let frame_context = Box::into_raw(Box::new(FrameContext { target_timestamp, submitted_at: Instant::now() }));
+        let frame_context = Box::into_raw(Box::new(FrameContext { target_timestamp, insets, submitted_at: Instant::now() }));
         let timescale = 1_000_000;
         let presentation = unsafe {
-            CMTime::new((self.frame_index as f64 * 1_000_000.0 / self.fps as f64) as i64, timescale)
+            CMTime::new(self.next_pts_us as i64, timescale)
         };
         let duration = unsafe { CMTime::new((1_000_000.0 / self.fps as f64) as i64, timescale) };
-        self.frame_index += 1;
+        self.next_pts_us += 1_000_000.0 / self.fps as f64;
 
         let force_key: Option<CFRetained<CFDictionary<CFString, CFType>>> = force_idr.then(|| {
             let keys: [&CFString; 1] = [unsafe { kVTEncodeFrameOptionKey_ForceKeyFrame }];
@@ -404,6 +410,7 @@ unsafe extern "C-unwind" fn output_callback(
         .sender
         .send(EncodedFrame {
             target_timestamp: frame.target_timestamp,
+            insets: frame.insets,
             is_idr,
             nals,
             config,
@@ -484,7 +491,7 @@ mod benchmark {
                             }
                         }
                     }
-                    Some(Duration::ZERO)
+                    Some((Duration::ZERO, Default::default()))
                 })
                 .unwrap();
             if frame >= warmup {

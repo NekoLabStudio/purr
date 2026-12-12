@@ -42,6 +42,7 @@ public:
     void note_frame_submitted();
 
     bool read_host_state(vr_shared::HostState& out) const;
+    bool read_microphone(vr_shared::Microphone& out) const;
     bool read_input_state(vr_shared::InputState& out) const;
     // Asks the streamer to vibrate a hand's controller (0 left, 1 right).
     void write_haptic(int hand, float duration_s, float frequency, float amplitude);
