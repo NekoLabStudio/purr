@@ -20,7 +20,7 @@
 namespace vr_shared {
 
 constexpr std::uint32_t kMagic = 0x52565748;  // "HWVR"
-constexpr std::uint32_t kVersion = 4;
+constexpr std::uint32_t kVersion = 5;
 
 // Three slots: the writer fills one while the reader may still be copying the
 // previous one, with a spare so the two never collide.
@@ -112,6 +112,18 @@ struct HostState {
     float fov[2][4];
     float ipd_m;
     std::uint32_t has_views;
+    float display_hz;
+    float bounds[2];
+    float gaze[3];
+    std::uint64_t hand_time[2];
+    std::uint8_t skeleton[2][308];
+};
+
+struct Microphone {
+    std::atomic<std::uint32_t> sequence;
+    std::uint32_t count;
+    std::uint64_t written_at_unix_ns;
+    std::int16_t samples[8192];
 };
 
 // A controller's inputs, as values: buttons and touches are 0 or 1, triggers
@@ -153,6 +165,8 @@ struct ControllerState {
     float angular_velocity[3];
     float reserved3;
     float inputs[kInputSlots];  // by Input
+    std::uint32_t bare_hand;
+    std::uint8_t offset[28];  // device profile's relative pose, xyz then wxyz
 };
 
 // Written by the streamer, read by the runtime: both hands, at
@@ -215,15 +229,18 @@ struct SharedHeader {
 static_assert(sizeof(ViewPose) == 48, "Unexpected ViewPose size");
 static_assert(sizeof(SlotHeader) == 144, "Unexpected SlotHeader size");
 static_assert(sizeof(SharedHeader) == 96, "Unexpected SharedHeader size");
-static_assert(sizeof(HostState) == 128, "Unexpected HostState size");
-static_assert(sizeof(ControllerState) == 152, "Unexpected ControllerState size");
-static_assert(sizeof(InputState) == 312, "Unexpected InputState size");
+static_assert(sizeof(HostState) == 784, "Unexpected HostState size");
+static_assert(offsetof(HostState, hand_time) == 152 && offsetof(HostState, skeleton) == 168);
+static_assert(sizeof(Microphone) == 16400 && offsetof(Microphone, samples) == 16);
+static_assert(sizeof(ControllerState) == 184, "Unexpected ControllerState size");
+static_assert(sizeof(InputState) == 376, "Unexpected InputState size");
 static_assert(sizeof(HapticState) == 56, "Unexpected HapticState size");
 static_assert(offsetof(ControllerState, orientation) == 8, "ControllerState layout changed");
 static_assert(offsetof(ControllerState, position) == 24, "ControllerState layout changed");
 static_assert(offsetof(ControllerState, linear_velocity) == 40, "ControllerState layout changed");
 static_assert(offsetof(ControllerState, angular_velocity) == 56, "ControllerState layout changed");
 static_assert(offsetof(ControllerState, inputs) == 72, "ControllerState layout changed");
+static_assert(offsetof(ControllerState, offset) == 156);
 static_assert(offsetof(InputState, hands) == 8, "InputState layout changed");
 static_assert(offsetof(HapticState, hands) == 8, "HapticState layout changed");
 
@@ -254,9 +271,10 @@ static_assert(std::atomic<std::uint64_t>::is_always_lock_free, "Need lock-free 6
 constexpr std::uint64_t kHostStateOffset = 256;
 // The streamer writes the controllers here, and the runtime the haptics apart
 // from it, so the two writers never share a cache line.
-constexpr std::uint64_t kInputStateOffset = 512;
-constexpr std::uint64_t kHapticStateOffset = 1024;
-constexpr std::uint64_t kFirstSlotOffset = 4096;
+constexpr std::uint64_t kInputStateOffset = 1280;
+constexpr std::uint64_t kHapticStateOffset = 1664;
+constexpr std::uint64_t kMicrophoneOffset = 2048;
+constexpr std::uint64_t kFirstSlotOffset = 32768;
 
 // Pixel rows are copied tightly packed, so the stride is just the row size.
 constexpr std::uint64_t slot_stride(std::uint32_t eye_size_bytes) {

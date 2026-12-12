@@ -11,9 +11,9 @@ use std::{
 };
 
 const MAGIC: u32 = 0x5256_5748; // "HWVR"
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 const SLOT_COUNT: u32 = 3;
-const FIRST_SLOT_OFFSET: u64 = 4096;
+const FIRST_SLOT_OFFSET: u64 = 32768;
 const SLOT_HEADER_SIZE: u64 = 144;
 const HOST_STATE_OFFSET: usize = 256;
 const MAX_EYE_SIZE: u32 = 8192;
@@ -60,14 +60,14 @@ const HS_ANGULAR_VELOCITY: usize = 72;
 const HS_FOV: usize = 88;
 const HS_IPD: usize = 120;
 const HS_HAS_VIEWS: usize = 124;
-const HOST_STATE_SIZE: usize = 128;
+const HOST_STATE_SIZE: usize = 784;
 
 // InputState (written here) and HapticState (written by the game), in the
 // header page apart from each other. Mirrors vr_shared::InputState and
 // vr_shared::HapticState.
-const INPUT_STATE_OFFSET: usize = 512;
+const INPUT_STATE_OFFSET: usize = 1280;
 const IS_HANDS: usize = 8;
-const CONTROLLER_SIZE: usize = 152;
+const CONTROLLER_SIZE: usize = 184;
 const CS_ACTIVE: usize = 0;
 const CS_ORIENTATION: usize = 8;
 const CS_POSITION: usize = 24;
@@ -75,7 +75,7 @@ const CS_LINEAR_VELOCITY: usize = 40;
 const CS_ANGULAR_VELOCITY: usize = 56;
 const CS_INPUTS: usize = 72;
 pub const INPUT_SLOTS: usize = 20;
-const HAPTIC_STATE_OFFSET: usize = 1024;
+const HAPTIC_STATE_OFFSET: usize = 1664;
 const HP_HANDS: usize = 8;
 const HAPTIC_PULSE_SIZE: usize = 24;
 
@@ -110,12 +110,13 @@ pub enum PixelFormat {
 }
 
 pub struct FrameInfo {
+    pub insets: crate::foveation::Insets,
     pub frame_id: u32,
     pub submitted_at_unix_ns: u64,
     /// The tracking timestamp of the pose this frame was rendered with; zero
     /// before tracking reached the game.
     pub tracking_timestamp_ns: u64,
-    /// Each eye's field of view as the game drew it: left, right, up, down angles.
+    /// Each eye's field of view after cropping: left, right, up, down angles.
     pub fov: [[f32; 4]; 2],
 }
 
@@ -123,6 +124,7 @@ pub struct FrameInfo {
 #[derive(Clone, Copy, Default, Debug)]
 pub struct HostState {
     pub recenter_generation: u32,
+    pub received_ns: u64,
     pub tracking_timestamp_ns: u64,
     pub head_orientation: [f32; 4],
     pub head_position: [f32; 3],
@@ -132,6 +134,22 @@ pub struct HostState {
     pub fov: [[f32; 4]; 2],
     pub ipd_m: f32,
     pub has_views: bool,
+    pub display_hz: f32,
+    pub bounds: [f32; 2],
+    pub gaze: [f32; 3],
+    pub hands: [Hand; 2],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Hand {
+    pub time: u64,
+    pub packet: [u8; 308],
+}
+
+impl Default for Hand {
+    fn default() -> Self {
+        Self { time: 0, packet: [0; 308] }
+    }
 }
 
 /// One hand's controller for the game. Mirrors vr_shared::ControllerState.
@@ -143,6 +161,8 @@ pub struct ControllerState {
     pub linear_velocity: [f32; 3],
     pub angular_velocity: [f32; 3],
     pub inputs: [f32; INPUT_SLOTS],
+    pub bare_hand: bool,
+    pub offset: [u8; 28],
 }
 
 /// A vibration the game asked for on one hand. Mirrors vr_shared::HapticPulse.
@@ -271,7 +291,7 @@ impl SharedFrames {
 
     /// Copies the newest frame into `out` as BGRA, the left eye above the right, each eye
     /// centre-cropped to its half of the picture. Returns None when a write was in progress or the slot changed under us.
-    pub fn copy_latest_bgra(&self, out: &mut [u8], out_width: u32, out_height: u32, out_stride: usize) -> Option<FrameInfo> {
+    pub fn copy_latest_bgra(&self, out: &mut [u8], out_width: u32, out_height: u32, out_stride: usize, gaze: Option<[f32; 3]>) -> Option<FrameInfo> {
         let slot = self.latest_slot_offset()?;
         let bytes = &self.mapping[..];
 
@@ -280,10 +300,14 @@ impl SharedFrames {
             return None;
         }
 
-        let (eye_out_width, eye_out_height) = (out_width, out_height / 2);
+        let (eye_out_width, eye_out_height) = (out_width, if gaze.is_some() { out_height } else { out_height / 2 });
+        let f32_at = |offset: usize| f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+        let fov: [[f32; 4]; 2] = std::array::from_fn(|eye| std::array::from_fn(|i| f32_at(slot + S_VIEWS + eye * VIEW_POSE_SIZE + VP_FOV + i * 4)));
+        let mut insets = [[0; 4]; 2];
         if eye_out_width > self.eye_width || eye_out_height > self.eye_height {
             return None;
         }
+        let fov = crate::stream::cropped_fov(fov, (self.eye_width, self.eye_height), (eye_out_width, eye_out_height));
         let crop_x = ((self.eye_width - eye_out_width) / 2) as usize * 4;
         let crop_y = ((self.eye_height - eye_out_height) / 2) as usize;
         let row_bytes = eye_out_width as usize * 4;
@@ -291,6 +315,14 @@ impl SharedFrames {
         let pixels = slot + SLOT_HEADER_SIZE as usize;
         for eye in 0..2usize {
             let eye_base = pixels + eye * self.eye_size;
+            if let Some(direction) = gaze {
+                let w = eye_out_width as usize;
+                let h = eye_out_height as usize;
+                let start = eye_base + crop_y * self.eye_stride + crop_x;
+                insets[eye] = crate::foveation::inset(w, h, fov[eye], direction);
+                crate::foveation::pack(&bytes[start..], self.eye_stride, &mut out[eye * h / 2 * out_stride..], out_stride, insets[eye], self.format);
+                continue;
+            }
             for y in 0..eye_out_height as usize {
                 let src = eye_base + (crop_y + y) * self.eye_stride + crop_x;
                 let dst = (eye * eye_out_height as usize + y) * out_stride;
@@ -310,23 +342,17 @@ impl SharedFrames {
             }
         }
 
-        fence(Ordering::Acquire);
-        if self.atomic_u32(slot + S_SEQUENCE).load(Ordering::Acquire) != sequence {
-            return None;
-        }
-
-        let f32_at = |offset: usize| f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
-        Some(FrameInfo {
+        let frame = FrameInfo {
             frame_id: read_u32(bytes, slot + S_FRAME_ID),
             submitted_at_unix_ns: read_u64(bytes, slot + S_SUBMITTED_AT_UNIX_NS),
             tracking_timestamp_ns: read_u64(bytes, slot + S_TRACKING_TIMESTAMP_NS),
-            fov: std::array::from_fn(|eye| std::array::from_fn(|i| f32_at(slot + S_VIEWS + eye * VIEW_POSE_SIZE + VP_FOV + i * 4))),
-        })
+            fov,
+            insets,
+        };
+        fence(Ordering::Acquire);
+        (self.atomic_u32(slot + S_SEQUENCE).load(Ordering::Acquire) == sequence).then_some(frame)
     }
 
-    /// Publishes the head pose and optics for the game. Seqlocked: the
-    /// game retries if it catches us mid-write. The mapping is shared, so
-    /// the write goes through raw pointers rather than the slice.
     pub fn write_host_state(&self, state: &HostState) {
         let base = self.mapping.as_ptr() as *mut u8;
         let at = |offset: usize| unsafe { base.add(HOST_STATE_OFFSET + offset) };
@@ -337,22 +363,16 @@ impl SharedFrames {
                 unsafe { at(offset + i * 4).cast::<f32>().write_unaligned(*x) };
             }
         };
-        debug_assert!(HOST_STATE_OFFSET + HOST_STATE_SIZE <= 4096);
+        debug_assert!(HOST_STATE_OFFSET + HOST_STATE_SIZE <= INPUT_STATE_OFFSET);
 
         let sequence = self.atomic_u32(HOST_STATE_OFFSET + HS_SEQUENCE);
-        let before = sequence.load(Ordering::Relaxed);
+        let before = sequence.load(Ordering::Relaxed) & !1;
         sequence.store(before + 1, Ordering::Release);
         fence(Ordering::Release);
 
         write_u32(HS_RECENTER_GENERATION, state.recenter_generation);
         write_u64(HS_TRACKING_TIMESTAMP_NS, state.tracking_timestamp_ns);
-        write_u64(
-            HS_WRITTEN_AT_UNIX_NS,
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos() as u64)
-                .unwrap_or(0),
-        );
+        write_u64(HS_WRITTEN_AT_UNIX_NS, state.received_ns);
         write_f32s(HS_HEAD_ORIENTATION, &state.head_orientation);
         write_f32s(HS_HEAD_POSITION, &state.head_position);
         write_f32s(HS_HAS_POSE, &[if state.has_pose { 1.0 } else { 0.0 }]);
@@ -362,12 +382,41 @@ impl SharedFrames {
         write_f32s(HS_FOV + 16, &state.fov[1]);
         write_f32s(HS_IPD, &[state.ipd_m]);
         write_u32(HS_HAS_VIEWS, state.has_views as u32);
+        write_f32s(128, &[state.display_hz]);
+        write_f32s(132, &state.bounds);
+        write_f32s(140, &state.gaze);
+        for (i, hand) in state.hands.iter().enumerate() {
+            write_u64(152 + i * 8, hand.time);
+            unsafe { std::ptr::copy_nonoverlapping(hand.packet.as_ptr(), at(168 + i * 308), 308) };
+        }
 
         fence(Ordering::Release);
         sequence.store(before + 2, Ordering::Release);
     }
 
-    /// Hands the game both controllers (left, right).
+    /// Publish microphone samples in a bounded mono ring.
+    pub fn write_microphone(&self, pcm: &mut std::collections::VecDeque<i16>) {
+        if pcm.is_empty() {
+            return;
+        }
+        const OFFSET: usize = 2048;
+        let sequence = self.atomic_u32(OFFSET);
+        let before = sequence.load(Ordering::Relaxed) & !1;
+        sequence.store(before.wrapping_add(1), Ordering::Release);
+        fence(Ordering::Release);
+        let mut count = read_u32(&self.mapping, OFFSET + 4);
+        let base = self.mapping.as_ptr() as *mut u8;
+        unsafe {
+            for sample in pcm.drain(..) {
+                base.add(OFFSET + 16 + (count as usize % 8192) * 2).cast::<i16>().write_unaligned(sample);
+                count = count.wrapping_add(1);
+            }
+            base.add(OFFSET + 4).cast::<u32>().write_unaligned(count);
+            base.add(OFFSET + 8).cast::<u64>().write_unaligned(crate::stream::wall_now_unix_ns());
+        }
+        sequence.store(before.wrapping_add(2), Ordering::Release);
+    }
+
     pub fn write_input_state(&self, hands: &[ControllerState; 2]) {
         let base = self.mapping.as_ptr() as *mut u8;
         let write_u32 = |offset: usize, v: u32| unsafe { base.add(offset).cast::<u32>().write_unaligned(v) };
@@ -379,7 +428,7 @@ impl SharedFrames {
         debug_assert!(INPUT_STATE_OFFSET + IS_HANDS + 2 * CONTROLLER_SIZE <= HAPTIC_STATE_OFFSET);
 
         let sequence = self.atomic_u32(INPUT_STATE_OFFSET);
-        let before = sequence.load(Ordering::Relaxed);
+        let before = sequence.load(Ordering::Relaxed) & !1;
         sequence.store(before + 1, Ordering::Release);
         fence(Ordering::Release);
         for (hand, state) in hands.iter().enumerate() {
@@ -390,6 +439,8 @@ impl SharedFrames {
             write_f32s(at + CS_LINEAR_VELOCITY, &state.linear_velocity);
             write_f32s(at + CS_ANGULAR_VELOCITY, &state.angular_velocity);
             write_f32s(at + CS_INPUTS, &state.inputs);
+            write_u32(at + 152, state.bare_hand as u32);
+            unsafe { std::ptr::copy_nonoverlapping(state.offset.as_ptr(), base.add(at + 156), 28) };
         }
         fence(Ordering::Release);
         sequence.store(before + 2, Ordering::Release);

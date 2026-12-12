@@ -181,6 +181,9 @@ jobs:
       - name: MCP server
         run: godot/bin/godot.macos.editor.arm64 --headless --path samples/mcp -s test.gd
 
+      - name: PS VR2 tracking
+        run: modules/vr_streamer/tests/run.sh
+
       - name: VR streamer
         run: cargo test --release --manifest-path modules/vr_streamer/streamer/Cargo.toml
 

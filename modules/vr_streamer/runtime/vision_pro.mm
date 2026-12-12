@@ -1,3 +1,4 @@
+#include "metal_frames.hpp"
 #include "vision_pro.hpp"
 
 #include "runtime_log.hpp"
@@ -15,11 +16,7 @@
 #include <cstdio>
 #include <mutex>
 #include <string>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <fcntl.h>
 #include <thread>
-#include <unistd.h>
 
 // Draws one eye of the game's frame into a drawable's view: each pixel of the view looks up the
 // direction it shows (its tangents) in the game's frame, which may have been drawn with another
@@ -89,85 +86,6 @@ dispatch_queue_t hooks_queue() {
     return queue;
 }
 
-std::uint64_t unix_ns() {
-    struct timespec now;
-    clock_gettime(CLOCK_REALTIME, &now);
-    return static_cast<std::uint64_t>(now.tv_sec) * 1000000000ULL + static_cast<std::uint64_t>(now.tv_nsec);
-}
-
-// The shared frames, mapped as the streamer maps them.
-struct Shared {
-    void *view = nullptr;
-    size_t size = 0;
-    id<MTLBuffer> buffer = nil;
-
-    vr_shared::SharedHeader *header() const { return static_cast<vr_shared::SharedHeader *>(view); }
-    std::uint8_t *bytes() const { return static_cast<std::uint8_t *>(view); }
-
-    bool open(id<MTLDevice> device) {
-        const std::string path = SharedFrames::shared_path();
-        const int file = ::open(path.c_str(), O_RDWR);
-        if (file < 0) {
-            return false;
-        }
-        struct stat info;
-        if (fstat(file, &info) != 0 || info.st_size < static_cast<off_t>(vr_shared::kFirstSlotOffset)) {
-            ::close(file);
-            return false;
-        }
-        size = static_cast<size_t>(info.st_size);
-        view = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, file, 0);
-        ::close(file);
-        if (view == MAP_FAILED) {
-            view = nullptr;
-            return false;
-        }
-        if (header()->magic != vr_shared::kMagic || header()->version != vr_shared::kVersion || header()->total_size_bytes > size) {
-            close();
-            return false;
-        }
-        // The GPU reads the pixels straight from the mapping (whole pages, as the runtime makes it).
-        buffer = [device newBufferWithBytesNoCopy:view length:size options:MTLResourceStorageModeShared deallocator:nil];
-        if (!buffer) {
-            runtime_log("Vision Pro: cannot read the frames on the GPU");
-            close();
-            return false;
-        }
-        return true;
-    }
-
-    void close() {
-        buffer = nil;
-        if (view) {
-            munmap(view, size);
-        }
-        view = nullptr;
-        size = 0;
-    }
-
-    // Whether the runtime still publishes into this mapping (it makes a new one when the eye
-    // size changes, and none once VR stops).
-    bool alive() const { return view && header()->magic == vr_shared::kMagic; }
-
-    void write_host_state(const vr_shared::HostState &state) {
-        auto *target = reinterpret_cast<vr_shared::HostState *>(bytes() + vr_shared::kHostStateOffset);
-        const std::uint32_t sequence = target->sequence.load(std::memory_order_relaxed);
-        target->sequence.store(sequence + 1, std::memory_order_release);
-        std::atomic_thread_fence(std::memory_order_release);
-        target->recenter_generation = state.recenter_generation;
-        target->tracking_timestamp_ns = state.tracking_timestamp_ns;
-        target->written_at_unix_ns = unix_ns();
-        std::memcpy(target->head_orientation, state.head_orientation, sizeof(state.head_orientation));
-        std::memcpy(target->head_position, state.head_position, sizeof(state.head_position));
-        target->has_pose = state.has_pose;
-        std::memcpy(target->fov, state.fov, sizeof(state.fov));
-        target->ipd_m = state.ipd_m;
-        target->has_views = state.has_views;
-        std::atomic_thread_fence(std::memory_order_release);
-        target->sequence.store(sequence + 2, std::memory_order_release);
-    }
-};
-
 // A pose from ARKit's transform: OpenXR's axes are the same (right-handed, y up, -z ahead).
 void pose_from_transform(const simd_float4x4 &transform, float orientation[4], float position[3]) {
     const simd_quatf rotation = simd_quaternion(simd_matrix3x3(simd_quaternion(transform)));
@@ -203,7 +121,7 @@ API_AVAILABLE(macos(26.0)) simd_float4 view_tangents(cp_drawable_t drawable, siz
     return simd_make_float4(-tangent_at(-1.0f, 0.0f).x, tangent_at(1.0f, 0.0f).x, tangent_at(0.0f, 1.0f).y, -tangent_at(0.0f, -1.0f).y);
 }
 
-class API_AVAILABLE(macos(26.0)) Presenter {
+class API_AVAILABLE(macos(26.0)) Presenter : private MetalFrames {
 public:
     Presenter(cp_layer_renderer_t layer, ar_device_t device) : layer_(layer), device_(device) {}
 
@@ -349,19 +267,6 @@ private:
         cp_frame_end_submission(frame);
     }
 
-    // Keeps the mapping of the runtime's current frames, and tells it a reader is there.
-    void update_frames() {
-        if (!shared_.alive()) {
-            shared_.close();
-            if (!shared_.open(gpu_)) {
-                return;
-            }
-            eye_textures_[0] = eye_textures_[1] = nil;
-            last_frame_id_ = 0;
-        }
-        shared_.header()->reader_heartbeat.fetch_add(1, std::memory_order_release);
-    }
-
     // The head where it'll be when the game's next frame shows (a frame from now), and the
     // views' optics, for the game to draw with.
     void publish_head(cp_drawable_t drawable, CFTimeInterval presentation, CFTimeInterval period) {
@@ -403,67 +308,6 @@ private:
         shared_.write_host_state(state);
     }
 
-    // Copies the newest frame's eyes into textures; false while there's none.
-    bool upload_latest() {
-        if (!shared_.view) {
-            return false;
-        }
-        vr_shared::SharedHeader *header = shared_.header();
-        const std::int32_t latest = header->latest_slot.load(std::memory_order_acquire);
-        if (latest < 0 || latest >= static_cast<std::int32_t>(vr_shared::kSlotCount)) {
-            return eye_textures_[0] != nil;
-        }
-        const std::uint64_t slot_offset = header->first_slot_offset + static_cast<std::uint64_t>(latest) * header->slot_stride_bytes;
-        auto *slot = reinterpret_cast<vr_shared::SlotHeader *>(shared_.bytes() + slot_offset);
-        const std::uint32_t sequence = slot->sequence.load(std::memory_order_acquire);
-        if (sequence % 2 != 0 || slot->frame_id == last_frame_id_) {
-            return eye_textures_[0] != nil;
-        }
-        const std::uint32_t width = header->eye_width;
-        const std::uint32_t height = header->eye_height;
-        const MTLPixelFormat format = header->format == static_cast<std::uint32_t>(vr_shared::PixelFormat::rgba8) ? MTLPixelFormatRGBA8Unorm_sRGB : MTLPixelFormatBGRA8Unorm_sRGB;
-        id<MTLTexture> textures[2];
-        for (int eye = 0; eye < 2; ++eye) {
-            MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:width height:height mipmapped:NO];
-            descriptor.usage = MTLTextureUsageShaderRead;
-            descriptor.storageMode = MTLStorageModePrivate;
-            id<MTLTexture> spare = spare_textures_[eye];
-            textures[eye] = spare && spare.width == width && spare.height == height && spare.pixelFormat == format ? spare : [gpu_ newTextureWithDescriptor:descriptor];
-        }
-        id<MTLCommandBuffer> commands = [queue_ commandBuffer];
-        id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
-        for (int eye = 0; eye < 2; ++eye) {
-            [blit copyFromBuffer:shared_.buffer
-                       sourceOffset:slot_offset + sizeof(vr_shared::SlotHeader) + static_cast<std::uint64_t>(eye) * header->eye_size_bytes
-                  sourceBytesPerRow:header->eye_stride_bytes
-                sourceBytesPerImage:header->eye_size_bytes
-                         sourceSize:MTLSizeMake(width, height, 1)
-                          toTexture:textures[eye]
-                   destinationSlice:0
-                   destinationLevel:0
-                  destinationOrigin:MTLOriginMake(0, 0, 0)];
-        }
-        [blit endEncoding];
-        [commands commit];
-        [commands waitUntilCompleted];
-        // The runtime started writing this slot again while it was copied: keep the last frame.
-        std::atomic_thread_fence(std::memory_order_acquire);
-        if (slot->sequence.load(std::memory_order_acquire) != sequence) {
-            spare_textures_[0] = textures[0];
-            spare_textures_[1] = textures[1];
-            return eye_textures_[0] != nil;
-        }
-        for (int eye = 0; eye < 2; ++eye) {
-            spare_textures_[eye] = eye_textures_[eye];
-            eye_textures_[eye] = textures[eye];
-            const vr_shared::ViewPose &view = slot->views[eye];
-            eye_tangents_[eye] = simd_make_float4(std::tan(view.fov_left), std::tan(view.fov_right), std::tan(view.fov_up), std::tan(view.fov_down));
-        }
-        last_frame_id_ = slot->frame_id;
-        frame_key_ = slot->tracking_timestamp_ns;
-        return true;
-    }
-
     void draw(cp_drawable_t drawable, id<MTLCommandBuffer> commands, bool have_frame) {
         const size_t views = cp_drawable_get_view_count(drawable);
         for (size_t i = 0; i < views; ++i) {
@@ -502,21 +346,13 @@ private:
 
     cp_layer_renderer_t layer_;
     ar_device_t device_;
-    id<MTLDevice> gpu_ = nil;
-    id<MTLCommandQueue> queue_ = nil;
     id<MTLRenderPipelineState> pipeline_ = nil;
     ar_session_t session_ = nil;
     ar_world_tracking_provider_t world_ = nil;
-    Shared shared_;
     Anchor anchors_[kAnchorHistory];
     size_t next_anchor_ = 0;
     ar_device_anchor_t latest_anchor_ = nil;
     CFTimeInterval previous_presentation_ = 0.0;
-    id<MTLTexture> eye_textures_[2] = {nil, nil};
-    id<MTLTexture> spare_textures_[2] = {nil, nil};
-    simd_float4 eye_tangents_[2] = {};
-    std::uint32_t last_frame_id_ = 0;
-    std::uint64_t frame_key_ = 0;
     bool saved_optics_ = false;
 };
 

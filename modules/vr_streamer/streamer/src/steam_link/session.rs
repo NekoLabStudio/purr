@@ -20,7 +20,7 @@ use log::{info, warn};
 use parking_lot::Mutex;
 use std::{
     collections::VecDeque,
-    net::{IpAddr, SocketAddr, UdpSocket},
+    net::SocketAddr,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -80,7 +80,11 @@ const REPORT_EVERY: Duration = Duration::from_secs(5);
 const CHAPERONE_EVERY: Duration = Duration::from_secs(2);
 /// Each eye's panel, by the headset's name as it pairs (rounded up to 32, as the runtime takes it):
 /// the size each eye is drawn at from the next start. The first that the name contains.
-const PANELS: [(&str, (u32, u32)); 6] = [
+const PANELS: &[(&str, (u32, u32))] = &[
+    ("PICO 4", (2176, 2176)),
+    ("PICO Neo 3", (1856, 1920)),
+    ("VIVE Focus Vision", (2464, 2464)),
+    ("VIVE XR Elite", (1920, 1920)),
     ("Quest 3S", (1856, 1920)),
     ("Quest 3", (2080, 2208)),
     ("Quest Pro", (1824, 1920)),
@@ -90,7 +94,9 @@ const PANELS: [(&str, (u32, u32)); 6] = [
 ];
 
 pub fn panel_size(device_name: &str) -> Option<(u32, u32)> {
-    PANELS.iter().find(|(name, _)| device_name.contains(name)).map(|&(_, size)| size)
+    let compact = |s: &str| s.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    let model = compact(device_name);
+    PANELS.iter().find(|(name, _)| model.contains(&compact(name))).map(|&(_, size)| size)
 }
 
 /// Audio packets: 256 stereo frames, the most error correction would cover.
@@ -214,6 +220,13 @@ fn touch_inputs(block: &[u8], right: bool) -> [f32; INPUT_SLOTS] {
     let bit = |bits: u64, i: u32| (bits >> i & 1) as f32;
     let axis = |i: usize| (block[0x11 + i] as i8 as f32 / 127.0).clamp(-1.0, 1.0);
     let mut inputs = [0.0; INPUT_SLOTS];
+    if block[0x10] == 1 {
+        // With bare hands the first two axes are pinch and curl. The click
+        // bits report those same gestures, not the controller's face buttons.
+        inputs[input::TRIGGER_VALUE] = axis(0).max(bit(clicks, 0));
+        inputs[input::SQUEEZE_VALUE] = axis(1).max(bit(clicks, 1));
+        return inputs;
+    }
     let (lower, lower_touch, upper, upper_touch) = if right {
         (input::A_CLICK, input::A_TOUCH, input::B_CLICK, input::B_TOUCH)
     } else {
@@ -285,6 +298,8 @@ struct Latency {
     ping_us: Option<f32>,
     /// The headset's share of packets received, the last it said.
     pass: Option<f64>,
+    previous_network: Option<i32>,
+    jitter: f32,
 }
 
 impl Latency {
@@ -309,6 +324,8 @@ impl Latency {
             resets: 0,
             ping_us: None,
             pass: None,
+            previous_network: None,
+            jitter: 0.0,
         }
     }
 
@@ -323,9 +340,9 @@ impl Latency {
         self.sent.iter().find(|(i, _, _)| *i == id).map(|&(_, sent, arrived)| (sent, arrived))
     }
 
-    fn report(&mut self, bitrate_bps: u64) {
+    fn report(&mut self, bitrate_bps: u64) -> bool {
         if self.reported.elapsed() < REPORT_EVERY {
-            return;
+            return false;
         }
         let average = |sum: f64, count: u32| if count == 0 { f64::NAN } else { sum / f64::from(count) };
         let ms = |stage: usize| average(self.sums[stage], self.counts[stage]) / 1000.0;
@@ -359,6 +376,14 @@ impl Latency {
             self.retransmits,
             self.resets
         );
+        crate::status::status("network", serde_json::json!({
+            "target_mbps": bitrate_bps as f64 / 1e6, "send_ms": ms(0), "network_ms": ms(1),
+            "decode_ms": ms(2), "display_ms": ms(3), "ping_ms": self.ping_us.map(|p| p / 1000.0),
+            "received_percent": self.pass, "retransmissions": self.retransmits, "decoder_resets": self.resets,
+            "jitter_ms": self.jitter / 1000.0,
+        }));
+        let congested = self.counts[1] >= 10 && (self.jitter > self.period * 0.5 ||
+            ms(1) + ms(2) > self.period as f64 * 0.0025 || self.retransmits > self.frames / 5);
         self.sums = [0.0; 4];
         self.counts = [0; 4];
         self.frames = 0;
@@ -368,11 +393,12 @@ impl Latency {
         self.retransmits = 0;
         self.resets = 0;
         self.reported = Instant::now();
+        congested
     }
 }
 
 struct Shared {
-    socket: UdpSocket,
+    socket: super::host::MediaSockets,
     session_id: u32,
     headset: Mutex<Option<SocketAddr>>,
     sequence: Mutex<u16>,
@@ -387,6 +413,7 @@ struct Shared {
     audio_sequence: Mutex<u16>,
     /// The stream's bitrate, lowered on loss and raised again (rate.rs).
     rate: Mutex<super::rate::Rate>,
+    automatic: bool,
     ended: AtomicBool,
 }
 
@@ -436,7 +463,7 @@ impl crate::stream::Headset for Session {
         let mut data = frame.config.unwrap_or_default();
         data.extend_from_slice(&frame.nals);
         let number = self.frames_sent.fetch_add(1, Ordering::Relaxed);
-        self.send_frame(&data, frame.target_timestamp.as_nanos() as u64, number);
+        self.send_frame(&data, frame.target_timestamp.as_nanos() as u64, number, frame.insets);
         true
     }
 
@@ -457,7 +484,10 @@ impl crate::stream::Headset for Session {
 
 impl Session {
     /// Starts talking to the headset that was told to come to `start.socket`.
-    pub fn start(start: super::host::SessionStart, control: Arc<StreamControl>, eye: (u32, u32), fps: f32, bitrate_bps: u64, controllers: bool, data: std::path::PathBuf) -> Arc<Self> {
+    pub fn start(start: super::host::SessionStart, control: Arc<StreamControl>, eye: (u32, u32), fps: f32, bitrate_bps: u64, options: &crate::options::Options, data: std::path::PathBuf) -> Arc<Self> {
+        let controllers = options.controllers;
+        let hands = options.hands && controllers;
+        let microphone = options.microphone;
         let shared = Arc::new(Shared {
             socket: start.socket,
             session_id: link::session_id(&start.token),
@@ -473,9 +503,9 @@ impl Session {
             haptic_sequence: Mutex::new(0),
             audio_sequence: Mutex::new(0),
             rate: Mutex::new(super::rate::Rate::new(bitrate_bps)),
+            automatic: options.automatic,
             ended: AtomicBool::new(false),
         });
-        shared.socket.set_read_timeout(Some(Duration::from_millis(2))).ok();
         {
             let mut values = shared.values.lock();
             values.publish(host_value::INSTANCE, super::crypto::random_bytes::<8>().to_vec(), true);
@@ -483,7 +513,7 @@ impl Session {
             values.publish(host_value::UNGUIDED_RETRANSMIT, 1u32.to_le_bytes().to_vec(), true);
             values.publish(host_value::AUDIO_JITTER, AUDIO_JITTER_SETTINGS.to_vec(), true);
             values.publish(host_value::WIRELESS_TIMEOUT, 30u32.to_le_bytes().to_vec(), true);
-            values.publish(host_value::HAND_TRACKING, vec![0], true);
+            values.publish(host_value::HAND_TRACKING, vec![u8::from(hands)], true);
             let mut color = vec![0u8; 104];
             color[0] = 3;
             values.publish(host_value::COLOR_CONTROL, color, true);
@@ -492,17 +522,20 @@ impl Session {
         }
         let session = Arc::new(Self {
             shared: Arc::clone(&shared),
-            atlas: (eye.0, eye.1 * 2),
+            atlas: (eye.0, if options.foveated { eye.1 } else { eye.1 * 2 }),
             frames_sent: Default::default(),
             keyframe_sent: AtomicBool::new(false),
         });
-        let headset_ip = start.headset;
         let panel = panel_size(&start.device_name);
         thread::Builder::new()
             .name("steam-link-session".into())
-            .spawn(move || receive(shared, headset_ip, control, fps, controllers, data, panel))
+            .spawn(move || receive(shared, control, fps, controllers, hands, microphone, data, panel))
             .expect("the session's thread");
         session
+    }
+
+    pub fn end(&self) {
+        self.shared.ended.store(true, Ordering::Relaxed);
     }
 
     pub fn ended(&self) -> bool {
@@ -511,7 +544,7 @@ impl Session {
 
     /// A frame the game drew from the pose stamped `tracking_ns`, encoded (parameter sets in front
     /// of a keyframe).
-    pub fn send_frame(&self, encoded: &[u8], tracking_ns: u64, frame_number: u32) {
+    pub fn send_frame(&self, encoded: &[u8], tracking_ns: u64, frame_number: u32, insets: crate::foveation::Insets) {
         let shared = &self.shared;
         let (orientation, position, arrived, display_time, fov) = {
             let mut rendered = shared.rendered.lock();
@@ -537,7 +570,8 @@ impl Session {
             tangents,
             display_time: display_time as u32,
             atlas: (self.atlas.0 as u16, self.atlas.1 as u16),
-            tile: (self.atlas.0 as u16, (self.atlas.1 / 2) as u16),
+            tile: (if insets[0][2] > 0 { self.atlas.0 as u16 / 2 } else { self.atlas.0 as u16 }, self.atlas.1 as u16 / 2),
+            insets,
         }
         .bytes();
         let q = Instant::now() < *shared.q_until.lock();
@@ -607,44 +641,93 @@ impl Session {
 /// Sends the game's sound to the headset while the session lasts, as 16-bit stereo in packets of
 /// AUDIO_FRAMES. Without the game's audio device, the stream goes on silent.
 #[cfg(target_os = "macos")]
-pub fn send_game_audio(session: Arc<Session>) {
-    thread::Builder::new()
-        .name("steam-link-audio".into())
-        .spawn(move || {
-            let mut pending: Vec<i16> = Vec::with_capacity(AUDIO_FRAMES * 4);
-            let sender = Arc::clone(&session);
-            let stream = crate::audio::record(move |data, channels, rate| {
-                let channels = usize::from(channels.max(1));
-                for frame in data.chunks_exact(channels) {
-                    let left = frame[0];
-                    let right = if channels > 1 { frame[1] } else { left };
-                    pending.push((left.clamp(-1.0, 1.0) * 32767.0) as i16);
-                    pending.push((right.clamp(-1.0, 1.0) * 32767.0) as i16);
-                    if pending.len() == AUDIO_FRAMES * 2 {
-                        sender.send_audio(&pending, rate);
-                        pending.clear();
+pub fn send_game_audio(session: Arc<Session>, mute: bool, game: Option<i32>) -> Option<thread::JoinHandle<()>> {
+    thread::Builder::new().name("steam-link-audio".into()).spawn(move || {
+        while !session.ended() {
+            let failed = Arc::new(AtomicBool::new(false));
+            match start_audio(&session, mute, game, failed.clone()) {
+                Ok((tap, stream)) => {
+                    crate::status::status("audio", serde_json::json!({"audio":true}));
+                    while !session.ended() && !failed.load(Ordering::Acquire) {
+                        thread::sleep(Duration::from_millis(100));
                     }
+                    drop(stream);
+                    drop(tap);
                 }
-            });
-            let stream = match stream {
-                Ok(stream) => stream,
-                Err(e) => {
-                    warn!("Steam Link: no game audio for the headset: {e}");
-                    return;
-                }
-            };
-            while !session.ended() {
+                Err(e) => warn!("Steam Link: game audio unavailable: {e}"),
+            }
+            crate::status::status("audio", serde_json::json!({"audio":false}));
+            for _ in 0..30 {
+                if session.ended() { return; }
                 thread::sleep(Duration::from_millis(100));
             }
-            drop(stream);
-        })
-        .ok();
+        }
+    }).ok()
+}
+
+fn start_audio(session: &Arc<Session>, mute: bool, game: Option<i32>, failed: Arc<AtomicBool>)
+    -> anyhow::Result<(crate::audio::GameAudioCapture, cpal::Stream)> {
+    let tap = crate::audio::GameAudioCapture::start(mute, game)?;
+    let mut pending: Vec<i16> = Vec::with_capacity(AUDIO_FRAMES * 4);
+    let sender = Arc::clone(session);
+    let stream = crate::audio::record(failed, move |data, channels, rate| {
+        let channels = usize::from(channels.max(1));
+        for frame in data.chunks_exact(channels) {
+            let left = frame[0];
+            let right = if channels > 1 { frame[1] } else { left };
+            pending.push((left.clamp(-1.0, 1.0) * 32767.0) as i16);
+            pending.push((right.clamp(-1.0, 1.0) * 32767.0) as i16);
+            if pending.len() == AUDIO_FRAMES * 2 {
+                sender.send_audio(&pending, rate);
+                pending.clear();
+            }
+        }
+    });
+    Ok((tap, stream?))
+}
+
+fn play_area(value: &[u8]) -> Option<[f32; 2]> {
+    let info: serde_json::Value = serde_json::from_slice(value.strip_suffix(&[0]).unwrap_or(value)).ok()?;
+    let area = &info["universes"][0]["play_area"];
+    let dimensions = [area[0].as_f64()? as f32, area[1].as_f64()? as f32];
+    dimensions.iter().all(|x| x.is_finite() && *x > 0.0).then_some(dimensions)
+}
+
+fn microphone_packet(element: &Element, previous: &mut Option<u16>, samples: &mut VecDeque<i16>) {
+    // Plain audio, or the two data packets of each FEC triple. Never play parity.
+    if !matches!((element.class, element.kind), (6, 8) | (11 | 12, 16))
+        || (element.class != 6 && element.id % 3 == 2)
+        || !matches!(element.index, 0 | 0x4b00) || element.value.len() % 2 != 0 {
+        return;
+    }
+    if previous.is_some_and(|id| element.id.wrapping_sub(id) as i16 <= 0) {
+        return;
+    }
+    *previous = Some(element.id);
+    samples.extend(element.value.chunks_exact(2).map(|s| i16::from_le_bytes([s[0], s[1]])));
+    samples.drain(..samples.len().saturating_sub(8192));
+}
+
+// Avoid flapping between paths when the headset is sending on both.
+// A stalled wired route yields to fresh LAN traffic before the stall timeout.
+fn prefer(current: Option<super::host::Peer>, incoming: super::host::Peer, silence: Duration) -> bool {
+    current.is_none_or(|p| p.matches(incoming.address) || (incoming.usb && !p.usb) ||
+        silence >= Duration::from_millis(150))
 }
 
 /// The session's thread: everything from the headset, and the host's values going back.
-fn receive(shared: Arc<Shared>, headset_ip: IpAddr, control: Arc<StreamControl>, fps: f32, controllers: bool, data: std::path::PathBuf, panel: Option<(u32, u32)>) {
+fn receive(shared: Arc<Shared>, control: Arc<StreamControl>, fps: f32, controllers: bool, hands_enabled: bool, microphone: bool, data: std::path::PathBuf, mut panel: Option<(u32, u32)>) {
     let mut buffer = vec![0u8; 2048];
+    let mut active: Option<super::host::Peer> = None;
     let mut last_heard = Instant::now();
+    let mut checked_usb = Instant::now();
+    let mut last_pose = Instant::now();
+    let mut last_gaze = Instant::now();
+    let mut last_decode = Instant::now();
+    let mut decoded = None;
+    let mut audio_sequence = None;
+    let mut streaming = false;
+    let mut stalled = false;
     let mut reset_counter: Option<u16> = None;
     let mut rate_requested = false;
     let mut tracking_ns = 0u64;
@@ -652,7 +735,20 @@ fn receive(shared: Arc<Shared>, headset_ip: IpAddr, control: Arc<StreamControl>,
     let mut seated: Option<Seated> = None;
     let mut chaperone_asked = (Instant::now(), 0u32);
     while !shared.ended.load(Ordering::Relaxed) {
-        if last_heard.elapsed() > SILENCE {
+        if streaming && !stalled && (last_pose.elapsed() > Duration::from_millis(300) || last_decode.elapsed() > Duration::from_secs(2)) {
+            stalled = true;
+            crate::status::status("recovering", serde_json::json!({"reason": if last_pose.elapsed() > Duration::from_millis(300) {"tracking"} else {"decoder"}}));
+            control.idr_requested.store(true, Ordering::Relaxed);
+        }
+        // A cable pull invalidates the authenticated route. Return to discovery
+        // promptly so a wireless reconnect can establish its own proof.
+        if last_heard.elapsed() > Duration::from_millis(600) && checked_usb.elapsed() > Duration::from_millis(250) {
+            checked_usb = Instant::now();
+            if active.is_some_and(|p| p.usb && !crate::quest_usb::routes().usb(p.address)) {
+                break;
+            }
+        }
+        if last_heard.elapsed() > SILENCE || last_pose.elapsed() > SILENCE || last_decode.elapsed() > Duration::from_secs(12) {
             info!("Steam Link: the headset has gone quiet");
             break;
         }
@@ -669,11 +765,9 @@ fn receive(shared: Arc<Shared>, headset_ip: IpAddr, control: Arc<StreamControl>,
             shared.values.lock().publish(host_value::CHAPERONE_REQUEST, chaperone_asked.1.to_le_bytes().to_vec(), false);
         }
         shared.send_values();
-        let Ok((length, from)) = shared.socket.recv_from(&mut buffer) else { continue };
+        let Some((length, peer)) = shared.socket.receive(&mut buffer) else { continue };
+        let from = peer.address;
         let datagram = &buffer[..length];
-        if from.ip() != headset_ip {
-            continue;
-        }
         if let Some(answer) = link::probe_answer(datagram) {
             shared.socket.send_to(&answer, from).ok();
             continue;
@@ -682,14 +776,23 @@ fn receive(shared: Arc<Shared>, headset_ip: IpAddr, control: Arc<StreamControl>,
             continue;
         }
         let Some(elements) = link::unpack(shared.session_id, datagram) else { continue };
-        last_heard = Instant::now();
-        // The headset sends from the port it listens on; answers go there.
-        if shared.headset.lock().replace(from).is_none() {
+        if !prefer(active, peer, last_heard.elapsed()) { continue; }
+        if active.is_none_or(|p| !p.matches(from)) {
+            control.idr_requested.store(true, Ordering::Relaxed);
+            crate::status::status("transport", serde_json::json!({"transport": if peer.usb { "usb" } else { "lan" },
+                "ipv6": from.is_ipv6()}));
             info!("Steam Link: the headset's stream arrived from {from}");
         }
+        last_heard = Instant::now();
+        active = Some(peer);
+        *shared.headset.lock() = Some(from);
         for element in elements {
             match (element.class, element.kind) {
                 (class::UNRELIABLE, unreliable::POSE) if element.value.len() >= POSE_BLOCK => {
+                    if last_pose.elapsed() > Duration::from_millis(300) {
+                        control.idr_requested.store(true, Ordering::Relaxed);
+                    }
+                    last_pose = Instant::now();
                     let pose = &element.value;
                     shared.clock.lock().update(i32_at(pose, 0x08), i32_at(pose, 0x04), now_us());
                     let reset = u16::from_le_bytes([pose[0x18], pose[0x19]]);
@@ -710,14 +813,19 @@ fn receive(shared: Arc<Shared>, headset_ip: IpAddr, control: Arc<StreamControl>,
                     let head = packed_pose(&pose[0x60..0x60 + PACKED_POSE]);
                     let (orientation, position) = predict(head.orientation, head.position, head.linear, head.angular, ahead);
                     tracking_ns += 1;
+                    control.latest_tracking_ns.store(tracking_ns, Ordering::Relaxed);
                     {
                         let mut state = control.host_state.lock();
+                        if last_gaze.elapsed() > Duration::from_millis(150) {
+                            state.gaze = [0.0; 3];
+                        }
+                        state.received_ns = crate::stream::wall_now_unix_ns();
                         state.tracking_timestamp_ns = tracking_ns;
                         state.head_orientation = orientation;
                         state.head_position = position;
                         state.linear_velocity = head.linear;
                         state.angular_velocity = head.angular;
-                        state.has_pose = true;
+                        state.has_pose = head.valid && position.iter().chain(&orientation).all(|n| n.is_finite());
                     }
                     control.host_state_dirty.store(true, Ordering::Release);
                     {
@@ -732,8 +840,15 @@ fn receive(shared: Arc<Shared>, headset_ip: IpAddr, control: Arc<StreamControl>,
                         for (hand, state) in hands.iter_mut().enumerate() {
                             let device = packed_pose(&pose[0xb8 + hand * PACKED_POSE..0xb8 + (hand + 1) * PACKED_POSE]);
                             let (orientation, position) = predict(device.orientation, device.position, device.linear, device.angular, ahead);
+                            let bare_hand = pose[0x38 + hand * 28] == 1;
+                            if bare_hand && !hands_enabled {
+                                *state = ControllerState::default();
+                                continue;
+                            }
                             *state = ControllerState {
-                                active: device.valid,
+                                active: device.valid && position.iter().chain(&orientation).all(|v| v.is_finite()),
+                                bare_hand,
+                                offset: pose[0xf0 + hand * PACKED_POSE..0x10c + hand * PACKED_POSE].try_into().unwrap(),
                                 orientation,
                                 position,
                                 linear_velocity: device.linear,
@@ -744,10 +859,37 @@ fn receive(shared: Arc<Shared>, headset_ip: IpAddr, control: Arc<StreamControl>,
                         control.input_state_dirty.store(true, Ordering::Release);
                     }
                     let completed = shared.values.lock().receive(&pose[POSE_BLOCK..]);
-                    headset_values(&shared, &completed, &control, fps, &mut rate_requested, &mut optics, &mut seated, &data, panel);
+                    headset_values(&shared, &completed, &control, fps, &mut rate_requested, &mut optics, &mut seated, &data, &mut panel);
                 }
+                (class::UNRELIABLE, 0x17) if hands_enabled && element.value.len() == 307 && element.value[248] & 2 != 0 => {
+                    let mut state = control.host_state.lock();
+                    let hand = &mut state.hands[(element.value[248] & 1) as usize];
+                    hand.time = crate::stream::wall_now_unix_ns();
+                    hand.packet[..307].copy_from_slice(&element.value);
+                }
+                (class::UNRELIABLE, 0x11) if element.value.len() >= 17 => {
+                    let vector = std::array::from_fn(|i| f32_at(&element.value, 4 * i));
+                    last_gaze = Instant::now();
+                    control.host_state.lock().gaze = if element.value[13] != 0 && vector[2] < -0.001 && vector.iter().all(|n| n.is_finite()) {
+                        vector
+                    } else { [0.0; 3] };
+                }
+                (6 | 11 | 12, _) if microphone => microphone_packet(&element, &mut audio_sequence, &mut control.microphone.lock()),
                 (class::UNRELIABLE, unreliable::STATISTICS) => statistics(&shared, &element.value),
-                (class::VIDEO_REPLY, video_kind::FRAME_REPORT) if element.value.len() >= 24 => frame_report(&shared, &element),
+                (class::VIDEO_REPLY, video_kind::FRAME_REPORT) if element.value.len() >= 24 => {
+                    if i32_at(&element.value, 0) != 0 && decoded != Some(element.id) {
+                        last_decode = Instant::now();
+                        decoded = Some(element.id);
+                        if last_pose.elapsed() < Duration::from_millis(300) && tracking_ns > 0 &&
+                            (control.encoder_recovering.swap(false, Ordering::AcqRel) || !streaming || stalled) {
+                            streaming = true;
+                            stalled = false;
+                            let hz = control.host_state.lock().display_hz;
+                            crate::status::status("connected", serde_json::json!({"fps":if hz > 0.0 {hz} else {fps}}));
+                        }
+                    }
+                    frame_report(&shared, &element);
+                }
                 (class::UNRELIABLE, unreliable::GOODBYE) => {
                     info!("Steam Link: the headset said goodbye");
                     shared.ended.store(true, Ordering::Relaxed);
@@ -777,11 +919,24 @@ fn headset_values(
     optics: &mut (Option<[[f32; 4]; 2]>, Option<f32>),
     seated: &mut Option<Seated>,
     data: &std::path::Path,
-    panel: Option<(u32, u32)>,
+    panel: &mut Option<(u32, u32)>,
 ) {
     for &id in completed {
         let Some(value) = shared.values.lock().remote.get(&id).cloned() else { continue };
         match id {
+            0x0d if value.len() == 0x489 && value[0] & 8 != 0 => {
+                let bytes = value[0x184..0x204].split(|b| *b == 0).next().unwrap_or_default();
+                if let Ok(model) = std::str::from_utf8(bytes) {
+                    if let Some(size) = panel_size(model) {
+                        if *panel != Some(size) {
+                            *panel = Some(size);
+                            // Save again if the model arrived after the optics.
+                            control.host_state.lock().has_views = false;
+                        }
+                        crate::status::status("model", serde_json::json!({"model":model}));
+                    }
+                }
+            }
             headset_value::PROJECTION if value.len() >= 32 => {
                 let tangents: [[f32; 4]; 2] = std::array::from_fn(|eye| std::array::from_fn(|i| f32_at(&value, eye * 16 + i * 4)));
                 *shared.tangents.lock() = tangents;
@@ -793,7 +948,7 @@ fn headset_values(
             }
             headset_value::RATES if value.len() >= 16 => {
                 let count = (u32::from_le_bytes(value[4..8].try_into().unwrap()) as usize).min((value.len() - 16) / 4);
-                let rates: Vec<f32> = (0..count).map(|i| f32_at(&value, 16 + i * 4)).collect();
+                let rates: Vec<f32> = (0..count).map(|i| f32_at(&value, 16 + i * 4)).filter(|hz| (40.0..=165.0).contains(hz)).collect();
                 // The headset's rate nearest the game's pace.
                 if let Some(&rate) = rates.iter().min_by(|a, b| (*a - fps).abs().total_cmp(&(*b - fps).abs())) {
                     info!("Steam Link: the headset offers {rates:?} Hz; asking for {rate}");
@@ -803,11 +958,23 @@ fn headset_values(
             }
             headset_value::FRAME_TIME if value.len() >= 4 => {
                 let us = u32::from_le_bytes(value[..4].try_into().unwrap()).max(1);
+                if !(6000..=25000).contains(&us) { continue; }
+                let hz = (1e6 / us as f32).round();
                 shared.latency.lock().period = us as f32;
+                control.host_state.lock().display_hz = hz;
+                crate::status::status("display", serde_json::json!({"display_hz":hz}));
                 info!("Steam Link: the headset runs at {:.1} Hz", 1e6 / us as f64);
+            }
+            0x10..=0x12 if value.len() == 12 => {
+                let level = f32_at(&value, 8);
+                if value[0] & 32 != 0 && value[4] & 1 != 0 && (0.0..=1.0).contains(&level) {
+                    let (event, key) = [("power", "battery"), ("power_left", "left_battery"), ("power_right", "right_battery")][(id - 0x10) as usize];
+                    crate::status::status(event, serde_json::json!({(key): level}));
+                }
             }
             headset_value::VERSION => info!("Steam Link: the headset's app is {}", String::from_utf8_lossy(&value)),
             headset_value::CHAPERONE => {
+                control.host_state.lock().bounds = play_area(&value).unwrap_or_default();
                 if let Some(now) = seated_pose(&value) {
                     if seated.is_none_or(|before| before != now) {
                         info!("Steam Link: the headset's seated pose is at {:?}, yaw {:.3}", now.translation, now.yaw);
@@ -835,7 +1002,7 @@ fn headset_values(
             state.ipd_m = ipd;
             state.has_views = true;
             control.host_state_dirty.store(true, Ordering::Release);
-            crate::shared_frames::save_headset_optics(data, &fov, ipd, panel);
+            crate::shared_frames::save_headset_optics(data, &fov, ipd, *panel);
         }
     }
 }
@@ -889,6 +1056,9 @@ fn frame_report(shared: &Shared, element: &Element) {
         if let Some((sent, _)) = latency.sent_frame(accepted_id) {
             let network = clock.to_host(accepted_at).wrapping_sub(sent);
             if (0..1_000_000).contains(&network) {
+                if let Some(previous) = latency.previous_network.replace(network) {
+                    latency.jitter += ((network - previous).abs() as f32 - latency.jitter) / 16.0;
+                }
                 latency.add(1, network);
             } else {
                 latency.network_outside += 1;
@@ -916,7 +1086,12 @@ fn frame_report(shared: &Shared, element: &Element) {
             latency.add(3, clock.to_host(shown_at).wrapping_sub(arrived));
         }
     }
-    latency.report(bitrate);
+    let congested = latency.report(bitrate);
+    drop(latency);
+    drop(clock);
+    if shared.automatic && congested {
+        shared.rate.lock().loss(false, Instant::now());
+    }
 }
 
 /// The headset's string -> double statistics (docs/svl-values/svlroot-key-value-channel.md):
@@ -945,6 +1120,27 @@ fn statistics(shared: &Shared, value: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn microphone_skips_duplicates_parity_and_other_formats() {
+        let mut packet = Element { class: 11, kind: 16, id: 0, index: 0x4b00, value: vec![1, 0, 255, 255] };
+        let mut previous = None;
+        let mut pcm = VecDeque::new();
+        for id in [0, 0, 1, 2, 3] {
+            packet.id = id;
+            microphone_packet(&packet, &mut previous, &mut pcm);
+        }
+        packet.id = 4;
+        packet.index = 0x4b01;
+        microphone_packet(&packet, &mut previous, &mut pcm);
+        assert_eq!(pcm, [1, -1, 1, -1, 1, -1]);
+    }
+
+    #[test]
+    fn bounds_require_positive_dimensions() {
+        assert_eq!(play_area(br#"{"universes":[{"play_area":[2.5,3]}]}"#), Some([2.5, 3.0]));
+        assert_eq!(play_area(br#"{"universes":[{"play_area":[0,3]}]}"#), None);
+    }
 
     #[test]
     fn the_headsets_clock_converts_whatever_the_offset() {
@@ -989,6 +1185,11 @@ mod tests {
         assert_eq!(panel_size("Oculus Quest 3"), Some((2080, 2208)));
         assert_eq!(panel_size("Meta Quest 3S"), Some((1856, 1920)));
         assert_eq!(panel_size("Quest 2"), Some((1856, 1920)));
+        assert_eq!(panel_size("Pico 4 Ultra"), Some((2176, 2176)));
+        assert_eq!(panel_size("PICO Neo3 Link"), Some((1856, 1920)));
+        assert_eq!(panel_size("HTC Vive XR Elite"), Some((1920, 1920)));
+        assert_eq!(panel_size("HTC VIVE Focus Vision"), Some((2464, 2464)));
+        assert_eq!(panel_size("Steam Frame"), Some((2176, 2176)));
         assert_eq!(panel_size("Some Headset"), None);
     }
 
@@ -1000,6 +1201,31 @@ mod tests {
         assert_eq!(p, [1.0, 1.6, 0.0]);
         // Still: unchanged.
         assert_eq!(predict([0.0, 0.0, 0.0, 1.0], [1.0; 3], [0.0; 3], [0.0; 3], 0.05).0, [0.0, 0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn prefer_usb_until_the_cable_stalls() {
+        use super::super::host::Peer;
+        let lan = Peer { address: "192.168.10.4:100".parse().unwrap(), usb: false };
+        let usb = Peer { address: "[fe80::cab%8]:100".parse().unwrap(), usb: true };
+        assert!(prefer(None, lan, Duration::ZERO));
+        assert!(prefer(Some(lan), usb, Duration::ZERO));
+        assert!(!prefer(Some(usb), lan, Duration::from_millis(50)));
+        assert!(prefer(Some(usb), lan, Duration::from_millis(160)));
+    }
+
+    #[test]
+    fn hand_gestures_are_trigger_and_squeeze() {
+        let mut block = [0u8; 28];
+        block[0x10] = 1;
+        block[0] = 3;
+        block[0x12] = 127;
+        let values = touch_inputs(&block, true);
+        assert_eq!(values[input::TRIGGER_VALUE], 1.0);
+        assert_eq!(values[input::SQUEEZE_VALUE], 1.0);
+        assert_eq!(values[input::THUMBSTICK_X], 0.0);
+        assert_eq!(values[input::A_CLICK], 0.0);
+        assert_eq!(values[input::B_CLICK], 0.0);
     }
 
     #[test]

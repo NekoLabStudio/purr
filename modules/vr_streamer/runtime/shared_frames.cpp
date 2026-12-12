@@ -118,6 +118,10 @@ bool SharedFrames::read_host_state(vr_shared::HostState& out) const {
     return read_seqlocked(mapping_.view, vr_shared::kHostStateOffset, out);
 }
 
+bool SharedFrames::read_microphone(vr_shared::Microphone& out) const {
+    return read_seqlocked(mapping_.view, vr_shared::kMicrophoneOffset, out);
+}
+
 bool SharedFrames::read_input_state(vr_shared::InputState& out) const {
     return read_seqlocked(mapping_.view, vr_shared::kInputStateOffset, out);
 }

@@ -7,7 +7,7 @@
 		A game with VR turns on [code]xr/openxr/enabled[/code] and [code]xr/shaders/enabled[/code] in Project Settings, and uses Godot's OpenXR and the usual XR nodes ([XROrigin3D], [XRCamera3D]), the same code on every platform. On macOS, Windows and Linux, the player then decides whether it starts in a headset: show a VR option in the game's settings where [method can_choose] is [code]true[/code], and save their answer in [member enabled]. It takes effect when the game next starts, as OpenXR starts with the game; [method restart] starts it again at once.
 		A launch can decide instead, and [method can_choose] is then [code]false[/code]: [code]-openxr[/code] starts the game in a headset, and [code]-novr[/code] keeps it out of one (and wins if both are given). Use them in a store's launch options, such as Steam's "Launch in VR"; on Steam, limit a [code]-novr[/code] option to Windows and Linux, so Mac players, who have no SteamVR, keep the choice. Godot's own [code]--xr-mode on[/code] and [code]--xr-mode off[/code] work the same way.
 		Other platforms build for a headset or they don't: OpenXR starts as the project says.
-		On a Mac, where headset makers ship no OpenXR runtime, Purr's own shows the game in whichever headset connects: the Steam Link app on Meta Quest and other headsets, or an Apple Vision Pro (macOS 26 or later), on the same network. The remaining properties are the player's choices for it, used when VR next starts; they have no effect elsewhere. A Steam Link headset's controllers reach the game as OpenXR's Meta Touch controller, and [code]xr/controllers[/code] turns them off for games played with a pad, wheel or keyboard. A Vision Pro tracks the head only.
+		On a Mac, Purr's runtime first checks for a wired PlayStation VR2 with Sony's PC adapter (experimental). Otherwise it looks for the Steam Link app on Meta Quest and other headsets while the Steam desktop client runs or an Apple Vision Pro (macOS 26 or later) on the same network. The remaining properties are the player's choices for it, used when VR next starts; they have no effect elsewhere. A Steam Link headset's controllers reach the game as OpenXR's Meta Touch controller, and [code]xr/controllers[/code] turns them off for games played with a pad, wheel or keyboard. PlayStation VR2 Sense controllers use the same bindings over Bluetooth and track rotation, with position available only with experimental optical calibration. Vision Pro tracks the head only.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -16,6 +16,18 @@
 			<return type="bool" />
 			<description>
 				Whether the player can choose to play in a headset: VR is available ([method is_available]), on macOS, Windows or Linux, and the launch didn't decide. Show the game's VR option only when this is [code]true[/code].
+			</description>
+		</method>
+		<method name="get_eye_gaze" qualifiers="const">
+			<return type="Vector3" />
+			<description>
+				Returns the Steam Link gaze direction relative to the head, with forward along negative Z. Returns [constant Vector3.ZERO] without a current sample or unless [code]xr/steam_link/eye_gaze[/code] is on.
+			</description>
+		</method>
+		<method name="get_streaming_stats" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the latest Mac runtime diagnostics. Fields appear as they arrive, including [code]state[/code], [code]headset[/code], [code]display_hz[/code], [code]fps[/code], [code]game_fps[/code], [code]mbps[/code], [code]encode_ms[/code], [code]network_ms[/code], [code]decode_ms[/code], [code]audio[/code] and battery fractions. [code]transport[/code] is [code]usb[/code] for Quest USB Ethernet or [code]lan[/code] for other network paths. Sense controllers can also report charging, trigger and grip proximity, grip touch and optical tracking status for each hand. Missing values are unknown. Returns an empty dictionary without the runtime.
 			</description>
 		</method>
 		<method name="is_available" qualifiers="const">
@@ -30,6 +42,24 @@
 				Whether the game plays in a headset now: OpenXR started.
 			</description>
 		</method>
+		<method name="read_microphone_frames">
+			<return type="PackedVector2Array" />
+			<description>
+				Consumes the available Steam Link headset microphone samples as 48 kHz audio frames with the mono signal in both channels. Read regularly as only the latest 8192 frames are kept. Returns an empty array without samples or unless [code]xr/steam_link/microphone[/code] is on. Ask the player before using microphone audio.
+			</description>
+		</method>
+		<method name="recenter">
+			<return type="void" />
+			<description>
+				Moves the Mac runtime's local origin to the next tracked head position and heading. Leaves the stage origin alone.
+			</description>
+		</method>
+		<method name="reconnect">
+			<return type="void" />
+			<description>
+				Ends the current Steam Link session and lets the Mac runtime start listening again. The player may need to reconnect from the headset. Leaves pairing intact.
+			</description>
+		</method>
 		<method name="restart">
 			<return type="void" />
 			<description>
@@ -38,8 +68,14 @@
 		</method>
 	</methods>
 	<members>
+		<member name="automatic_quality" type="bool" setter="set_automatic_quality" getter="get_automatic_quality" default="true">
+			Reduces the Steam Link bitrate when network jitter or decoding delays rise. Loss recovery stays on either way.
+		</member>
 		<member name="bitrate" type="int" setter="set_bitrate" getter="get_bitrate" default="100">
 			The Steam Link stream's bitrate in megabits a second, from 5 to 200. Higher is sharper and needs a better network. Mac only.
+		</member>
+		<member name="connection_state" type="int" setter="" getter="get_connection_state" enum="VR.ConnectionState">
+			The Mac runtime’s connection state, independent of whether OpenXR has started. See [enum ConnectionState].
 		</member>
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="false">
 			The player's choice to play in a headset, saved with the game's data and used from the next start (see [method restart]), unless the launch decides.
@@ -47,11 +83,43 @@
 		<member name="eye_scale" type="float" setter="set_eye_scale" getter="get_eye_scale" default="1.0">
 			The size each eye is drawn at, as a share of the headset's full size, from 0.5 to 1.0. Smaller is faster to draw. Mac only.
 		</member>
+		<member name="foveated_streaming" type="bool" setter="set_foveated_streaming" getter="get_foveated_streaming" default="true">
+			Streams a sharp central area over a lower resolution view of each eye. Follows gaze when the headset supplies it. Turn off for full resolution across the view. Takes effect on the next streamer start.
+		</member>
+		<member name="headset_name" type="String" setter="" getter="get_headset_name">
+			The connected or connecting headset’s name, or an empty string if unknown.
+		</member>
 		<member name="mute_computer" type="bool" setter="set_mute_computer" getter="get_mute_computer" default="true">
 			Whether the Mac's speakers go quiet while the game's sound plays in a Steam Link headset.
 		</member>
+		<member name="quest_usb_adb" type="bool" setter="set_quest_usb_adb" getter="get_quest_usb_adb" default="true">
+			Allow the Mac streamer to request USB Ethernet on a single authorised, idle Quest through an installed Android Debug Bridge if native USB networking has not appeared. This can interrupt USB debugging. Disabling this keeps native USB and wireless discovery available. Takes effect on the next streamer start.
+		</member>
 		<member name="refresh_rate" type="int" setter="set_refresh_rate" getter="get_refresh_rate" default="72">
-			A Steam Link headset's refresh rate: 72, 80, 90 or 120 Hz. The game draws at this rate. A Vision Pro runs at 90 Hz. Mac only.
+			A Steam Link headset's refresh rate: 72, 80, 90 or 120 Hz. The game follows the rate the headset accepts. Vision Pro runs at 90 Hz. PlayStation VR2 uses the display rate set in macOS. Mac only.
 		</member>
 	</members>
+	<constants>
+		<constant name="CONNECTION_INACTIVE" value="0" enum="ConnectionState">
+			No Mac runtime connection information is available.
+		</constant>
+		<constant name="CONNECTION_STEAM_REQUIRED" value="1" enum="ConnectionState">
+			Steam Link needs the Steam desktop client running on the Mac.
+		</constant>
+		<constant name="CONNECTION_WAITING" value="2" enum="ConnectionState">
+			Waiting for a Steam Link headset.
+		</constant>
+		<constant name="CONNECTION_CONNECTING" value="3" enum="ConnectionState">
+			A headset is connecting.
+		</constant>
+		<constant name="CONNECTION_CONNECTED" value="4" enum="ConnectionState">
+			A headset is presenting the game.
+		</constant>
+		<constant name="CONNECTION_RECOVERING" value="5" enum="ConnectionState">
+			The streamer is recovering from a tracking, video or network interruption.
+		</constant>
+		<constant name="CONNECTION_DISCONNECTED" value="6" enum="ConnectionState">
+			The Steam Link session ended.
+		</constant>
+	</constants>
 </class>

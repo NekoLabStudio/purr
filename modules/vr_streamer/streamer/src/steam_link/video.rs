@@ -36,6 +36,7 @@ pub struct Metadata {
     pub display_time: u32,
     pub atlas: (u16, u16),
     pub tile: (u16, u16),
+    pub insets: crate::foveation::Insets,
 }
 
 impl Metadata {
@@ -74,7 +75,9 @@ impl Metadata {
         }
         // Constant in every capture; nothing in the headset reads them.
         put(0xc4, &[0x02, 0x02, 0xca, 0x00]);
-        // No foveal insets: the atlas is the two eyes stacked.
+        for (i, value) in self.insets.iter().flatten().enumerate() {
+            put(0xc8 + i * 2, &value.to_le_bytes());
+        }
         put(0xe0, &self.display_time.to_le_bytes());
         put(0xe5, &[0x01]);
         put(0xe6, &self.atlas.0.to_le_bytes());
@@ -225,7 +228,7 @@ impl VideoSender {
 mod tests {
     use super::*;
 
-    fn metadata() -> [u8; METADATA_SIZE] {
+    fn example() -> Metadata {
         Metadata {
             present_number: 7,
             orientation: [0.0, 0.0, 0.0, 1.0],
@@ -234,8 +237,27 @@ mod tests {
             display_time: 123_456,
             atlas: (1536, 3072),
             tile: (1536, 1536),
+            insets: Default::default(),
         }
-        .bytes()
+    }
+
+    fn metadata() -> [u8; METADATA_SIZE] {
+        example().bytes()
+    }
+
+    #[test]
+    fn foveated_layout_carries_both_insets() {
+        let m = Metadata {
+            atlas: (2080, 2208),
+            tile: (1040, 1104),
+            insets: [[500, 550, 2080, 2208], [540, 550, 2080, 2208]],
+            ..example()
+        }.bytes();
+        let at = |i: usize| u16::from_le_bytes([m[i], m[i + 1]]);
+        assert_eq!((at(0xc8), at(0xd0)), (500, 540));
+        assert_eq!((at(0xd4), at(0xd6)), (2080, 2208));
+        assert_eq!((at(0xe6), at(0xe8)), (2080, 2208));
+        assert_eq!((at(0xea), at(0xec)), (1040, 1104));
     }
 
     #[test]

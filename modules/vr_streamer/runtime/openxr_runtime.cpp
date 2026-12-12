@@ -23,8 +23,10 @@
 #include "streamer_process.hpp"
 #ifdef __APPLE__
 #include "vision_pro.hpp"
+#include "psvr2.hpp"
 #endif
 #include "xr_math.hpp"
+#include "steam_hand.hpp"
 
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
@@ -51,7 +53,7 @@ namespace {
 
 constexpr char kRuntimeName[] = "VR streamer";
 constexpr XrVersion kRuntimeVersion = XR_MAKE_VERSION(0, 1, 0);
-constexpr char kSystemName[] = "Headset over the network";
+constexpr char kSystemName[] = "OpenXR headset";
 
 // Per-eye size and frame rate, which the streamer is told so it negotiates
 // the same with the headset (sizes are multiples of 32): frames reach the encoder without scaling. The headset's display
@@ -158,6 +160,7 @@ constexpr uint32_t kMaxQueuedEvents = 32;
 
 struct Instance {
     bool alive = false;
+    bool hand_tracking = false;
     bool refresh_rate_events = false;  // XR_FB_display_refresh_rate on
 };
 
@@ -237,6 +240,19 @@ std::unique_ptr<Graphics> g_graphics;
 // height, looking ahead.
 XrPosef g_head_pose = pose_identity();
 bool g_have_tracking = false;
+bool g_manual_recenter = false;
+bool g_vision_active = false;
+uint32_t g_mic_cursor = 0;
+vr_shared::HostState g_host{};
+struct HandTracker {
+    bool alive = false;
+    int hand = 0;
+};
+HandTracker g_trackers[8];
+
+bool fresh(uint64_t timestamp) {
+    return timestamp && platform::unix_ns() - timestamp < 250000000;
+}
 // Where LOCAL's origin sits in the world: the head when tracking first
 // arrived, moved whenever the headset recentres.
 XrPosef g_local_origin = pose_identity();
@@ -264,6 +280,9 @@ void add_margin() {
     g_view_height = grown(g_view_height);
 }
 float g_ipd = kInterpupillaryDistance;
+#ifdef __APPLE__
+float g_wireless_ipd = kInterpupillaryDistance;
+#endif
 // The tracking sample each xrLocateViews answered with, by the display time
 // asked about, so a frame is sent stamped with the pose it was rendered from.
 struct LocatedFrame {
@@ -314,7 +333,8 @@ const char* structure_name(XrStructureType type);
 
 // The controllers (Input, below).
 bool check_action(XrAction action);
-bool controller_pose(int hand, XrPosef& pose, XrVector3f* linear, XrVector3f* angular);
+bool controllers_enabled();
+bool controller_pose(int hand, XrPosef& pose, XrVector3f* linear, XrVector3f* angular, const Space* space = nullptr, bool* positioned = nullptr, XrTime time = 0);
 int action_space_hand(const Space& space);
 
 void queue_session_state(XrSessionState state) {
@@ -357,6 +377,19 @@ void set_display_rate(double hz) {
 
 void start_streamer() {
     streamer_process::start(SharedFrames::shared_path(), g_view_width, g_view_height, g_display_hz);
+}
+
+void stop_headsets() {
+    streamer_process::stop();
+#ifdef __APPLE__
+    vision_pro::stop();
+    if (psvr2::active()) {
+        psvr2::stop_sense();
+        psvr2::stop();
+        g_ipd = g_wireless_ipd;
+        set_display_rate(g_chosen_hz);
+    }
+#endif
 }
 
 void queue_reference_space_change(XrReferenceSpaceType type) {
@@ -407,15 +440,35 @@ void read_headset_optics() {
 
 // Takes the newest head pose and optics from the streamer. Called with the
 // lock held, from the frame loop.
-void refresh_tracking() {
+void refresh_tracking([[maybe_unused]] XrTime display_time) {
     vr_shared::HostState state{};
-    if (!g_frames.read_host_state(state)) {
+#ifdef __APPLE__
+    if (psvr2::active()) {
+        if (!psvr2::locate(state, (display_time - now_ns()) * 1e-9)) {
+            g_last_tracking_timestamp_ns = 0;
+            return;
+        }
+    } else
+#endif
+    if (!g_frames.read_host_state(state) || !fresh(state.written_at_unix_ns)) {
+        if (!fresh(g_host.written_at_unix_ns)) {
+            g_last_tracking_timestamp_ns = 0;
+            g_manual_recenter = true;
+            if (!g_vision_active) {
+                set_display_rate(g_chosen_hz);
+            }
+        }
         return;
     }
+    if (state.display_hz >= 40 && state.display_hz <= 165 && !g_vision_active) {
+        set_display_rate(state.display_hz);
+    }
+    std::memcpy(static_cast<void*>(&g_host), &state, sizeof(state));
     if (state.has_views && state.ipd_m > 0.04f && state.ipd_m < 0.09f) {
         g_ipd = state.ipd_m;
     }
     if (state.has_pose == 0.0f) {
+        g_last_tracking_timestamp_ns = 0;
         return;
     }
     g_head_pose.orientation = XrQuaternionf{state.head_orientation[0], state.head_orientation[1],
@@ -424,7 +477,8 @@ void refresh_tracking() {
 
     // LOCAL's origin sits at the head, facing where it faces (yaw only, so
     // the horizon stays level): the game's ahead is where the player looks.
-    if (!g_have_tracking || state.recenter_generation != g_recenter_generation) {
+    if (!g_have_tracking || g_manual_recenter || state.recenter_generation != g_recenter_generation) {
+        g_manual_recenter = false;
         XrQuaternionf yaw = g_head_pose.orientation;
         yaw.x = 0.0f;
         yaw.z = 0.0f;
@@ -436,6 +490,11 @@ void refresh_tracking() {
             yaw = quat_identity();
         }
         g_local_origin = XrPosef{yaw, g_head_pose.position};
+#ifdef __APPLE__
+        if (psvr2::active()) {
+            psvr2::recenter_sense(yaw);
+        }
+#endif
         if (g_have_tracking) {
             queue_reference_space_change(XR_REFERENCE_SPACE_TYPE_LOCAL);  // the game recentres with it
         }
@@ -536,6 +595,7 @@ const XrExtensionProperties kSupportedExtensions[] = {
     {XR_TYPE_EXTENSION_PROPERTIES, nullptr, XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_D3D11_enable_SPEC_VERSION},
     {XR_TYPE_EXTENSION_PROPERTIES, nullptr, XR_KHR_D3D12_ENABLE_EXTENSION_NAME, XR_KHR_D3D12_enable_SPEC_VERSION},
 #endif
+    {XR_TYPE_EXTENSION_PROPERTIES, nullptr, XR_EXT_HAND_TRACKING_EXTENSION_NAME, XR_EXT_hand_tracking_SPEC_VERSION},
     // The headset's refresh rate, for games pacing themselves to it (the player picks it, not the game).
     {XR_TYPE_EXTENSION_PROPERTIES, nullptr, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME, XR_FB_display_refresh_rate_SPEC_VERSION},
 };
@@ -599,6 +659,8 @@ XrResult XRAPI_CALL rt_xrCreateInstance(const XrInstanceCreateInfo* createInfo, 
     for (uint32_t i = 0; i < createInfo->enabledExtensionCount; ++i) {
         if (std::strcmp(createInfo->enabledExtensionNames[i], XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME) == 0) {
             g_instance.refresh_rate_events = true;
+        } else if (std::strcmp(createInfo->enabledExtensionNames[i], XR_EXT_HAND_TRACKING_EXTENSION_NAME) == 0) {
+            g_instance.hand_tracking = true;
         }
     }
     g_paths.clear();
@@ -619,10 +681,7 @@ XrResult XRAPI_CALL rt_xrDestroyInstance(XrInstance instance) {
     if (!check_instance(instance)) {
         return XR_ERROR_HANDLE_INVALID;
     }
-    streamer_process::stop();
-#ifdef __APPLE__
-    vision_pro::stop();
-#endif
+    stop_headsets();
     g_frames.stop();
     g_instance.alive = false;
     return XR_SUCCESS;
@@ -737,6 +796,11 @@ XrResult XRAPI_CALL rt_xrGetSystemProperties(XrInstance instance, XrSystemId sys
     properties->graphicsProperties.maxSwapchainImageWidth = kMaxViewSize;
     properties->graphicsProperties.maxSwapchainImageHeight = kMaxViewSize;
     properties->graphicsProperties.maxLayerCount = XR_MIN_COMPOSITION_LAYERS_SUPPORTED;
+    for (auto* ext = static_cast<XrBaseOutStructure*>(properties->next); ext; ext = ext->next) {
+        if (ext->type == XR_TYPE_SYSTEM_HAND_TRACKING_PROPERTIES_EXT) {
+            reinterpret_cast<XrSystemHandTrackingPropertiesEXT*>(ext)->supportsHandTracking = g_instance.hand_tracking && controllers_enabled();
+        }
+    }
     properties->trackingProperties.orientationTracking = XR_TRUE;
     properties->trackingProperties.positionTracking = XR_TRUE;
     return XR_SUCCESS;
@@ -958,8 +1022,26 @@ XrResult XRAPI_CALL rt_xrCreateSession(XrInstance instance, const XrSessionCreat
     *session = reinterpret_cast<XrSession>(&g_session);
     queue_session_state(XR_SESSION_STATE_IDLE);
     queue_session_state(XR_SESSION_STATE_READY);
+    g_have_tracking = false;
+    g_host.written_at_unix_ns = 0;
+    g_mic_cursor = 0;
+    g_vision_active = false;
+    g_manual_recenter = false;
+    g_local_origin = g_head_pose = pose_identity();
+    g_last_tracking_timestamp_ns = 0;
+    for (LocatedFrame& located : g_located) {
+        located = {};
+    }
     g_chosen_hz = g_display_hz;
 #ifdef __APPLE__
+    if (const double hz = psvr2::start()) {
+        if (controllers_enabled()) {
+            psvr2::start_sense();
+        }
+        g_wireless_ipd = g_ipd;
+        set_display_rate(hz);
+        return XR_SUCCESS;
+    }
     streamer_process::on_vision_pro(vision_pro::nearby);
 #endif
     start_streamer();
@@ -971,12 +1053,14 @@ XrResult XRAPI_CALL rt_xrCreateSession(XrInstance instance, const XrSessionCreat
             streamer_process::stop();  // not under the lock: it may wait a moment for the streamer
             ScopedLock lock(g_lock);
             if (g_session.alive) {
+                g_vision_active = true;
                 set_display_rate(kVisionProHz);
             }
         },
         [] {
             ScopedLock lock(g_lock);
             if (g_session.alive) {
+                g_vision_active = false;
                 set_display_rate(g_chosen_hz);
                 start_streamer();
             }
@@ -992,10 +1076,7 @@ XrResult XRAPI_CALL rt_xrDestroySession(XrSession session) {
     if (!check_session(session)) {
         return XR_ERROR_HANDLE_INVALID;
     }
-    streamer_process::stop();
-#ifdef __APPLE__
-    vision_pro::stop();
-#endif
+    stop_headsets();
     g_pending = PendingFrame{};
     if (g_frames.started()) {
         g_graphics->stop_export(g_frames);
@@ -1007,6 +1088,10 @@ XrResult XRAPI_CALL rt_xrDestroySession(XrSession session) {
         }
     }
     g_graphics.reset();
+    for (auto& tracker : g_trackers) {
+        tracker.alive = false;
+    }
+    set_display_rate(g_chosen_hz);
     for (Space& space : g_spaces) {
         space.alive = false;
     }
@@ -1109,9 +1194,14 @@ XrResult XRAPI_CALL rt_xrCreateReferenceSpace(XrSession session, const XrReferen
     return XR_SUCCESS;
 }
 
-XrResult XRAPI_CALL rt_xrGetReferenceSpaceBoundsRect(XrSession session, XrReferenceSpaceType, XrExtent2Df* bounds) {
+XrResult XRAPI_CALL rt_xrGetReferenceSpaceBoundsRect(XrSession session, XrReferenceSpaceType type, XrExtent2Df* bounds) {
+    ScopedLock lock(g_lock);
     if (!check_session(session) || !bounds) {
         return XR_ERROR_HANDLE_INVALID;
+    }
+    if (type == XR_REFERENCE_SPACE_TYPE_STAGE && fresh(g_host.written_at_unix_ns) && g_host.bounds[0] > 0 && g_host.bounds[1] > 0) {
+        *bounds = {g_host.bounds[0], g_host.bounds[1]};
+        return XR_SUCCESS;
     }
     bounds->width = 0.0f;
     bounds->height = 0.0f;
@@ -1151,13 +1241,13 @@ XrResult XRAPI_CALL rt_xrDestroySpace(XrSpace space) {
 
 // A space's origin in the world frame, with the controller's velocity for an
 // action space; false while an action space's controller isn't tracked.
-bool space_in_world(const Space& space, XrPosef& pose, XrVector3f* linear, XrVector3f* angular) {
+bool space_in_world(const Space& space, XrPosef& pose, XrVector3f* linear, XrVector3f* angular, bool* positioned = nullptr, XrTime time = 0) {
     if (!space.is_action_space) {
         pose = space_origin_in_world(space);
         return true;
     }
     XrPosef grip;
-    if (!controller_pose(action_space_hand(space), grip, linear, angular)) {
+    if (!controller_pose(action_space_hand(space), grip, linear, angular, &space, positioned, time)) {
         return false;
     }
     pose = pose_multiply(grip, space.pose_in_reference);
@@ -1166,7 +1256,7 @@ bool space_in_world(const Space& space, XrPosef& pose, XrVector3f* linear, XrVec
 
 // Where one space is in another, and how fast it moves there.
 void locate(const Space& target, const Space& base, XrSpaceLocationFlags& flags, XrPosef& pose,
-            XrSpaceVelocity* velocity = nullptr) {
+            XrSpaceVelocity* velocity = nullptr, XrTime time = 0) {
     XrPosef target_pose;
     XrPosef base_pose;
     XrVector3f linear{0.0f, 0.0f, 0.0f};
@@ -1174,7 +1264,9 @@ void locate(const Space& target, const Space& base, XrSpaceLocationFlags& flags,
     if (velocity) {
         velocity->velocityFlags = 0;
     }
-    if (!space_in_world(target, target_pose, &linear, &angular) || !space_in_world(base, base_pose, nullptr, nullptr)) {
+    bool positioned = true;
+    if (!space_in_world(target, target_pose, &linear, &angular, &positioned, time) ||
+        !space_in_world(base, base_pose, nullptr, nullptr, &positioned, time)) {
         flags = 0;
         pose = pose_identity();
         return;
@@ -1183,15 +1275,34 @@ void locate(const Space& target, const Space& base, XrSpaceLocationFlags& flags,
     pose = pose_multiply(to_base, target_pose);
     flags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT |
             XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+#ifdef __APPLE__
+    if (psvr2::active() && !g_last_tracking_timestamp_ns &&
+        (target.reference_type == XR_REFERENCE_SPACE_TYPE_VIEW || base.reference_type == XR_REFERENCE_SPACE_TYPE_VIEW)) {
+        flags = 0;
+    }
+#endif
+    if (!g_last_tracking_timestamp_ns && (target.reference_type == XR_REFERENCE_SPACE_TYPE_VIEW || base.reference_type == XR_REFERENCE_SPACE_TYPE_VIEW)) {
+        flags &= ~(XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT);
+    }
     if (velocity && target.is_action_space) {
         // The controller's velocities, in the world frame, turned into the base's.
         velocity->linearVelocity = quat_rotate(to_base.orientation, linear);
         velocity->angularVelocity = quat_rotate(to_base.orientation, angular);
         velocity->velocityFlags = XR_SPACE_VELOCITY_LINEAR_VALID_BIT | XR_SPACE_VELOCITY_ANGULAR_VALID_BIT;
     }
+#ifdef __APPLE__
+    // A missing optical fix invalidates translation only.
+    if (!positioned) {
+        flags &= ~(XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT);
+        pose.position = {};
+        if (velocity) {
+            velocity->velocityFlags &= ~XR_SPACE_VELOCITY_LINEAR_VALID_BIT;
+        }
+    }
+#endif
 }
 
-XrResult XRAPI_CALL rt_xrLocateSpace(XrSpace space, XrSpace baseSpace, XrTime, XrSpaceLocation* location) {
+XrResult XRAPI_CALL rt_xrLocateSpace(XrSpace space, XrSpace baseSpace, XrTime time, XrSpaceLocation* location) {
     ScopedLock lock(g_lock);
     if (!is_live_handle(g_spaces, space) || !is_live_handle(g_spaces, baseSpace) || !location) {
         return XR_ERROR_HANDLE_INVALID;
@@ -1203,7 +1314,7 @@ XrResult XRAPI_CALL rt_xrLocateSpace(XrSpace space, XrSpace baseSpace, XrTime, X
         }
     }
     locate(*reinterpret_cast<Space*>(space), *reinterpret_cast<Space*>(baseSpace), location->locationFlags,
-           location->pose, velocity);
+           location->pose, velocity, time);
     return XR_SUCCESS;
 }
 
@@ -1223,7 +1334,7 @@ XrResult XRAPI_CALL rt_xrLocateSpaces(XrSession session, const XrSpacesLocateInf
             return XR_ERROR_HANDLE_INVALID;
         }
         XrSpaceLocationData& out = spaceLocations->locations[i];
-        locate(*reinterpret_cast<Space*>(locateInfo->spaces[i]), base, out.locationFlags, out.pose);
+        locate(*reinterpret_cast<Space*>(locateInfo->spaces[i]), base, out.locationFlags, out.pose, nullptr, locateInfo->time);
     }
     return XR_SUCCESS;
 }
@@ -1346,6 +1457,7 @@ XrResult XRAPI_CALL rt_xrReleaseSwapchainImage(XrSwapchain swapchain, const XrSw
 
 XrResult XRAPI_CALL rt_xrWaitFrame(XrSession session, const XrFrameWaitInfo*, XrFrameState* frameState) {
     XrTime target_display;
+    XrDuration period;
     {
         ScopedLock lock(g_lock);
         if (!check_session(session) || !frameState) {
@@ -1354,19 +1466,20 @@ XrResult XRAPI_CALL rt_xrWaitFrame(XrSession session, const XrFrameWaitInfo*, Xr
         if (!g_session.running) {
             return XR_ERROR_SESSION_NOT_RUNNING;
         }
+        period = g_frame_period_ns;
         send_pending_frame();  // the last frame's drawing is committed by now
         const XrTime now = now_ns();
-        target_display = g_session.last_predicted_display + g_frame_period_ns;
+        target_display = g_session.last_predicted_display + period;
         if (target_display < now) {
             // Behind: skip whole periods so the cadence keeps its phase.
-            target_display += ((now - target_display) / g_frame_period_ns + 1) * g_frame_period_ns;
+            target_display += ((now - target_display) / period + 1) * period;
         }
         g_session.last_predicted_display = target_display;
     }
     // Back one period before the display time, so the game has a whole frame.
-    sleep_until(target_display - g_frame_period_ns);
+    sleep_until(target_display - period);
     frameState->predictedDisplayTime = target_display;
-    frameState->predictedDisplayPeriod = g_frame_period_ns;
+    frameState->predictedDisplayPeriod = period;
     frameState->shouldRender = XR_TRUE;
     return XR_SUCCESS;
 }
@@ -1416,7 +1529,7 @@ XrResult XRAPI_CALL rt_xrLocateViews(XrSession session, const XrViewLocateInfo* 
         g_head_pose = located->head;
         g_last_tracking_timestamp_ns = located->tracking_timestamp_ns;
     } else {
-        refresh_tracking();
+        refresh_tracking(viewLocateInfo->displayTime);
         located = &g_located[g_located_next];
         *located = LocatedFrame{viewLocateInfo->displayTime, g_last_tracking_timestamp_ns, g_head_pose};
         g_located_next = (g_located_next + 1) % (sizeof(g_located) / sizeof(g_located[0]));
@@ -1431,9 +1544,26 @@ XrResult XRAPI_CALL rt_xrLocateViews(XrSession session, const XrViewLocateInfo* 
         offset.position.x = (eye == 0 ? -0.5f : 0.5f) * g_ipd;
         views[eye].pose = pose_multiply(head, offset);
         views[eye].fov = g_fov[eye];
+#ifdef __APPLE__
+        if (psvr2::active()) {
+            // PS VR2's asymmetric lens centres, with room for late rotation.
+            const float centre = eye == 0 ? 0.6603788f : 0.3396213f;
+            const float x = static_cast<float>(kMargin) / 0.3585564f;
+            const float y = std::atan(0.5f * static_cast<float>(kMargin) / 0.3762281f);
+            views[eye].fov = {-std::atan(centre * x), std::atan((1 - centre) * x), y, -y};
+        }
+#endif
     }
     viewState->viewStateFlags = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT |
                                 XR_VIEW_STATE_ORIENTATION_TRACKED_BIT | XR_VIEW_STATE_POSITION_TRACKED_BIT;
+    if (!g_last_tracking_timestamp_ns) {
+        viewState->viewStateFlags &= ~(XR_VIEW_STATE_ORIENTATION_TRACKED_BIT | XR_VIEW_STATE_POSITION_TRACKED_BIT);
+    }
+#ifdef __APPLE__
+    if (psvr2::active() && !g_last_tracking_timestamp_ns) {
+        viewState->viewStateFlags = 0;
+    }
+#endif
     return XR_SUCCESS;
 }
 
@@ -1747,7 +1877,15 @@ bool check_action(XrAction action) {
 void refresh_controllers() {
     copy_inputs(g_previous_inputs, g_inputs);
     vr_shared::InputState state{};
-    if (g_frames.read_input_state(state)) {
+#ifdef __APPLE__
+    if (psvr2::active()) {
+        psvr2::inputs(state);
+        copy_inputs(g_inputs, state);
+    } else
+#endif
+    if (g_vision_active || !fresh(g_host.written_at_unix_ns)) {
+        copy_inputs(g_inputs, state);
+    } else if (g_frames.read_input_state(state)) {
         copy_inputs(g_inputs, state);
     }
     for (int hand = 0; hand < 2; ++hand) {
@@ -1768,8 +1906,35 @@ void refresh_controllers() {
 }
 
 // The grip pose of a hand's controller in the world frame (STAGE).
-bool controller_pose(int hand, XrPosef& pose, XrVector3f* linear, XrVector3f* angular) {
+bool controller_pose(int hand, XrPosef& pose, XrVector3f* linear, XrVector3f* angular, const Space* space, bool* positioned, XrTime time) {
     vr_shared::InputState state{};
+#ifdef __APPLE__
+    if (psvr2::active()) {
+        // The visor button sets both controllers' forward direction in LOCAL.
+        psvr2::inputs(state, time ? (time - now_ns()) * 1e-9 : 0);
+        if (hand < 0 || !hand_active(state, hand)) {
+            return false;
+        }
+        const auto& c = state.hands[hand];
+        const auto* q = c.orientation;
+        const auto* v = c.angular_velocity;
+        pose = {quat_multiply(g_local_origin.orientation, {q[0], q[1], q[2], q[3]}),
+                {c.position[0], c.position[1], c.position[2]}};
+        if (positioned && !c.reserved0) {
+            *positioned = false;
+        }
+        if (linear) {
+            *linear = {c.linear_velocity[0], c.linear_velocity[1], c.linear_velocity[2]};
+        }
+        if (angular) {
+            *angular = quat_rotate(g_local_origin.orientation, {v[0], v[1], v[2]});
+        }
+        return true;
+    }
+#endif
+    if (g_vision_active || !fresh(g_host.written_at_unix_ns)) {
+        return false;
+    }
     if (!g_frames.read_input_state(state)) {
         copy_inputs(state, g_inputs);
     }
@@ -1779,6 +1944,28 @@ bool controller_pose(int hand, XrPosef& pose, XrVector3f* linear, XrVector3f* an
     const vr_shared::ControllerState& c = state.hands[hand];
     pose.orientation = XrQuaternionf{c.orientation[0], c.orientation[1], c.orientation[2], c.orientation[3]};
     pose.position = XrVector3f{c.position[0], c.position[1], c.position[2]};
+    if (space) {
+        bool aim = false;
+        for (XrPath binding : bindings_of(*reinterpret_cast<Action*>(space->action))) {
+            const auto* path = path_text(binding);
+            if (path && source_of(binding).hand == hand && path->find("/input/aim") != std::string::npos) {
+                aim = true;
+                break;
+            }
+        }
+        XrPosef offset;
+        if (c.bare_hand && fresh(g_host.hand_time[hand])) {
+            const auto* packet = g_host.skeleton[hand];
+            if (steam_hand::offset(packet + 279, offset)) {
+                pose = pose_multiply(pose, pose_inverse(offset));
+                if (aim && steam_hand::offset(packet + 251, offset)) {
+                    pose = pose_multiply(pose, offset);
+                }
+            }
+        } else if (!c.bare_hand && aim && steam_hand::offset(c.offset, offset)) {
+            pose = pose_multiply(pose, offset);
+        }
+    }
     if (linear) {
         *linear = XrVector3f{c.linear_velocity[0], c.linear_velocity[1], c.linear_velocity[2]};
     }
@@ -1805,6 +1992,76 @@ int action_space_hand(const Space& space) {
         }
     }
     return -1;
+}
+
+XrResult XRAPI_CALL rt_xrCreateHandTrackerEXT(XrSession session, const XrHandTrackerCreateInfoEXT* info, XrHandTrackerEXT* out) {
+    ScopedLock lock(g_lock);
+    if (!check_session(session)) {
+        return XR_ERROR_HANDLE_INVALID;
+    }
+    if (!info || !out || (info->hand != XR_HAND_LEFT_EXT && info->hand != XR_HAND_RIGHT_EXT) ||
+        info->handJointSet != XR_HAND_JOINT_SET_DEFAULT_EXT) {
+        return XR_ERROR_VALIDATION_FAILURE;
+    }
+    auto* tracker = allocate_slot(g_trackers);
+    if (!tracker) {
+        return XR_ERROR_LIMIT_REACHED;
+    }
+    tracker->hand = info->hand == XR_HAND_RIGHT_EXT;
+    *out = reinterpret_cast<XrHandTrackerEXT>(tracker);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL rt_xrDestroyHandTrackerEXT(XrHandTrackerEXT tracker) {
+    ScopedLock lock(g_lock);
+    if (!is_live_handle(g_trackers, tracker)) {
+        return XR_ERROR_HANDLE_INVALID;
+    }
+    reinterpret_cast<HandTracker*>(tracker)->alive = false;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL rt_xrLocateHandJointsEXT(XrHandTrackerEXT tracker, const XrHandJointsLocateInfoEXT* info,
+                                            XrHandJointLocationsEXT* out) {
+    ScopedLock lock(g_lock);
+    if (!info || !out || !out->jointLocations || out->jointCount != XR_HAND_JOINT_COUNT_EXT) {
+        return XR_ERROR_VALIDATION_FAILURE;
+    }
+    if (!is_live_handle(g_trackers, tracker) || !is_live_handle(g_spaces, info->baseSpace)) {
+        return XR_ERROR_HANDLE_INVALID;
+    }
+    if (info->time <= 0) {
+        return XR_ERROR_TIME_INVALID;
+    }
+    out->isActive = XR_FALSE;
+    for (auto* ext = static_cast<XrBaseOutStructure*>(out->next); ext; ext = ext->next) {
+        if (ext->type == XR_TYPE_HAND_JOINT_VELOCITIES_EXT) {
+            auto* velocities = reinterpret_cast<XrHandJointVelocitiesEXT*>(ext);
+            if (!velocities->jointVelocities || velocities->jointCount != XR_HAND_JOINT_COUNT_EXT) {
+                return XR_ERROR_VALIDATION_FAILURE;
+            }
+            for (uint32_t i = 0; i < velocities->jointCount; ++i) {
+                velocities->jointVelocities[i].velocityFlags = 0;
+            }
+        }
+    }
+    const int hand = reinterpret_cast<HandTracker*>(tracker)->hand;
+    XrPosef wrist, base, joints[XR_HAND_JOINT_COUNT_EXT];
+    if (!fresh(g_host.hand_time[hand]) || !g_inputs.hands[hand].bare_hand ||
+        !controller_pose(hand, wrist, nullptr, nullptr) ||
+        !space_in_world(*reinterpret_cast<Space*>(info->baseSpace), base, nullptr, nullptr) ||
+        !steam_hand::joints(g_host.skeleton[hand], hand == 1, pose_multiply(pose_inverse(base), wrist), joints)) {
+        return XR_SUCCESS;
+    }
+    out->isActive = XR_TRUE;
+    for (uint32_t i = 0; i < out->jointCount; ++i) {
+        auto& joint = out->jointLocations[i];
+        joint.pose = joints[i];
+        joint.radius = i < 2 ? 0.025f : 0.009f;
+        joint.locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT |
+                              XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+    }
+    return XR_SUCCESS;
 }
 
 XrResult XRAPI_CALL rt_xrCreateActionSet(XrInstance instance, const XrActionSetCreateInfo* createInfo,
@@ -2073,6 +2330,12 @@ XrResult haptic(XrSession session, const XrHapticActionInfo* info, float duratio
     for (XrPath binding : bindings_of(action)) {
         const Source source = source_of(binding);
         if (source.kind == Source::kHaptic && (only < 0 || source.hand == only) && hand_active(g_inputs, source.hand)) {
+#ifdef __APPLE__
+            if (psvr2::active()) {
+                psvr2::vibrate(source.hand, duration_s, frequency, amplitude);
+                continue;
+            }
+#endif
             g_frames.write_haptic(source.hand, duration_s, frequency, amplitude);
         }
     }
@@ -2189,6 +2452,9 @@ const Entry kEntries[] = {
     RT_ENTRY(xrGetReferenceSpaceBoundsRect, true),
     RT_ENTRY(xrCreateActionSpace, true),
     RT_ENTRY(xrDestroySpace, true),
+    RT_ENTRY(xrCreateHandTrackerEXT, true),
+    RT_ENTRY(xrDestroyHandTrackerEXT, true),
+    RT_ENTRY(xrLocateHandJointsEXT, true),
     RT_ENTRY(xrLocateSpace, true),
     RT_ENTRY(xrLocateSpaces, true),
     RT_ENTRY(xrEnumerateSwapchainFormats, true),
@@ -2236,6 +2502,10 @@ XrResult XRAPI_CALL rt_xrGetInstanceProcAddr(XrInstance instance, const char* na
             if (entry.needs_instance && !check_instance(instance)) {
                 return XR_ERROR_HANDLE_INVALID;
             }
+            if (!g_instance.hand_tracking && (std::strcmp(name, "xrCreateHandTrackerEXT") == 0 ||
+                std::strcmp(name, "xrDestroyHandTrackerEXT") == 0 || std::strcmp(name, "xrLocateHandJointsEXT") == 0)) {
+                return XR_ERROR_FUNCTION_UNSUPPORTED;
+            }
             *function = entry.function;
             return XR_SUCCESS;
         }
@@ -2273,6 +2543,58 @@ const char* structure_name(XrStructureType type) {
 #define RUNTIME_EXPORT __declspec(dllexport)
 #else
 #define RUNTIME_EXPORT __attribute__((visibility("default")))
+#endif
+
+#ifdef __APPLE__
+// Private interface to the engine. No pointers into the runtime survive a call.
+extern "C" RUNTIME_EXPORT void purr_vr_status(char* buffer, int capacity, float* gaze) {
+    ScopedLock lock(g_lock);
+    if (!g_session.alive) {
+        return;
+    }
+    std::string json;
+    if (psvr2::active() || g_vision_active) {
+        const char* name = g_vision_active ? "Apple Vision Pro" : "PlayStation VR2";
+        json = R"({"state":{"event":"connected","headset":")" + std::string(name) + R"("}})";
+        if (!g_vision_active) {
+            json.pop_back();
+            json += R"(,"sense":)" + psvr2::sense_stats() + "}";
+        }
+    } else {
+        json = streamer_process::diagnostics();
+        if (fresh(g_host.written_at_unix_ns)) {
+            std::memcpy(gaze, g_host.gaze, sizeof(g_host.gaze));
+        }
+    }
+    if (json.size() < static_cast<size_t>(capacity)) {
+        std::memcpy(buffer, json.c_str(), json.size() + 1);
+    }
+}
+
+extern "C" RUNTIME_EXPORT void purr_vr_command(bool reconnect) {
+    ScopedLock lock(g_lock);
+    if (g_session.alive) {
+        if (reconnect) {
+            streamer_process::reconnect();
+        } else {
+            g_manual_recenter = true;
+        }
+    }
+}
+
+extern "C" RUNTIME_EXPORT int purr_vr_microphone(int16_t* out) {
+    ScopedLock lock(g_lock);
+    vr_shared::Microphone mic{};
+    if (!g_session.alive || g_vision_active || psvr2::active() || !g_frames.read_microphone(mic) || !fresh(mic.written_at_unix_ns)) {
+        return 0;
+    }
+    const uint32_t n = std::min<uint32_t>(mic.count - g_mic_cursor, 8192);
+    for (uint32_t i = 0; i < n; ++i) {
+        out[i] = mic.samples[(mic.count - n + i) % 8192];
+    }
+    g_mic_cursor = mic.count;
+    return static_cast<int>(n);
+}
 #endif
 
 extern "C" RUNTIME_EXPORT XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
