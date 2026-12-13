@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Sun, 13 Dec 2026 12:03:07 +0000
+Subject: [PATCH] Forward+ filter geometry contributing to SDFGI by layer
+
+Streaming scenes have transient objects marked static for other purposes.
+Keeping them in the distance field leaves a silhouette in the captured
+lighting after they move. Apply a separate contribution mask when
+collecting baked geometry, leaving visibility, direct shadows, dynamic
+lights and GI receivers alone. The renderer's internal cull has no
+module hook here. Default to all layers.
+---
+ godot/servers/rendering/renderer_scene_cull.cpp | 3 ++-
+ godot/servers/rendering/renderer_scene_cull.h   | 1 +
+ godot/servers/rendering/rendering_server.cpp    | 1 +
+ 3 files changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/godot/servers/rendering/renderer_scene_cull.cpp b/godot/servers/rendering/renderer_scene_cull.cpp
+index 7c4aab7c..bbef04e2 100644
+--- a/godot/servers/rendering/renderer_scene_cull.cpp
++++ b/godot/servers/rendering/renderer_scene_cull.cpp
+@@ -3484,7 +3484,7 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
+ 						}
+ 					}
+ 				} else if ((1 << base_type) & RSE::INSTANCE_GEOMETRY_MASK) {
+-					if ((idata.flags & InstanceData::FLAG_USES_BAKED_LIGHT) && (cull_data.visible_layers & idata.layer_mask)) {
++					if ((idata.flags & InstanceData::FLAG_USES_BAKED_LIGHT) && (sdfgi_geometry_mask & cull_data.visible_layers & idata.layer_mask)) {
+ 						cull_result.sdfgi_region_geometry_instances[j].push_back(idata.instance_geometry);
+ 						mesh_visible = true;
+ 					}
+@@ -4738,6 +4738,7 @@ RendererSceneCull::RendererSceneCull() {
+ 	}
+ 
+ 	indexer_update_iterations = GLOBAL_GET("rendering/limits/spatial_indexer/update_iterations_per_frame");
++	sdfgi_geometry_mask = GLOBAL_GET("rendering/global_illumination/sdfgi/geometry_mask");
+ 	thread_cull_threshold = GLOBAL_GET("rendering/limits/spatial_indexer/threaded_cull_minimum_instances");
+ 	thread_cull_threshold = MAX(thread_cull_threshold, (uint32_t)WorkerThreadPool::get_singleton()->get_thread_count()); //make sure there is at least one thread per CPU
+ 	RendererSceneOcclusionCull::HZBuffer::occlusion_jitter_enabled = GLOBAL_GET("rendering/occlusion_culling/jitter_projection");
+diff --git a/godot/servers/rendering/renderer_scene_cull.h b/godot/servers/rendering/renderer_scene_cull.h
+index fd2f75d1..647f90d4 100644
+--- a/godot/servers/rendering/renderer_scene_cull.h
++++ b/godot/servers/rendering/renderer_scene_cull.h
+@@ -1050,6 +1050,7 @@ public:
+ 	RendererSceneRender::RenderSDFGIData render_sdfgi_data[SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE];
+ 	RendererSceneRender::RenderSDFGIUpdateData sdfgi_update_data;
+ 
++	uint32_t sdfgi_geometry_mask = 0xFFFFFFFF;
+ 	uint32_t thread_cull_threshold = 200;
+ 
+ 	mutable RID_Owner<Instance, true> instance_owner{ 65536, 4194304 };
+diff --git a/godot/servers/rendering/rendering_server.cpp b/godot/servers/rendering/rendering_server.cpp
+index dcaaa038..27ae3b25 100644
+--- a/godot/servers/rendering/rendering_server.cpp
++++ b/godot/servers/rendering/rendering_server.cpp
+@@ -3821,6 +3821,7 @@ void RenderingServer::init() {
+ 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/primitive_meshes/texel_size", PROPERTY_HINT_RANGE, "0.001,100,0.001"), 0.2);
+ 	GLOBAL_DEF("rendering/lightmapping/lightmap_gi/use_bicubic_filter", true);
+ 
++	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/geometry_mask", PROPERTY_HINT_LAYERS_3D_RENDER), int64_t(0xFFFFFFFF));
+ 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/probe_ray_count", PROPERTY_HINT_ENUM, "8 (Fastest),16,32,64,96,128 (Slowest)"), 1);
+ 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/frames_to_converge", PROPERTY_HINT_ENUM, "5 (Less Latency but Lower Quality),10,15,20,25,30 (More Latency but Higher Quality)"), 5);
+ 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/frames_to_update_lights", PROPERTY_HINT_ENUM, "1 (Slower),2,4,8,16 (Faster)"), 2);
+-- 
+2.54.0 (Apple Git-157)
+
