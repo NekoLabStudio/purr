@@ -1,7 +1,7 @@
 #pragma once
 
 // ICloud: files in the player's iCloud through CloudKit's private database, on macOS, iOS and
-// tvOS. Purr keeps saves here when there's no online account for them. Records live in one zone
+// tvOS. Purr keeps saves here when configured. Records live in one zone
 // ("Purr") so they can be listed without any index set up in CloudKit's dashboard. Each
 // asynchronous call returns a signal that fires once with a Dictionary: {"ok", "error", ...}.
 //
@@ -15,6 +15,8 @@
 // One call in flight; its completed signal is what ICloud's methods return.
 class ICloudCall : public RefCounted {
 	GDCLASS(ICloudCall, RefCounted);
+	friend class ICloud;
+	String account_key;
 
 protected:
 	static void _bind_methods();
@@ -38,6 +40,7 @@ public:
 	Ref<ICloudCall> begin_call();
 	void finish_call(const Ref<ICloudCall> &p_call, const Dictionary &p_result);
 
+	String get_account_key() const;
 	String get_container() const;
 	bool is_available() const;
 	Signal save_file(const String &p_name, const PackedByteArray &p_data, const Dictionary &p_metadata = Dictionary());

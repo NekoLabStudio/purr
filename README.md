@@ -2,7 +2,7 @@
 
 Purr by NekoLab, based on Godot Engine.
 
-Purr is the game engine behind NekoLab's games, based on Godot. It adds online services, platform integrations and a few features of its own.
+Purr is NekoLab's game engine, based on Godot, with native platform integrations and tools for making games.
 
 Purr stays close to upstream Godot. The Godot source is untouched and Purr's own changes are a few small patches, so new Godot releases come to Purr quickly.
 
@@ -14,9 +14,8 @@ On a Mac, `brew install --cask nekolabstudio/tap/purr` installs the editor. Each
 
 ## What's built in
 
-- Accounts, saves (local first, synced to the cloud), achievements, leaderboards, lobbies, friends, local players and DLC, the same on every platform (`Account`, `Saves`, `Achievements`, `Store` and the rest).
-- Online services you run on your own Cloudflare account (`online/`), for crossplay lobbies, ranked matchmaking, progress across platforms by email and guests who bring their own profile.
-- Steam (GodotSteam), Game Center, iCloud saves and Google Play Games.
+- Local saves and player profiles, synced through Steam Cloud, iCloud or Play Games.
+- GodotSteam, Game Center multiplayer, Play Games, StoreKit 2 and Google Play Billing.
 - WebRTC, built into the engine.
 - Controls players can change and keep, with button prompts for whatever controller they're holding, and controllers for each local player.
 - Force feedback and hat switches for steering wheels, on macOS and Windows.
@@ -34,7 +33,7 @@ On a Mac, `brew install --cask nekolabstudio/tap/purr` installs the editor. Each
 - A time of day that moves the sun, the moon in its phases and the stars across the sky, lights that come on at dusk, and weather: rain, snow, fog and storms that come and go, wet ground with puddles, and snow that settles.
 - Water (lakes, rivers and an endless sea), trails of tyre marks and footprints, plants that bend as things go through them, and windows with rooms behind them.
 - An MCP server for AI assistants (Claude Code, Codex, Antigravity, OpenCode): Purr's docs, the project, its checks and tests, and the open editor and running game.
-- Crash reports: a run that crashed is noticed on the next start, with a report of what it ran on and how it ended, sent to your online services if the player agrees.
+- Local crash reports with game context and the end of the log.
 - Options: the player's settings, saved and put into effect, from the window and audio volumes to the game's own.
 - Tests (`purr --run-tests`), with timings of heavy work against the last run, and a check for broken files (`purr --check-project`), ready for CI.
 
@@ -60,7 +59,6 @@ On a Mac with Xcode and SCons, run `./build.sh` for the editor, `./build.sh temp
 | `patches/` | Purr's changes to Godot and the third-party modules, applied in order at build time. |
 | `samples/` | A small project for each module. |
 | `docs/` | The documentation, published by `docs-site/build.py`. Upgrade notes are in `docs/upgrading/`. |
-| `online/` | The online services (a Cloudflare Worker), deployed on their own. |
 | `build/purr.py` | The build options every Purr build uses. |
 | `branding/` | Purr's logo, splash screen and icons. |
 | `VERSION.txt` | Purr's version. |

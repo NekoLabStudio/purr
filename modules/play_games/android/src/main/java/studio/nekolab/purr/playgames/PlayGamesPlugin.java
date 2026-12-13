@@ -29,6 +29,9 @@ import com.google.android.gms.games.snapshot.SnapshotMetadataBuffer;
 import com.google.android.gms.games.snapshot.SnapshotMetadataChange;
 import com.google.android.gms.tasks.Task;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import org.godotengine.godot.Dictionary;
 import org.godotengine.godot.Godot;
 import org.godotengine.godot.plugin.GodotPlugin;
@@ -53,8 +56,9 @@ public class PlayGamesPlugin extends GodotPlugin {
 	// A friends list waiting on the player's consent to share it.
 	private int friendsCallId = 0;
 
-	private boolean authenticated = false;
-	private String playerId = "";
+	private volatile int latestSignIn;
+	private volatile boolean authenticated = false;
+	private volatile String playerId = "";
 
 	public PlayGamesPlugin(Godot godot) {
 		super(godot);
@@ -112,16 +116,25 @@ public class PlayGamesPlugin extends GodotPlugin {
 	// launch), otherwise with Google's prompt when interactive.
 	@UsedByGodot
 	public void signIn(int callId, boolean interactive) {
+		latestSignIn = callId;
 		Activity activity = getActivity();
 		if (activity == null) {
 			fail(callId, "unavailable", null);
 			return;
 		}
 		PlayGames.getGamesSignInClient(activity).isAuthenticated().addOnCompleteListener(check -> {
+			if (callId != latestSignIn) {
+				fail(callId, "superseded", null);
+				return;
+			}
 			if (check.isSuccessful() && check.getResult().isAuthenticated()) {
 				loadPlayer(callId);
 			} else if (interactive) {
 				PlayGames.getGamesSignInClient(activity).signIn().addOnCompleteListener(signIn -> {
+					if (callId != latestSignIn) {
+						fail(callId, "superseded", null);
+						return;
+					}
 					if (signIn.isSuccessful() && signIn.getResult().isAuthenticated()) {
 						loadPlayer(callId);
 					} else {
@@ -138,6 +151,10 @@ public class PlayGamesPlugin extends GodotPlugin {
 
 	private void loadPlayer(int callId) {
 		PlayGames.getPlayersClient(getActivity()).getCurrentPlayer().addOnCompleteListener(task -> {
+			if (callId != latestSignIn) {
+				fail(callId, "superseded", null);
+				return;
+			}
 			if (!task.isSuccessful()) {
 				fail(callId, "player_unavailable", task.getException());
 				return;
@@ -156,7 +173,7 @@ public class PlayGamesPlugin extends GodotPlugin {
 		return authenticated;
 	}
 
-	// A one-time code Purr's online service exchanges with Google to confirm who the player is.
+	// A one-time code a server exchanges with Google to confirm who the player is.
 	@UsedByGodot
 	public void requestServerAuthCode(int callId, String serverClientId) {
 		PlayGames.getGamesSignInClient(getActivity()).requestServerSideAccess(serverClientId, false).addOnCompleteListener(task -> {
@@ -340,8 +357,8 @@ public class PlayGamesPlugin extends GodotPlugin {
 	}
 
 	// Saved games (snapshots), as files: a name, the bytes, a description (Purr keeps the save's
-	// summary there) and when it was last modified, in milliseconds. Conflicts between devices
-	// are settled by Play Games keeping the newest; Purr compares modification times itself.
+	// revision there) and when it was last modified, in milliseconds. Conflicts between devices
+	// are settled by Play Games keeping the newest; Purr compares revisions before writing.
 
 	private SnapshotsClient snapshots() {
 		return PlayGames.getSnapshotsClient(getActivity());
@@ -354,23 +371,48 @@ public class PlayGamesPlugin extends GodotPlugin {
 	}
 
 	@UsedByGodot
-	public void listFiles(int callId) {
+	public void listFiles(int callId, String expectedPlayer) {
+		// Even an empty listing must belong to the account which opened the cache.
+		PlayGames.getPlayersClient(getActivity()).getCurrentPlayerId().addOnCompleteListener(task -> {
+			if (!task.isSuccessful()) {
+				fail(callId, "player_unavailable", task.getException());
+			} else if (!expectedPlayer.equals(task.getResult())) {
+				fail(callId, "account_changed", null);
+			} else {
+				listSnapshots(callId, expectedPlayer);
+			}
+		});
+	}
+
+	private void listSnapshots(int callId, String expectedPlayer) {
 		snapshots().load(true).addOnCompleteListener(task -> {
 			if (!task.isSuccessful()) {
 				fail(callId, "saved_games_unavailable", task.getException());
 				return;
 			}
 			AnnotatedData<SnapshotMetadataBuffer> data = task.getResult();
+			if (data == null || data.isStale() || data.get() == null) {
+				if (data != null && data.get() != null) {
+					data.get().release();
+				}
+				fail(callId, "saved_games_unavailable", null);
+				return;
+			}
 			SnapshotMetadataBuffer buffer = data.get();
 			ArrayList<Dictionary> files = new ArrayList<>();
-			if (buffer != null) {
+			try {
 				for (SnapshotMetadata metadata : buffer) {
+					if (metadata.getOwner() == null || !expectedPlayer.equals(metadata.getOwner().getPlayerId())) {
+						fail(callId, "account_changed", null);
+						return;
+					}
 					Dictionary file = new Dictionary();
 					file.put("name", metadata.getUniqueName());
 					file.put("modified", metadata.getLastModifiedTimestamp());
 					file.put("description", metadata.getDescription());
 					files.add(file);
 				}
+			} finally {
 				buffer.release();
 			}
 			Dictionary result = new Dictionary();
@@ -380,14 +422,40 @@ public class PlayGamesPlugin extends GodotPlugin {
 	}
 
 	@UsedByGodot
-	public void saveFile(int callId, String name, byte[] data, String description) {
+	public void saveFile(int callId, String name, byte[] data, String description, String expectedPlayer) {
 		snapshots().open(name, true, SnapshotsClient.RESOLUTION_POLICY_MOST_RECENTLY_MODIFIED).addOnCompleteListener(open -> {
 			if (!open.isSuccessful() || open.getResult().isConflict()) {
 				fail(callId, "saved_games_unavailable", open.getException());
 				return;
 			}
 			Snapshot snapshot = open.getResult().getData();
-			snapshot.getSnapshotContents().writeBytes(data);
+			if (snapshot.getMetadata().getOwner() == null || !expectedPlayer.equals(snapshot.getMetadata().getOwner().getPlayerId())) {
+				snapshots().discardAndClose(snapshot);
+				fail(callId, "account_changed", null);
+				return;
+			}
+			// Recheck the opened snapshot in case another device saved after listFiles.
+			if (name.startsWith("purr_")) {
+				try {
+					JSONObject next = new JSONObject(description);
+					String previous = snapshot.getMetadata().getDescription();
+					if (next.has("purr_base") && !next.getString("purr_base").equals(
+							previous == null || previous.isEmpty() ? "" : new JSONObject(previous).getString("revision"))) {
+						snapshots().discardAndClose(snapshot);
+						fail(callId, "conflict", null);
+						return;
+					}
+				} catch (JSONException error) {
+					snapshots().discardAndClose(snapshot);
+					fail(callId, "conflict", error);
+					return;
+				}
+			}
+			if (!snapshot.getSnapshotContents().writeBytes(data)) {
+				snapshots().discardAndClose(snapshot);
+				fail(callId, "save_failed", null);
+				return;
+			}
 			SnapshotMetadataChange change = new SnapshotMetadataChange.Builder().setDescription(description).build();
 			snapshots().commitAndClose(snapshot, change).addOnCompleteListener(commit -> {
 				if (!commit.isSuccessful()) {
@@ -402,13 +470,18 @@ public class PlayGamesPlugin extends GodotPlugin {
 	}
 
 	@UsedByGodot
-	public void loadFile(int callId, String name) {
+	public void loadFile(int callId, String name, String expectedPlayer) {
 		snapshots().open(name, false, SnapshotsClient.RESOLUTION_POLICY_MOST_RECENTLY_MODIFIED).addOnCompleteListener(open -> {
 			if (!open.isSuccessful() || open.getResult().isConflict()) {
 				fail(callId, !open.isSuccessful() && notFound(open.getException()) ? "not_found" : "load_failed", open.getException());
 				return;
 			}
 			Snapshot snapshot = open.getResult().getData();
+			if (snapshot.getMetadata().getOwner() == null || !expectedPlayer.equals(snapshot.getMetadata().getOwner().getPlayerId())) {
+				snapshots().discardAndClose(snapshot);
+				fail(callId, "account_changed", null);
+				return;
+			}
 			Dictionary result = new Dictionary();
 			try {
 				result.put("data", snapshot.getSnapshotContents().readFully());
@@ -425,7 +498,7 @@ public class PlayGamesPlugin extends GodotPlugin {
 	}
 
 	@UsedByGodot
-	public void deleteFile(int callId, String name) {
+	public void deleteFile(int callId, String name, String expectedPlayer) {
 		snapshots().open(name, false, SnapshotsClient.RESOLUTION_POLICY_MOST_RECENTLY_MODIFIED).addOnCompleteListener(open -> {
 			if (!open.isSuccessful() && notFound(open.getException())) {
 				succeed(callId, new Dictionary()); // Nothing there to delete.
@@ -436,6 +509,11 @@ public class PlayGamesPlugin extends GodotPlugin {
 				return;
 			}
 			Snapshot snapshot = open.getResult().getData();
+			if (snapshot.getMetadata().getOwner() == null || !expectedPlayer.equals(snapshot.getMetadata().getOwner().getPlayerId())) {
+				snapshots().discardAndClose(snapshot);
+				fail(callId, "account_changed", null);
+				return;
+			}
 			SnapshotMetadata metadata = snapshot.getMetadata().freeze();
 			snapshots().discardAndClose(snapshot).addOnCompleteListener(closed -> snapshots().delete(metadata).addOnCompleteListener(deleted -> {
 				if (deleted.isSuccessful()) {

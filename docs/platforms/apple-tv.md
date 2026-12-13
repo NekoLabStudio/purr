@@ -21,6 +21,17 @@ Editing a `LineEdit` brings up the system keyboard. The `LineEdit`'s maximum len
 
 ## Saves
 
-tvOS lets a game write only to its caches, so on Apple TV `user://` is the Caches folder, and tvOS can delete what's there whenever it needs space. Saves in [iCloud](apple.md#icloud-saves) or on the [online services](../online/index.md) come back from there, so set up one of them. Saves with no copy elsewhere (no iCloud, or a local profile without it) go in the game's preferences, which tvOS keeps, but which hold only about 500 KB for the whole game. Purr's export warns when neither iCloud nor the online services are set up.
+On Apple TV, `user://` points to Caches. The system can clear it between launches. Set up [iCloud](apple.md#icloud-saves) and wait for [Saves](../api/saves.md) to finish restoring the active user's data before offering a new game or showing the profile picker. A failed sync can mean the account is unavailable even when that account has progress.
 
-An Apple TV can have several users. The export preset's Entitlements > User Management option decides how the game treats them. By default each user has their own saves and keychain, with a keychain the whole household shares beside them. Purr keeps remembered guests in the shared one, so a guest one user remembers is there for everyone.
+Purr keeps a copy of small pending changes in preferences while waiting for iCloud. Purr limits the combined preferences, including pending saves and other settings, to 400 KiB when adding saves. Larger changes are vulnerable to eviction until uploaded. With local storage alone, writes beyond the preferences budget fail. The export warns when iCloud is missing.
+
+Keep per-user data enabled under Entitlements > User Management. Profiles belong to the active user's cloud. When `LocalPlayers.player_changed` fires, close the previous player's menus and reload the current player's data.
+
+## Testing recovery
+
+Use a test account, a signed Apple TV build and a second device sharing the same iCloud container and environment.
+
+1. Save a game on Apple TV. Remember a guest, save their progress and change a binding. Wait for a successful `Saves.sync_finished` with no pending uploads. Check the second device can load both saves and the binding.
+2. Start with an empty cache on Apple TV, for example by reinstalling the test build. Launch offline. Check the game offers a retry while `Saves.is_ready()` is false. Reconnect and verify the profile picker, progress and binding recover without creating a new guest.
+3. Switch to another Apple TV user with a different iCloud account. Check the first user's saves and profiles disappear. Switch back and verify they return.
+4. Edit the same slot on both devices while offline. Reconnect one device and let it finish syncing before reconnecting the other. Resolve the conflict on the second device, then check both devices load the chosen copy.

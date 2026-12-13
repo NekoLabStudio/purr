@@ -1,44 +1,39 @@
 # Saves
 
 ```gdscript
-Saves.save("slot1", {"level": 4, "coins": 120}, {"level": 4, "playtime": 7200})
-var data = Saves.load("slot1")
+Saves.save("journey", {"position": position}, {"chapter": 4})
+var journey = Saves.load("journey")
 ```
 
-A save is any value Godot can store (dictionaries, arrays, numbers, strings, vectors), under a slot name of 1 to 64 lowercase letters, digits, `-` or `_` (so every cloud can store it). The last argument is a small summary, shown to the player if they ever have to choose between two saves, so put in what helps them recognise one: the level, the playtime, where they were.
-
-Saves are local first. `Saves.save()` writes to disk at once and syncs in the background, so the game doesn't wait for the network and works offline. `Saves.load()` reads the copy on this device, at once. A guest's saves work the same way, through their own `saves`.
-
-Saves made before the player's account is known on this device (offline the first time the game ran, or before the game used the online services) move to the account the first time it signs in online. Where the account already has a save in that slot, both are offered as a conflict; on Steam Cloud, which can't offer both, the account's save stays and the other is left where it was.
+Each write replaces a local slot immediately. The result is true if the local write succeeded. The summary travels with the data. Use 1 to 64 lowercase letters, digits, hyphens or underscores for the slot name. Use values Godot can serialise without objects. An absent slot loads as `null`. Use `Saves.has()` to distinguish it from a stored `null`.
 
 ## Where saves go
 
-Each player's saves go to one place:
+In Project Settings, `saves/backend` defaults to `automatic`. An initialised [Steam](../platforms/steam.md) client takes priority, followed by a configured [iCloud](../platforms/apple.md#icloud-saves) container or [Play Games](../platforms/android.md#saved-games) saved games. Otherwise the game uses local storage. Choose `steam`, `icloud`, `play_games` or `local` to restrict the choice. Changing backend or account selects a separate cache.
 
-1. The online services, once the player has [added an email](email.md).
-2. Otherwise the platform's cloud: Steam Cloud on Steam, iCloud on Apple platforms (when the game [sets it up](../platforms/apple.md#icloud-saves)), Play Games' saved games on Android (when the game [turns them on](../platforms/android.md#saved-games)).
-3. Otherwise this device only.
+Purr syncs on startup, after writes, on returning to the game and periodically while it runs. If a transfer fails, changes stay pending for retry. `Saves.has_pending_uploads()` covers profiles and their saves too. On Steam, acknowledgement means Steam accepted the file locally. Steam handles the network transfer.
 
-`saves/backend` can narrow this down. `automatic`, the default, follows the order above. `online` uses the online services or nothing, `platform` the platform's cloud or nothing, and `local` keeps saves on the device.
+## The first load
 
-When a player adds an email, Purr uploads their saves on this device to their account. The game doesn't need to do anything.
+On a new device, wait for the first sync before offering an empty slot. This is especially important on [Apple TV](../platforms/apple-tv.md), where local files can disappear.
+
+```gdscript
+func open_saves() -> void:
+    if not Saves.is_ready():
+        Saves.sync()
+        await Saves.sync_finished
+    if not Saves.is_ready():
+        show_retry_or_offline_play()
+        return
+    show_slots(Saves.get_slots())
+```
+
+A failed attempt leaves cached saves available. If a guest’s progress arrives before the profile, the first restore stays incomplete until a retry finds the profile. A signed-out player has a separate cache. Wait for the intended platform identity before creating progress that should follow that account. Listen for `LocalPlayers.player_changed` and reacquire player references when the account changes.
 
 ## Two devices, two saves
 
-When another device saved a slot since this one last synced, and this one has changes of its own, Purr doesn't pick one. `Saves` emits `conflict` with both summaries, and the game asks the player:
+If both devices edited the same slot, Purr keeps the local copy and emits `Saves.conflict(slot, local_summary, remote_summary)`. Show both summaries. Call `Saves.resolve_conflict(slot, true)` to keep this device's progress or pass `false` to take the cloud copy. Each remembered player's [PlayerSaves](../reference/PlayerSaves.md) has the same signal and method.
 
-```gdscript
-func _ready() -> void:
-	Saves.conflict.connect(_on_save_conflict)
+## Preferences
 
-
-func _on_save_conflict(slot: String, this_device: Dictionary, other_device: Dictionary) -> void:
-	var keep_this := await ask_player(this_device, other_device)
-	Saves.resolve_conflict(slot, keep_this)
-```
-
-`Saves.synced` fires when a slot has reached the cloud or come down from it. Load the slot again then if the game is showing it.
-
-## Limits
-
-The online services keep up to 8 slots per player per game, of 1 MB each, unless the service sets other limits for the game. Steam Cloud's limits are the ones set for the game in Steamworks.
+List portable [Options](../modules/options.md) keys in `saves/synced_options`, for example `game/subtitles`. Display options stay local. With cloud saves, `saves/sync_controls` also keeps the default bindings and [profile bindings](local-players.md) in sync. Controller assignments stay on the device. Reserve the slots `purr_options` and `purr_controls` for these preferences.

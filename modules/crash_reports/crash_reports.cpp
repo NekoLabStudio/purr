@@ -1,6 +1,5 @@
 #include "crash_reports.h"
 
-#include "crash_report_redaction.h"
 #include "crash_reports_watcher.h"
 
 #include "core/config/engine.h"
@@ -18,9 +17,6 @@
 #include "scene/main/window.h"
 #include "servers/rendering/rendering_server.h"
 
-#include "modules/options/options.h"
-#include "modules/purr_online/purr_online.h"
-
 CrashReports *CrashReports::singleton = nullptr;
 
 #ifdef WINDOWS_ENABLED
@@ -34,40 +30,6 @@ CrashReports *CrashReports::singleton = nullptr;
 namespace {
 const char *MARKER_PREFIX = "running-";
 const char *REPORT_PREFIX = "crash-";
-// The player's choice, one of Options' own; off until they agree.
-const char *SEND_OPTION = "privacy/send_crash_reports";
-// How often to look for the player being signed in, to send what's waiting.
-constexpr double SEND_RETRY_SECONDS = 10.0;
-// The most the online service takes in one report, in UTF-8 bytes (MAX_CRASH_REPORT_BYTES in online/src/crash_reports.ts).
-constexpr int MAX_REPORT_BYTES = 65536;
-
-// A report too long for the service keeps its start (the run's details) and as much of the end of
-// its log as fits.
-String shortened(const String &p_report) {
-	if (p_report.utf8().length() <= MAX_REPORT_BYTES) {
-		return p_report;
-	}
-	const String head = p_report.left(4096);
-	const String gap = "\n\n[...]\n\n";
-	int kept = MAX_REPORT_BYTES / 2;
-	String report = head + gap + p_report.right(kept);
-	while (report.utf8().length() > MAX_REPORT_BYTES && kept > 0) {
-		kept = kept * 9 / 10;
-		report = head + gap + p_report.right(kept);
-	}
-	return report;
-}
-
-// The service won't ever take this report (malformed or too big), so it isn't kept to try again.
-bool refused_for_good(const Dictionary &p_result) {
-	const int status = p_result.get("status", 0);
-	return status == 400 || status == 413;
-}
-
-void complete_call(const Ref<PurrOnlineCall> &p_call, const Dictionary &p_result) {
-	p_call->emit_signal(SNAME("completed"), p_result);
-}
-
 // Whether any process with this ID is running. OS::is_process_running() only knows the processes
 // the engine started itself, not other copies of the game.
 bool process_exists(int64_t p_pid) {
@@ -138,11 +100,6 @@ void CrashReports::_start() {
 		crashed_before = true;
 	}
 	_keep_newest(KEPT);
-	_send_waiting();
-	// As soon as the player agrees, what's waiting goes.
-	if (Options::get_singleton() != nullptr) {
-		Options::get_singleton()->connect(SNAME("changed"), callable_mp(this, &CrashReports::_option_changed));
-	}
 
 	// A run from the editor is stopped by killing it, which would read as a crash every time.
 	if (EngineDebugger::is_active()) {
@@ -319,82 +276,6 @@ Dictionary CrashReports::get_context() const {
 	return context.duplicate();
 }
 
-// The game's online service takes the report, once the player has agreed and is signed in. A
-// report the service has is removed from the device.
-Signal CrashReports::send(const String &p_path) {
-	if (!_is_report(p_path)) {
-		// Completed once the caller is waiting for it; the bound call keeps itself alive till then.
-		Ref<PurrOnlineCall> call;
-		call.instantiate();
-		Dictionary result;
-		result["ok"] = false;
-		result["error"] = "not_a_report";
-		result["message"] = vformat("%s isn't a crash report.", p_path);
-		callable_mp_static(&complete_call).bind(call, result).call_deferred();
-		return Signal(call.ptr(), SNAME("completed"));
-	}
-	Signal sent = PurrOnline::get_singleton()->send_crash_report(shortened(redact_crash_report(FileAccess::get_file_as_string(p_path))));
-	sent.connect(callable_mp(this, &CrashReports::_sent).bind(p_path), CONNECT_ONE_SHOT);
-	return sent;
-}
-
-bool CrashReports::_is_report(const String &p_path) {
-	return p_path.begins_with(_folder() + "/") && p_path.get_file().begins_with(REPORT_PREFIX) && FileAccess::exists(p_path);
-}
-
-void CrashReports::_sent(const Dictionary &p_result, const String &p_path) {
-	if (bool(p_result.get("ok", false)) || refused_for_good(p_result)) {
-		DirAccess::remove_absolute(p_path);
-	}
-}
-
-// With the player's agreement, every report waiting is sent, the oldest first, once they're
-// signed in to the online service. Whatever couldn't be sent waits for the next run.
-void CrashReports::_send_waiting() {
-	if (sending || !_can_send_automatically()) {
-		return;
-	}
-	PackedStringArray reports = get_reports();
-	if (reports.is_empty()) {
-		return;
-	}
-	if (PurrOnline::get_singleton()->get_token().is_empty()) {
-		SceneTree *tree = SceneTree::get_singleton();
-		if (tree != nullptr && !retry_waiting) {
-			retry_waiting = true;
-			tree->create_timer(SEND_RETRY_SECONDS, true, false, true)->connect(SNAME("timeout"), callable_mp(this, &CrashReports::_retry_send), CONNECT_ONE_SHOT);
-		}
-		return;
-	}
-	sending = true;
-	const String oldest = reports[reports.size() - 1];
-	send(oldest).connect(callable_mp(this, &CrashReports::_sent_waiting), CONNECT_ONE_SHOT);
-}
-
-void CrashReports::_retry_send() {
-	retry_waiting = false;
-	_send_waiting();
-}
-
-void CrashReports::_sent_waiting(const Dictionary &p_result) {
-	sending = false;
-	if (bool(p_result.get("ok", false)) || refused_for_good(p_result)) {
-		_send_waiting();
-	}
-}
-
-void CrashReports::_option_changed(const String &p_key, const Variant &p_value) {
-	if (p_key == SEND_OPTION && bool(p_value)) {
-		_send_waiting();
-	}
-}
-
-bool CrashReports::_can_send_automatically() const {
-	Options *options = Options::get_singleton();
-	PurrOnline *online = PurrOnline::get_singleton();
-	return enabled && options != nullptr && online != nullptr && online->is_configured() && options->has_option(SEND_OPTION) && bool(options->get_value(SEND_OPTION));
-}
-
 void CrashReports::finish() {
 	if (watching) {
 		DirAccess::remove_absolute(marker_path);
@@ -406,7 +287,6 @@ void CrashReports::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("previous_run_crashed"), &CrashReports::previous_run_crashed);
 	ClassDB::bind_method(D_METHOD("get_reports"), &CrashReports::get_reports);
 	ClassDB::bind_method(D_METHOD("delete_report", "path"), &CrashReports::delete_report);
-	ClassDB::bind_method(D_METHOD("send", "path"), &CrashReports::send);
 	ClassDB::bind_method(D_METHOD("set_context", "key", "value"), &CrashReports::set_context);
 	ClassDB::bind_method(D_METHOD("get_context"), &CrashReports::get_context);
 }

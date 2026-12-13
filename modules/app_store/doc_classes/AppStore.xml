@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AppStore" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		One-time purchases through StoreKit 2.
+	</brief_description>
+	<description>
+		Use the identifiers from App Store Connect. Offer a Restore Purchases button. Connect [signal changed] before calling [method load_products]. Await purchases and restores for a dictionary with [code]ok[/code], and on failure [code]error[/code] and [code]message[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_price" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="product_id" type="String" />
+			<description>
+				Returns the formatted price in the player’s currency or an empty string while unknown.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether this platform can offer purchases.
+			</description>
+		</method>
+		<method name="load_products">
+			<return type="void" />
+			<param index="0" name="product_ids" type="PackedStringArray" />
+			<description>
+				Requests prices and ownership for the supplied non-consumables. Listen for [signal changed].
+			</description>
+		</method>
+		<method name="owns" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="product_id" type="String" />
+			<description>
+				Whether the player currently owns the product according to the last store update.
+			</description>
+		</method>
+		<method name="purchase">
+			<return type="Signal" />
+			<param index="0" name="product_id" type="String" />
+			<description>
+				Opens the purchase flow for [param product_id]. Errors include [code]cancelled[/code], [code]pending[/code], [code]unavailable[/code] and [code]failed[/code]. Check [method owns] before granting access.
+			</description>
+		</method>
+		<method name="restore">
+			<return type="Signal" />
+			<description>
+				Requests a fresh check of purchases. Await the result and refresh ownership on [signal changed].
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="changed">
+			<description>
+				Emitted when prices or ownership are refreshed, including changes outside the game.
+			</description>
+		</signal>
+	</signals>
+</class>

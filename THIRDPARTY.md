@@ -42,15 +42,6 @@ The streamer speaks Valve's Steam Link VR protocol, as described in [OpenVRLink]
 
 The streamer compiles in about 55 crates from crates.io, downloaded at build time (their versions are pinned in `modules/vr_streamer/streamer/Cargo.lock`). All are under permissive licenses: mostly MIT or Apache 2.0, with some BSD, Zlib and Unlicense. Releases put all of their notices in `vr_streamer_notices.txt` in the app's `Resources`, made by `support/streamer-notices.py`; exports carry it with the streamer.
 
-## The online services
-
-`online/` runs on Cloudflare Workers. It bundles these libraries, for reading Apple's Game Center certificates:
-
-| Component | License |
-|---|---|
-| [@peculiar/asn1-schema](https://github.com/PeculiarVentures/asn1-schema), [@peculiar/asn1-x509](https://github.com/PeculiarVentures/asn1-schema) and [@peculiar/utils](https://github.com/PeculiarVentures/utils) | MIT |
-| [asn1js](https://github.com/PeculiarVentures/asn1.js) | BSD 3-Clause |
-
 ## Steamworks
 
 The Steam module is built with Valve's Steamworks SDK, under Valve's [Steamworks SDK Access Agreement](https://partner.steamgames.com/documentation/sdk_access_agreement). The SDK isn't in this repository. Only its redistributable library (`libsteam_api.dylib`, `steam_api64.dll`, `libsteam_api.so`) ships with Purr's editor and export templates, and with every desktop game exported with Purr, as the agreement allows.

@@ -5,7 +5,6 @@
 	</brief_description>
 	<description>
 		A [MultiplayerPeer] over a Game Center real-time match, found by matchmaking ([method find_match]), invites ([method invite], [method accept_invite]) or a party code ([method find_party_match]). Every player is connected to every other through Apple's servers. Peer IDs come from the players' gamePlayerIDs, so every device works out the same ones; the host, chosen with [method set_host], is peer [code]1[/code]. [method send_message] carries text alongside the game's packets, for coordinating the match.
-		Purr's [Lobbies] use it on Apple platforms when the game doesn't use the online services, so most games never need it directly.
 	</description>
 	<tutorials>
 	</tutorials>

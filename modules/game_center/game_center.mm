@@ -141,10 +141,8 @@ GKPlayer *game_center_friend(const String &p_player_id) {
 
 @implementation GameCenterListener
 
-// The player accepted an invite (in Messages or a notification). One with a player group carries
-// a crossplay lobby's code: connecting to the invite's match lets the inviter's invite screen
-// close, and the game joins the lobby. One without is to the Game Center match itself, which
-// GameCenterMultiplayerPeer.accept_invite() takes.
+// A non-zero player group is delivered to the game. Otherwise keep the match
+// invite for GameCenterMultiplayerPeer.accept_invite().
 - (void)player:(GKPlayer *)player didAcceptInvite:(GKInvite *)invite {
 	const int64_t group = invite.playerGroup;
 	if (group == 0) {
@@ -178,7 +176,7 @@ GKPlayer *game_center_friend(const String &p_player_id) {
 	dismiss(gameCenterViewController);
 }
 
-// An invited player connected: the game itself goes on in the inviter's lobby.
+// An invited player connected: the game handles the player group.
 - (void)matchmakerViewController:(GKMatchmakerViewController *)viewController didFindMatch:(GKMatch *)match {
 	[match disconnect];
 	dismiss(viewController);
@@ -305,7 +303,6 @@ Signal GameCenter::fetch_identity_verification() {
 	[GKLocalPlayer.local fetchItemsForIdentityVerificationSignature:^(NSURL *public_key_url, NSData *signature, NSData *salt, uint64_t timestamp, NSError *error) {
 		Dictionary done = result(error);
 		if (!error) {
-			// The shape Purr's online services take (PurrOnline.sign_in_game_center).
 			done["public_key_url"] = ns_string(public_key_url.absoluteString);
 			done["signature"] = ns_string([signature base64EncodedStringWithOptions:0]);
 			done["salt"] = ns_string([salt base64EncodedStringWithOptions:0]);
@@ -476,8 +473,7 @@ Signal GameCenter::load_friends() {
 	return completed;
 }
 
-// Invites one friend (from load_friends()) without the invite screen, to the crossplay lobby in
-// the player group, like invite_players().
+// Invites one friend (from load_friends()) without the invite screen, passing the player group.
 void GameCenter::invite_friend(const String &p_player_id, int64_t p_player_group, int p_max_players) {
 	GKPlayer *player = game_center_friend(p_player_id);
 	ERR_FAIL_NULL_MSG(player, "Load the player's friends (GameCenter.load_friends) before inviting one.");
@@ -488,7 +484,7 @@ void GameCenter::invite_friend(const String &p_player_id, int64_t p_player_group
 	request.recipients = @[ player ];
 	[GKMatchmaker.sharedMatchmaker findMatchForRequest:request
 								 withCompletionHandler:^(GKMatch *match, NSError *error) {
-									 // The friend accepted: the game itself goes on in the lobby.
+									 // The friend accepted: the game handles the player group.
 									 [match disconnect];
 								 }];
 }

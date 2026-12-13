@@ -1,10 +1,7 @@
 #pragma once
 
-// Where a player's saves live on this device: files in user://purr/saves/<owner>/, or, on tvOS,
-// for saves with no copy anywhere else, the app's preferences (UserDefaults). tvOS deletes apps'
-// files when it needs space; its preferences, about 500 KB per app, are the one local store it
-// keeps.
-
+// Local files under user://purr/saves/<owner>/. tvOS also keeps a bounded
+// copy of pending changes in preferences to survive cache eviction.
 #include "core/string/ustring.h"
 #include "core/variant/variant.h"
 
@@ -14,15 +11,12 @@ class PurrSaveStore {
 
 	String folder() const;
 	Dictionary read_preferences() const;
-	void write_preferences(const Dictionary &p_files) const;
+	bool write_preferences(const Dictionary &p_files, bool p_removing = false) const;
 
 public:
 	void setup(const String &p_owner, bool p_no_other_copy);
 
 	PackedByteArray read(const String &p_name) const;
-	bool write(const String &p_name, const PackedByteArray &p_data) const;
-	bool exists(const String &p_name) const;
-	void remove(const String &p_name) const;
+	bool write(const String &p_name, const PackedByteArray &p_data, bool p_pending = false) const;
 	PackedStringArray list() const;
-	void remove_all() const;
 };

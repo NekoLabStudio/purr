@@ -1,7 +1,7 @@
 #pragma once
 
-// PlayGames: Google Play Games Services on Android. Sign in, the server auth code Purr's online
-// services exchange with Google, achievements, leaderboards, friends and saved games. Each asynchronous
+// PlayGames: Google Play Games Services on Android. Sign in, the server auth code a server
+// exchanges with Google, achievements, leaderboards, friends and saved games. Each asynchronous
 // call returns a signal that fires once with a Dictionary: {"ok", "error", ...}.
 //
 // Off unless the game sets its Play Games application ID in play_games/app_id. The Android
@@ -15,6 +15,8 @@
 // One call in flight; its completed signal is what PlayGames' methods return.
 class PlayGamesCall : public RefCounted {
 	GDCLASS(PlayGamesCall, RefCounted);
+	friend class PlayGames;
+	String player_id;
 
 protected:
 	static void _bind_methods();
@@ -34,6 +36,8 @@ private:
 
 	static PlayGames *singleton;
 	int next_call_id = 1;
+	int last_authentication = 0;
+	Ref<PlayGamesCall> authentication;
 	HashMap<int, Ref<PlayGamesCall>> pending;
 	String player_id;
 	String player_name;
@@ -41,7 +45,7 @@ private:
 	// The Java plugin (PlayGamesAndroid), once Godot has registered it.
 	Object *android() const;
 	bool connect_android();
-	int begin_call(Ref<PlayGamesCall> &r_call);
+	int begin_call(Ref<PlayGamesCall> &r_call, bool p_player_specific = true);
 	Signal fail_now(const String &p_error);
 	void finished(int p_call_id, const Dictionary &p_result);
 	void signed_in(const Dictionary &p_result, const Ref<PlayGamesCall> &p_call);

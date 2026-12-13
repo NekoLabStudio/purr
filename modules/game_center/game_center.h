@@ -1,7 +1,7 @@
 #pragma once
 
 // GameCenter: Apple's Game Center on macOS, iOS and tvOS. Sign in (authenticate), the identity
-// verification signature Purr's online services check, achievements, leaderboards (and their
+// verification signature a server can check, achievements, leaderboards (and their
 // screens), friends, invites and parties (game activities with a party code). Real-time matches
 // are GameCenterMultiplayerPeer's. Each asynchronous call
 // returns a signal that fires once with a Dictionary: {"ok", "error", ...}.

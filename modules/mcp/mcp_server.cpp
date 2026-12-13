@@ -165,8 +165,8 @@ Dictionary McpServer::_server_info() {
 }
 
 String McpServer::_instructions() {
-	return "This is a Purr project. Purr is Godot with what games need built in: accounts, saves, achievements, "
-		   "leaderboards, lobbies, Steam, Game Center, Play Games and iCloud; controls and steering wheels; VR; virtual "
+	return "This is a Purr project. Purr is Godot with what games need built in: local players, cloud saves, "
+		   "GodotSteam, Game Center, Play Games, iCloud, StoreKit and Google Play Billing; controls and steering wheels; VR; virtual "
 		   "cameras and photo mode; terrain, scattering, water, weather, time of day and large worlds; screen effects and "
 		   "graphics settings; debug drawing, a console, tests and behaviour trees. Before writing something a game "
 		   "commonly needs, use search_docs: Purr may already do it, configured in Project Settings rather than code. "

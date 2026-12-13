@@ -25,8 +25,6 @@ const char *WINDOW_MODE = "display/window_mode";
 const char *VSYNC = "display/vsync";
 const char *MAX_FPS = "display/max_fps";
 const char *GRAPHICS_TIER = "display/graphics_tier";
-// Whether the player agreed to send crash reports to the game's online service (CrashReports).
-const char *SEND_CRASH_REPORTS = "privacy/send_crash_reports";
 const char *TIERS[] = { "ultra", "high", "medium", "low" }; // As RecommendedGraphics::Tier counts.
 const char *AUDIO_PREFIX = "audio/";
 const char *VOLUME_SUFFIX = "_volume";
@@ -168,8 +166,6 @@ void Options::_define_built_ins() {
 	fps_info["min"] = 0;
 	fps_info["max"] = 1000;
 	define(MAX_FPS, project_max_fps, fps_info);
-
-	define(SEND_CRASH_REPORTS, false);
 
 	RecommendedGraphics *graphics = RecommendedGraphics::get_singleton();
 	if (graphics != nullptr) {

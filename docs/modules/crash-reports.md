@@ -24,24 +24,9 @@ CrashReports.set_context("level", level.name)
 CrashReports.set_context("save", save_name)
 ```
 
-## Sending them
+## Sharing a report
 
-With the [online services](../online/index.md), reports can go to them, where `npm run crashes` lists them grouped by crash (see [Crash reports](../online/crash-reports.md)). Nothing is sent until the player agrees: ask once, in your settings or after a crash, and keep their answer in the built-in option `privacy/send_crash_reports`:
-
-```gdscript
-func _on_send_reports_toggled(on: bool) -> void:
-	Options.set_value("privacy/send_crash_reports", on)
-```
-
-While it's on, every report waiting is sent once the player is signed in, as soon as they agree and on each start after, and removed from the device once the service has it. A report that couldn't be sent waits for the next start. To send one yourself, after asking about that crash alone:
-
-```gdscript
-var result: Dictionary = await CrashReports.send(CrashReports.get_reports()[0])
-```
-
-Before a report leaves the device, the player's home folder (often named after them) becomes `~`, and anything shaped like an email or IP address is removed: a log can pick those up from your game's own messages. The service removes them again, and keeps nothing that says who sent a report.
-
-Without the online services, send reports to your own server, or open their folder for the player to attach one to an email. `delete_report()` removes one once it's sent.
+Reports stay on the device. They can contain personal information from the log. Let the player review the text and choose whether to share it. Use `CrashReports.delete_report(path)` to remove a report.
 
 ```gdscript
 OS.shell_show_in_file_manager(ProjectSettings.globalize_path(CrashReports.get_reports()[0]))

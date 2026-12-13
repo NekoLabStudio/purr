@@ -101,6 +101,8 @@ private:
 	int capture_player = 0;
 	HashMap<Vector2i, float> capture_rest;
 
+	String save_account;
+	Callable profile_saved;
 	String save_folder = "user://input_bindings";
 	String profile_path(const String &p_name) const;
 
@@ -146,6 +148,8 @@ protected:
 	static void _bind_methods();
 
 public:
+	void set_save_account(const String &p_account, const Callable &p_callback);
+	void restore_profile(const String &p_name, const Dictionary &p_profile);
 	static InputBindings *get_singleton() { return singleton; }
 
 	// For the listener node, which sees every input event first: whether it was taken here (a

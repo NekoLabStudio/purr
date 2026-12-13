@@ -11,15 +11,13 @@ Ref<PlayerSaves> Saves::player_saves() const {
 	return player.is_valid() ? player->get_saves() : Ref<PlayerSaves>();
 }
 
-void Saves::save(const String &p_slot, const Variant &p_data, const Dictionary &p_summary) {
+bool Saves::save(const String &p_slot, const Variant &p_data, const Dictionary &p_summary) {
 	const Ref<PlayerSaves> saves = player_saves();
-	ERR_FAIL_COND_MSG(saves.is_null(), "Sign in (Account.sign_in) before saving.");
-	saves->save(p_slot, p_data, p_summary);
+	return saves->save(p_slot, p_data, p_summary);
 }
 
 Variant Saves::load(const String &p_slot) const {
 	const Ref<PlayerSaves> saves = player_saves();
-	ERR_FAIL_COND_V_MSG(saves.is_null(), Variant(), "Sign in (Account.sign_in) before loading.");
 	return saves->load(p_slot);
 }
 
@@ -30,7 +28,7 @@ bool Saves::has(const String &p_slot) const {
 
 PackedStringArray Saves::get_slots() const {
 	const Ref<PlayerSaves> saves = player_saves();
-	return saves.is_valid() ? saves->get_game_slots() : PackedStringArray();
+	return saves.is_valid() ? saves->get_slots() : PackedStringArray();
 }
 
 Dictionary Saves::get_summary(const String &p_slot) const {
@@ -45,10 +43,17 @@ void Saves::resolve_conflict(const String &p_slot, bool p_keep_local) {
 }
 
 void Saves::sync() {
-	const Ref<PlayerSaves> saves = player_saves();
-	if (saves.is_valid()) {
-		saves->sync();
-	}
+	Purr::get_singleton()->sync();
+}
+
+bool Saves::is_ready() const {
+	Purr::get_singleton()->ensure();
+	return Purr::get_singleton()->is_ready();
+}
+
+bool Saves::has_pending_uploads() const {
+	Purr::get_singleton()->ensure();
+	return Purr::get_singleton()->has_pending();
 }
 
 PlayerSaves::Backend Saves::get_backend() const {
@@ -66,6 +71,9 @@ void Saves::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("sync"), &Saves::sync);
 	ClassDB::bind_method(D_METHOD("get_backend"), &Saves::get_backend);
 
+	ClassDB::bind_method(D_METHOD("is_ready"), &Saves::is_ready);
+	ClassDB::bind_method(D_METHOD("has_pending_uploads"), &Saves::has_pending_uploads);
+	ADD_SIGNAL(MethodInfo("sync_finished", PropertyInfo(Variant::BOOL, "ok")));
 	ADD_SIGNAL(MethodInfo("synced", PropertyInfo(Variant::STRING, "slot")));
 	ADD_SIGNAL(MethodInfo("conflict", PropertyInfo(Variant::STRING, "slot"), PropertyInfo(Variant::DICTIONARY, "local_summary"), PropertyInfo(Variant::DICTIONARY, "remote_summary")));
 }

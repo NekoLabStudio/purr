@@ -14,7 +14,6 @@ $MusicSlider.value_changed.connect(func(value): Options.set_value("audio/music_v
 | `display/window_mode` | `"windowed"`, `"fullscreen"` or `"exclusive_fullscreen"` |
 | `display/vsync` | `true` or `false` |
 | `display/max_fps` | 0 (no cap) to 1000 |
-| `privacy/send_crash_reports` | `true` once the player agrees to send [crash reports](crash-reports.md#sending-them); `false` until then |
 | `display/graphics_tier` | `"ultra"`, `"high"`, `"medium"` or `"low"`: see [Graphics settings](/modules/graphics/) |
 | `audio/<bus>_volume` | 0 to 1, one for each audio bus: `audio/master_volume`, `audio/music_volume` |
 
