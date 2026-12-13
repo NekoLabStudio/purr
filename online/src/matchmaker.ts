@@ -12,6 +12,7 @@
 // (closing it here could lose the message on the way); sockets left open are closed later.
 
 import { DurableObject } from "cloudflare:workers";
+import { socketPair } from "./socket_pair";
 import type { Env } from "./env";
 import { randomCode } from "./crypto";
 
@@ -58,14 +59,14 @@ export class Matchmaker extends DurableObject<Env> {
 			since: Date.now(),
 			location: parseLocation(request.headers.get("x-location")),
 		};
-		const [client, server] = Object.values(new WebSocketPair());
+		const { server, upgrade } = socketPair(this.env);
 		this.ctx.acceptWebSocket(server);
 		server.serializeAttachment(player);
 		server.send(JSON.stringify({ type: "waiting", players: this.waiting().length }));
 		// Matching runs from the alarm, just after this answer, so a player matched straight away
 		// has their connection open before the lobby's code is sent and the socket closed.
 		await this.ctx.storage.setAlarm(Date.now() + 50);
-		return new Response(null, { status: 101, webSocket: client });
+		return upgrade();
 	}
 
 	async webSocketMessage(): Promise<void> {

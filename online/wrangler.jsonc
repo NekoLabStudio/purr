@@ -45,7 +45,7 @@
 		// Stats changes (a game sends them every few minutes), per account.
 		{ "name": "STATS_LIMITER", "namespace_id": "1010", "simple": { "limit": 10, "period": 60 } }
 	],
-	"triggers": { "crons": ["17 4 * * *"] },
+	"triggers": { "crons": ["17 4 * * *", "7 * * * *"] },
 	"vars": {
 		// Each game this deployment serves, by the id games send. name for emails, steam_app_id for
 		// Steam sign-in, bundle_ids for Game Center's, play_games: true for Google Play Games' (its

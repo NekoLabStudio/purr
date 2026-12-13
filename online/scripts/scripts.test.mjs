@@ -181,6 +181,10 @@ test("setup, in a dry run with scripted answers, runs the right commands", () =>
 		assert.match(out, /would run: npx wrangler deploy/);
 		assert.match(out, /would run: npx wrangler secret bulk \(with input\)/);
 		assert.match(out, /set online\/url to that address and online\/game to its ID \(night-drive\)/);
+		const web = spawnSync("node", ["scripts/setup.mjs", "--dry-run"], { cwd: copy, encoding: "utf8", env: { ...process.env, PURR_SCRIPT_ANSWERS: JSON.stringify({ ...answers, admin_email: "owner@example.org", web: "y" }) } });
+		assert.equal(web.status, 0, web.stderr);
+		assert.match(web.stdout, /register your passkey/);
+		assert.doesNotMatch(web.stdout, /owner@example.org/);
 		// A dry run changes nothing.
 		assert.equal(readFileSync(join(copy, "wrangler.jsonc"), "utf8"), wranglerConfig);
 	} finally {

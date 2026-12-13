@@ -3,6 +3,9 @@
 // listed here; the protocol is in README.md.
 
 import type { Env, GameSettings } from "./env";
+import { runBackup } from "./backups";
+import { portal } from "./portal";
+import { configured } from "./portal/settings";
 import { DEFAULT_NAME, chooseDisplayName, deleteAccount, findAccount, markTestPlayer } from "./accounts";
 import { cleanUp } from "./cleanup";
 import { receiveCrashReport } from "./crash_reports";
@@ -36,11 +39,14 @@ export { Matchmaker } from "./matchmaker";
 const MAX_NAME = 64;
 
 export default {
-	async fetch(request: Request, env: Env): Promise<Response> {
+	async fetch(request: Request, env: Env, ctx?: Pick<ExecutionContext, "waitUntil">): Promise<Response> {
 		let response: Response;
 		try {
+			const deployment = env;
+			env = await configured(env);
 			checkClientVersion(env, request);
-			response = await route(request, env);
+			const path = new URL(request.url).pathname;
+			response = path === "/" || path.startsWith("/portal/") ? await portal(request, env, deployment, ctx) : await route(request, env);
 		} catch (error) {
 			if (error instanceof HttpError) {
 				response = errorResponse(error);
@@ -54,11 +60,22 @@ export default {
 		if (response.status !== 101) {
 			response = new Response(response.body, response);
 			response.headers.set("x-purr-protocol", String(PROTOCOL));
+			response.headers.set("x-content-type-options", "nosniff");
+			if (!response.headers.has("cache-control")) response.headers.set("cache-control", "no-store");
+			const publicPage = env.PLAYER_PORTAL !== false && env.INDEX_PLAYER_PORTAL === true && request.method === "GET" &&
+				new URL(request.url).pathname === "/" && !request.headers.has("cookie") && response.status === 200;
+			if (!publicPage) response.headers.set("x-robots-tag", "noindex, nofollow");
 		}
 		return response;
 	},
 
-	async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+	async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+		// Backups have a separate invocation so they cannot consume the daily cleanup budget.
+		if (controller.cron === "7 * * * *") {
+			await runBackup(env);
+			return;
+		}
+		env = await configured(env);
 		await cleanUp(env);
 		try {
 			await sendModerationDigest(env);

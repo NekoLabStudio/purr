@@ -40,6 +40,8 @@
 //                             migrate hosts end the session instead)
 
 import { DurableObject } from "cloudflare:workers";
+import { configured } from "./portal/settings";
+import { socketPair } from "./socket_pair";
 import type { Env } from "./env";
 import { block, recordCheatKick, report } from "./moderation";
 import { recordResult } from "./ratings";
@@ -156,15 +158,15 @@ export class Lobby extends DurableObject<Env> {
 
 		// The player takes their place before anything is awaited, so joins at the same moment are
 		// checked against each other (D1 and fetch let other requests in while they wait).
-		const [client, server] = Object.values(new WebSocketPair());
+		const { server, upgrade } = socketPair(this.env);
 		this.ctx.acceptWebSocket(server);
 		server.serializeAttachment(member);
 		const ranked = Boolean(await this.ctx.storage.get<string>("mode"));
 		const ice = turn ? await this.iceServers(accountId, request.headers.get("x-renews") === "1") : { servers: STUN_ONLY, usernames: [], expires_in: 0 };
 		const current = server.deserializeAttachment() as Member;
 		if (current.gone) {
-			this.ctx.waitUntil(revokeCredentials(this.env, ice.usernames));
-			return new Response(null, { status: 101, webSocket: client });
+			this.ctx.waitUntil(configured(this.env).then(env => revokeCredentials(env, ice.usernames)));
+			return upgrade();
 		}
 		current.turn_usernames = ice.usernames;
 		current.pending = false;
@@ -172,14 +174,14 @@ export class Lobby extends DurableObject<Env> {
 		const others = this.members().filter((each) => each.peer_id !== current.peer_id);
 		server.send(JSON.stringify({ type: "welcome", peer_id: current.peer_id, members: others.map(publicMember), ranked, ice_servers: ice.servers, ice_expires_in: ice.expires_in }));
 		this.broadcast({ type: "joined", ...publicMember(current) }, server);
-		return new Response(null, { status: 101, webSocket: client });
+		return upgrade();
 	}
 
 	// TURN credentials for a player joining or renewing; if the TURN service can't be reached, they
 	// still join and connect directly where they can.
 	private async iceServers(accountId: string, renews: boolean): Promise<IceServers> {
 		try {
-			return await iceServers(this.env, accountId, renews);
+			return await iceServers(await configured(this.env), accountId, renews);
 		} catch {
 			console.error("Couldn't get TURN credentials for a player in a lobby");
 			return { servers: STUN_ONLY, usernames: [], expires_in: 0 };
@@ -197,7 +199,7 @@ export class Lobby extends DurableObject<Env> {
 		// The socket's attachment may have changed while waiting (a kick): read it again.
 		const current = socket.deserializeAttachment() as Member;
 		if (current.gone) {
-			this.ctx.waitUntil(revokeCredentials(this.env, ice.usernames));
+			this.ctx.waitUntil(configured(this.env).then(env => revokeCredentials(env, ice.usernames)));
 			return;
 		}
 		current.turn_usernames = [...current.turn_usernames, ...ice.usernames].slice(-MAX_TURN_USERNAMES);
@@ -241,7 +243,7 @@ export class Lobby extends DurableObject<Env> {
 		} else if (parsed.type === "kick" && isHost && target && targetMember && targetMember.peer_id !== 1) {
 			await this.kick(target, targetMember);
 		} else if (parsed.type === "report" && targetMember) {
-			await report(this.env, game, sender.account_id, targetMember.account_id, parsed.reason, parsed.details);
+			await report(await configured(this.env), game, sender.account_id, targetMember.account_id, parsed.reason, parsed.details);
 		} else if (parsed.type === "block" && targetMember) {
 			await block(this.env, sender.account_id, targetMember.account_id);
 		} else if (parsed.type === "result" && Array.isArray(parsed.ranking)) {
@@ -297,7 +299,7 @@ export class Lobby extends DurableObject<Env> {
 		if (accounts.includes(undefined) || unique.size !== accounts.length || unique.size < 2 || unique.size !== everyone.size) {
 			return;
 		}
-		const agreement = this.env.GAMES[game]?.ranked_agreement ?? "majority";
+		const agreement = (await configured(this.env)).GAMES[game]?.ranked_agreement ?? "majority";
 		if (agreement === "host" && !isHost) {
 			return;
 		}
@@ -363,11 +365,12 @@ export class Lobby extends DurableObject<Env> {
 		confirmed.push(key);
 		await this.ctx.storage.put("confirmed_flags", confirmed);
 		await this.ctx.storage.put("contested", true);
-		if (this.env.GAMES[game]?.report_failed_checks !== false) {
-			await report(this.env, game, [...flaggers][0], target.account_id, "cheating", `Flagged by ${flaggers.size} other players: ${reason}.`, true);
+		const env = await configured(this.env);
+		if (env.GAMES[game]?.report_failed_checks !== false) {
+			await report(env, game, [...flaggers][0], target.account_id, "cheating", `Flagged by ${flaggers.size} other players: ${reason}.`, true);
 		}
 		this.broadcastAll({ type: "flagged", peer_id: target.peer_id, reason });
-		if (this.env.GAMES[game]?.kick_cheaters) {
+		if (env.GAMES[game]?.kick_cheaters) {
 			await this.kickAccount(target.account_id);
 		}
 	}
@@ -377,7 +380,7 @@ export class Lobby extends DurableObject<Env> {
 			const member = socket.deserializeAttachment() as Member;
 			if (member.account_id === accountId && !member.gone) {
 				await this.kick(socket, member, true);
-				await recordCheatKick(this.env, accountId, (await this.ctx.storage.get<string>("game")) ?? "");
+				await recordCheatKick(await configured(this.env), accountId, (await this.ctx.storage.get<string>("game")) ?? "");
 				return;
 			}
 		}
@@ -407,14 +410,15 @@ export class Lobby extends DurableObject<Env> {
 			if (!agreed) {
 				await this.ctx.storage.put("contested", true);
 			}
-			if (disagreeingAccounts.length > 0 && this.env.GAMES[game]?.report_failed_checks !== false) {
+			const settings = disagreeingAccounts.length ? await configured(this.env) : null;
+			if (settings && settings.GAMES[game]?.report_failed_checks !== false) {
 				const reporter = accounts.find((account) => !disagreeingAccounts.includes(account))!;
 				for (const account of disagreeingAccounts) {
-					await report(this.env, game, reporter, account, "cheating", `Disagreed with the other players on the check "${name}".`, true);
+					await report(settings, game, reporter, account, "cheating", `Disagreed with the other players on the check "${name}".`, true);
 				}
 			}
 			this.broadcastAll({ type: "check_result", name, agreed, disagreeing });
-			if (this.env.GAMES[game]?.kick_cheaters) {
+			if (settings?.GAMES[game]?.kick_cheaters) {
 				for (const account of disagreeingAccounts) {
 					await this.kickAccount(account);
 				}
@@ -443,7 +447,8 @@ export class Lobby extends DurableObject<Env> {
 		const member = socket.deserializeAttachment() as Member;
 		// The others drop this player's connections now anyway: their TURN credentials go too.
 		if (member.turn_usernames?.length) {
-			this.ctx.waitUntil(revokeCredentials(this.env, member.turn_usernames));
+			const usernames = member.turn_usernames;
+			this.ctx.waitUntil(configured(this.env).then(env => revokeCredentials(env, usernames)));
 			member.turn_usernames = [];
 			socket.serializeAttachment(member);
 		}

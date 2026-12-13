@@ -6,28 +6,34 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "vitest run && node --test scripts/*.test.mjs",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && tsc -p standalone",
     "setup": "node scripts/setup.mjs",
     "configure": "node scripts/configure.mjs",
     "update": "node scripts/update.mjs",
     "moderate": "node scripts/moderate.mjs",
-		"crashes": "node scripts/crashes.mjs",
-		"live-config": "node scripts/live_config.mjs",
-		"feedback": "node scripts/feedback.mjs"
+    "crashes": "node scripts/crashes.mjs",
+    "live-config": "node scripts/live_config.mjs",
+    "feedback": "node scripts/feedback.mjs",
+    "build:binary": "bun standalone/build.ts",
+    "test:binary": "npm run build:binary && node --test standalone/test.mjs",
+    "restore:worker": "bun standalone/restore-worker.ts"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.3",
     "@cloudflare/workers-types": "^5.20261202.1",
     "@peculiar/x509": "^3.1.0",
+    "@types/bun": "^1.4.5",
     "@types/node": "^26.6.11",
     "jsonc-parser": "^3.3.1",
-    "reflect-metadata": "^0.2.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.171.0"
   },
   "dependencies": {
     "@peculiar/asn1-schema": "^3.1.0",
-    "@peculiar/asn1-x509": "^3.1.0"
+    "@peculiar/asn1-x509": "^3.1.0",
+    "@simplewebauthn/server": "^14.1.0",
+    "aws4fetch": "^1.0.20",
+    "reflect-metadata": "^0.2.2"
   }
 }

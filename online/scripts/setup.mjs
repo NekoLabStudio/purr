@@ -40,18 +40,26 @@ async function main() {
 		changes.set(["vars", "GAMES"], {}, "Games");
 	}
 	say();
-	say("The games this instance serves. Each game sends its ID (online/game in its project).");
-	do {
-		const known = Object.keys(changes.get(["vars", "GAMES"]) ?? {});
-		const id = slug(ask("game_id", known.length > 0 ? `Game ID (Enter to keep ${known.join(", ")} as they are)` : "Game ID", known.length === 0 ? "my-game" : ""));
-		if (!id) {
-			break;
-		}
-		editGame(changes, id, { more: false });
-	} while (!isScripted && confirm("more_games", "Add or change another game?", false));
+	if (!changes.hasSecret("ADMIN_EMAIL")) {
+		const admin = ask("admin_email", "First administrator email (Enter to leave administration disabled)").trim();
+		if (admin && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(admin)) throw new Error("Invalid administrator email.");
+		if (admin) changes.setSecret("ADMIN_EMAIL", admin);
+	}
+	const web = changes.hasSecret("ADMIN_EMAIL") && confirm("web", "Set up games and TURN in the browser?", true);
+	if (!web) {
+		say("The games this instance serves. Each game sends its ID (online/game in its project).");
+		do {
+			const known = Object.keys(changes.get(["vars", "GAMES"]) ?? {});
+			const id = slug(ask("game_id", known.length > 0 ? `Game ID (Enter to keep ${known.join(", ")} as they are)` : "Game ID", known.length === 0 ? "my-game" : ""));
+			if (!id) {
+				break;
+			}
+			editGame(changes, id, { more: false });
+		} while (!isScripted && confirm("more_games", "Add or change another game?", false));
+	}
 	const games = Object.keys(changes.get(["vars", "GAMES"]) ?? {});
 	editEmail(changes, `${changes.get(["vars", "GAMES", games[0], "name"]) ?? "Purr"} <noreply@example.com>`);
-	editTurn(changes);
+	if (!web) editTurn(changes);
 
 	// 3. The database and the saves bucket. Wrangler is told not to add them to wrangler.jsonc
 	// itself: it would add second bindings beside the ones setup fills in.
@@ -106,6 +114,9 @@ async function main() {
 		identitySecret = randomBytes(32).toString("base64url");
 		secrets.IDENTITY_SECRET = identitySecret;
 	}
+	if (!changes.hasSecret("PORTAL_SECRET") && !changes.hasSecret("SESSION_SECRET")) {
+		secrets.PORTAL_SECRET = randomBytes(32).toString("base64url");
+	}
 	if (!changes.hasSecret("SESSION_SECRET")) {
 		secrets.SESSION_SECRET = randomBytes(32).toString("base64url");
 	}
@@ -132,7 +143,8 @@ async function main() {
 	if (url) {
 		say(`The service is at ${url}`);
 	}
-	say(`In each game's project, set online/url to that address and online/game to its ID (${games.join(", ")}).`);
+	if (web) say("Open the service in your browser, choose Staff sign-in, then First time here? and register your passkey. Add a game under Games.");
+	if (games.length) say(`In each game's project, set online/url to that address and online/game to its ID (${games.join(", ")}).`);
 	if (identitySecret) {
 		say();
 		say("Keep this identity secret somewhere safe, such as a password manager. If it's ever lost,");

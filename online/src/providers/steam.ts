@@ -34,7 +34,7 @@ async function verifyTicketForApp(apiKey: string | undefined, appId: number, tic
 	url.searchParams.set("appid", String(appId));
 	url.searchParams.set("ticket", ticket);
 	url.searchParams.set("identity", STEAM_TICKET_IDENTITY);
-	const response = await fetch(url);
+	const response = await fetch(url, { redirect: "manual" });
 	if (!response.ok) {
 		throw new HttpError(502, "provider_unavailable", `Steam answered ${response.status}.`);
 	}
@@ -62,7 +62,7 @@ export async function steamOwnsAny(apiKey: string | undefined, steamId: string, 
 		url.searchParams.set("key", apiKey);
 		url.searchParams.set("steamid", steamId);
 		url.searchParams.set("appid", String(appId));
-		const response = await fetch(url);
+		const response = await fetch(url, { redirect: "manual" });
 		if (!response.ok) {
 			throw new HttpError(502, "provider_unavailable", `Steam answered ${response.status}.`);
 		}

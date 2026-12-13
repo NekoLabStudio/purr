@@ -21,6 +21,9 @@ export const MAX_ACCOUNTS_PER_RUN = 200;
 
 export async function cleanUp(env: Env): Promise<{ grants: number; accounts: number; codes: number }> {
 	const time = now();
+	await env.DB.prepare("DELETE FROM portal_sessions WHERE expires <= ?").bind(time).run();
+	await env.DB.prepare("DELETE FROM portal_challenges WHERE expires <= ?").bind(time).run();
+	await env.DB.prepare("DELETE FROM email_events WHERE at <= ?").bind(time - DAY).run();
 	const grants = await env.DB.prepare("DELETE FROM device_grants WHERE last_used_at < ?").bind(time - env.DEVICE_GRANT_DAYS * DAY).run();
 	const codes = await env.DB.prepare("DELETE FROM email_codes WHERE expires_at <= ?").bind(time).run();
 	// Reports are for the operator to act on soon; after 90 days they go.

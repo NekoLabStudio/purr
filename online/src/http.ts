@@ -19,9 +19,31 @@ export function errorResponse(error: HttpError): Response {
 	return json({ error: error.code, message: error.message, ...error.extra }, error.status);
 }
 
+// Limit the actual stream too, including requests without a Content-Length.
+export async function boundedBody(request: Request, limit: number) {
+	const tooLarge = new HttpError(413, "too_large", "Request body too large.");
+	if (Number(request.headers.get("content-length")) > limit) throw tooLarge;
+	const reader = request.body?.getReader();
+	const chunks: Uint8Array<ArrayBuffer>[] = [];
+	let size = 0;
+	while (reader) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.byteLength;
+		if (size > limit) {
+			void reader.cancel().catch(() => {});
+			throw tooLarge;
+		}
+		chunks.push(new Uint8Array(value));
+	}
+	return new Response(new Blob(chunks), { headers: { "content-type": request.headers.get("content-type") ?? "" } });
+}
+
 export async function readJson(request: Request): Promise<Record<string, unknown>> {
+	// Allow a full 64 KiB crash report even when JSON escapes every character.
+	const data = await boundedBody(request, 512 * 1024);
 	try {
-		const body = await request.json();
+		const body = await data.json();
 		if (body && typeof body === "object" && !Array.isArray(body)) {
 			return body as Record<string, unknown>;
 		}

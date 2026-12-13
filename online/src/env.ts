@@ -52,6 +52,9 @@ export interface GameSettings {
 }
 
 export interface Env {
+	openSocket?: () => { server: WebSocket; upgrade: () => Response };
+	ADMIN_EMAIL?: string;
+	PORTAL_SECRET?: string;
 	DB: D1Database;
 	SAVES: R2Bucket;
 	LOBBIES: DurableObjectNamespace<Lobby>;
@@ -80,6 +83,10 @@ export interface Env {
 	// players (each with an account at least min_reporter_age_days old) within within_days ban the
 	// player (ban_days, as AUTO_BAN's) or reset their display name. Each rule is optional.
 	REPORT_RULES?: { ban?: ReportRule & { ban_days: (number | null)[] }; rename?: ReportRule };
+	PLAYER_PORTAL?: boolean;
+	INDEX_PLAYER_PORTAL?: boolean;
+	MAX_PLAYER_EMAILS_PER_HOUR?: number;
+	MAX_PLAYER_EMAILS_PER_DAY?: number;
 	EMAIL_DRIVER: string;
 	EMAIL_FROM: string;
 	// Where the daily list of reported players goes; no list without it.

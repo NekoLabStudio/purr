@@ -18,9 +18,16 @@ export interface Rendered {
 	html: string;
 }
 
+let bundledTemplates: Record<string, string> | undefined;
+export function useTemplates(files: Record<string, string>) { bundledTemplates = files; }
+
 // A template module by path. The path is a plain variable on purpose: the bundler leaves the
 // import alone, and the runtime finds the file among the uploaded templates.
 function importTemplate(path: string): Promise<{ default: string }> {
+	if (bundledTemplates) {
+		if (!Object.hasOwn(bundledTemplates, path)) throw new Error("Missing template");
+		return Promise.resolve({ default: bundledTemplates[path] });
+	}
 	const specifier = `./email-templates/${path}`;
 	return import(/* @vite-ignore */ specifier);
 }

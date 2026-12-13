@@ -86,6 +86,17 @@ export const positional = args.filter((arg, index) => !arg.startsWith("--") && a
 // Runs SQL on the database, returning each statement's rows. Wrangler can't bind values, so only
 // checked IDs, numbers and quoted text (see quote) ever go into a statement.
 export function sql(statement, pretend = "[]") {
+	if (local && !persistTo && process.env.PURR_DATA && !dryRun) {
+		const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+		const db = new DatabaseSync(process.env.PURR_DATA + "/online.sqlite", { open: false });
+		if (!existsSync(process.env.PURR_DATA + "/online.sqlite")) throw new Error("Standalone database not found.");
+		db.open();
+		try {
+			if (/^SELECT/i.test(statement.trim())) return [db.prepare(statement).all()];
+			db.exec("BEGIN IMMEDIATE; " + statement + "; COMMIT");
+			return [[]];
+		} finally { db.close(); }
+	}
 	const target = local ? ["--local", ...(persistTo ? ["--persist-to", persistTo] : [])] : ["--remote"];
 	const out = run(wrangler("d1", "execute", databaseName(), ...target, "--json", "--yes", "--command", statement), { capture: true, pretend });
 	return JSON.parse(out).map((result) => result.results ?? []);

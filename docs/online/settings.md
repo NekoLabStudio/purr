@@ -1,6 +1,8 @@
 # Settings
 
-Change an instance's settings from its folder:
+Open the [account website](getting-started.md#staff-sign-in) to change games, integrations and service settings. Saved changes take effect on the next request and survive deployments. A game edited here overrides that game’s deployment settings. Removing it disables access even if it still appears in the deployment. The service settings form saves its own set of overrides. Use **Restore deployment settings** under **Integrations** to remove the web credentials and use the host’s again.
+
+Infrastructure, Cloudflare rate limit bindings and key rotation stay with the deployment operator. To change the underlying Worker settings from its folder, run
 
 ```sh
 npm run configure
@@ -10,12 +12,22 @@ This shows a menu of what you can change: your games and their sign-ins (Steam, 
 
 You can also edit `wrangler.jsonc` yourself and deploy with `npx wrangler deploy`. Every setting is listed below.
 
+## Website access
+
+In **Settings**, set **Player website** to **Disabled** to send visitors to staff sign-in. Saving this signs players out of the website and stops web requests for player codes. Staff sign-in, enrolment, in-game registration and game sessions continue. Re-enable it here to let players sign in again.
+
+By default the service returns `X-Robots-Tag: noindex, nofollow`. **Allow search engines to index the public player sign-in page** lifts that restriction only on the public home page while the player website is enabled. The other pages and API keep the restriction. Crawlers may ignore these instructions. Access to private pages always requires authentication.
+
 ## The instance's settings
 
 All in `vars` in `wrangler.jsonc`:
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `PLAYER_PORTAL` | `true` | Enable the player website |
+| `INDEX_PLAYER_PORTAL` | `false` | Allow indexing the public player sign-in page |
+| `MAX_PLAYER_EMAILS_PER_HOUR` | 30 | Player and guest code deliveries across the instance in a rolling hour |
+| `MAX_PLAYER_EMAILS_PER_DAY` | 100 | The same limit over 24 hours |
 | `EMAIL_DRIVER` | `cloudflare` | How codes are emailed (see [Email](email.md)) |
 | `EMAIL_FROM` | | The sender of those emails, `"Name <address>"` |
 | `INACTIVE_ACCOUNT_DAYS` | 730 | Accounts unused this long are deleted, with their saves |
