@@ -609,6 +609,7 @@ def docs_nav_groups() -> list[tuple[str, list[tuple[str, str]]]]:
                 ("online/settings", "online/settings.md"),
                 ("online/email", "online/email.md"),
                 ("online/secrets", "online/secrets.md"),
+                ("online/backups", "online/backups.md"),
                 ("online/turn", "online/turn.md"),
                 ("online/ownership", "online/ownership.md"),
                 ("online/updating", "online/updating.md"),

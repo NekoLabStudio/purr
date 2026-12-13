@@ -1,9 +1,11 @@
 # Secrets
 
-Secrets are kept by Cloudflare, never in `wrangler.jsonc`. `npm run setup` generates the two every instance needs and `npm run configure` sets the rest; by hand, `npx wrangler secret put <NAME>` asks for each value. Secrets are never shown again once set.
+Worker deployment secrets are kept by Cloudflare, never in `wrangler.jsonc`. `npm run setup` generates the two every instance needs and `npm run configure` sets the rest; by hand, `npx wrangler secret put <NAME>` asks for each value. Secrets are never shown again once set.
 
 | Secret | For |
 |---|---|
+| `ADMIN_EMAIL` | Address eligible to enrol the first staff passkey. Changing it does not remove an enrolled owner |
+| `PORTAL_SECRET` | Key for staff address hashes and encrypted integration overrides. Generated for new instances |
 | `IDENTITY_SECRET` | Keying the hashes of email addresses and platform IDs (see below). Required |
 | `SESSION_SECRET` | Signing sign-in tokens and keying email codes (see below). Required |
 | `SMTP2GO_API_KEY` | Sending codes through SMTP2GO (`EMAIL_DRIVER` `smtp2go`) |
@@ -22,4 +24,8 @@ To replace it, use Rotate the identity secret in `npm run configure`. It asks fo
 
 ## Session secret
 
-`SESSION_SECRET` signs sign-in tokens and keys the email codes. Replacing it signs everyone out (games sign in again on their own) and voids codes waiting to be used; nothing else is lost. Replace it straight away if it may have leaked.
+`SESSION_SECRET` signs sign-in tokens and keys the email codes. Replacing it signs everyone out (games sign in again on their own) and voids codes waiting to be used. Replace it straight away if it may have leaked.
+
+## Website credentials
+
+**Integrations** never displays stored credentials. It encrypts web overrides in the database using a key derived from `PORTAL_SECRET`. Keep that secret with the database backup. On an upgraded instance without it, the service uses `SESSION_SECRET` instead. Set a separate `PORTAL_SECRET` before enrolment to allow independent rotation. Changing the portal key invalidates pending invitations, encrypted overrides and the [backup destination](backups.md). Keep the original recovery file for earlier snapshots. Restore the deployment settings, enter the credentials again and reissue outstanding invitations. Registered passkeys still work.

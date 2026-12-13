@@ -9,6 +9,7 @@ export async function sendWithSmtp2go(env: Env, email: Email): Promise<void> {
 		throw new Error("SMTP2GO_API_KEY isn't set.");
 	}
 	const response = await fetch(`${env.SMTP2GO_API_URL || "https://api.smtp2go.com/v3"}/email/send`, {
+		redirect: "manual",
 		method: "POST",
 		headers: { "content-type": "application/json", accept: "application/json", "x-smtp2go-api-key": env.SMTP2GO_API_KEY },
 		body: JSON.stringify({ sender: env.EMAIL_FROM, to: [email.to], subject: email.subject, text_body: email.text, html_body: email.html }),

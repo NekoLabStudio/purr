@@ -16,6 +16,8 @@ Set the secrets (each command asks for the value):
 ```sh
 npx wrangler secret put IDENTITY_SECRET     # a long random string; see Secrets
 npx wrangler secret put SESSION_SECRET      # another long random string
+npx wrangler secret put PORTAL_SECRET       # a separate long random string
+npx wrangler secret put ADMIN_EMAIL         # address for first staff enrolment
 ```
 
 Set the optional ones for the sign-ins, email and TURN you use (see [Secrets](secrets.md)).

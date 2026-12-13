@@ -59,10 +59,13 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Type-check
-        run: npx tsc --noEmit
+        run: npm run check
 
       - name: Test
         run: npm test
+
+      - name: Test the standalone executable
+        run: npm exec --yes --package=bun@1.4.5 -- npm run test:binary
 
   docs:
     name: Docs

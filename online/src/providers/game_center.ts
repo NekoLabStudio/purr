@@ -25,11 +25,11 @@ export interface GameCenterProof {
 	bundleId: string;
 }
 
-function base64(text: string): Uint8Array {
+function base64(text: string): Uint8Array<ArrayBuffer> {
 	return fromBase64url(text.replaceAll("+", "-").replaceAll("/", "_"));
 }
 
-export function signedData(proof: GameCenterProof): Uint8Array {
+export function signedData(proof: GameCenterProof): Uint8Array<ArrayBuffer> {
 	const encoder = new TextEncoder();
 	const player = encoder.encode(proof.teamPlayerId);
 	const bundle = encoder.encode(proof.bundleId);

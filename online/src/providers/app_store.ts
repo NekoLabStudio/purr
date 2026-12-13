@@ -40,12 +40,12 @@ function invalid(message: string): HttpError {
 	return new HttpError(401, "invalid_proof", message);
 }
 
-function base64(text: string): Uint8Array {
+function base64(text: string): Uint8Array<ArrayBuffer> {
 	return fromBase64url(text.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, ""));
 }
 
 // The bytes of a DER element's first child (a certificate's tbsCertificate, as signed).
-function firstChild(der: Uint8Array): Uint8Array {
+function firstChild(der: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
 	const lengthAt = (offset: number): [number, number] => {
 		const first = der[offset];
 		if (first < 0x80) {
@@ -65,7 +65,7 @@ function firstChild(der: Uint8Array): Uint8Array {
 }
 
 // An ECDSA signature as DER (SEQUENCE of two INTEGERs) to the r and s WebCrypto takes.
-function rawSignature(der: Uint8Array, size: number): Uint8Array {
+function rawSignature(der: Uint8Array<ArrayBuffer>, size: number): Uint8Array<ArrayBuffer> {
 	const raw = new Uint8Array(size * 2);
 	let offset = 2;
 	if (der[1] & 0x80) {
@@ -100,7 +100,7 @@ async function publicKey(certificate: Certificate): Promise<{ key: CryptoKey; si
 	return { key, size: curve.size };
 }
 
-async function signedBy(der: Uint8Array, certificate: Certificate, issuer: Certificate): Promise<boolean> {
+async function signedBy(der: Uint8Array<ArrayBuffer>, certificate: Certificate, issuer: Certificate): Promise<boolean> {
 	const hash = Object.hasOwn(HASHES, certificate.signatureAlgorithm.algorithm) ? HASHES[certificate.signatureAlgorithm.algorithm] : undefined;
 	if (!hash) {
 		return false;
@@ -150,8 +150,8 @@ export async function verifyAppTransaction(jws: string, root = APPLE_ROOT_CA_G3)
 	if (header.alg !== "ES256" || !Array.isArray(header.x5c) || header.x5c.length !== 3) {
 		throw invalid("The AppTransaction isn't signed the way the App Store signs.");
 	}
-	let leafDer: Uint8Array;
-	let intermediateDer: Uint8Array;
+	let leafDer: Uint8Array<ArrayBuffer>;
+	let intermediateDer: Uint8Array<ArrayBuffer>;
 	let leaf: Certificate;
 	let intermediate: Certificate;
 	let rootCertificate: Certificate;

@@ -67,6 +67,7 @@ async function accessToken(account: ServiceAccount): Promise<string> {
 	})}`;
 	const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned));
 	const response = await fetch("https://oauth2.googleapis.com/token", {
+		redirect: "manual",
 		method: "POST",
 		headers: { "content-type": "application/x-www-form-urlencoded" },
 		body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${unsigned}.${base64url(signature)}` }),
@@ -88,6 +89,7 @@ export async function decodeIntegrityToken(serviceAccountJson: string | undefine
 	}
 	const account = serviceAccount(serviceAccountJson);
 	const response = await fetch(`https://playintegrity.googleapis.com/v1/${encodeURIComponent(packageName)}:decodeIntegrityToken`, {
+		redirect: "manual",
 		method: "POST",
 		headers: { authorization: `Bearer ${await accessToken(account)}`, "content-type": "application/json" },
 		body: JSON.stringify({ integrity_token: token }),

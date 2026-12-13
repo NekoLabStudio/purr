@@ -5,6 +5,16 @@ The notes for the next release: everything below is in `main` and ships
 together when the version is tagged.
 <!-- unreleased-intro-end -->
 
+## Online services
+
+Cloudflare Workers remain the default. You can also [build a standalone server](../online/getting-started.md) with Bun. Existing games keep the same protocol.
+
+- Before deploying an existing Worker, apply migrations `0010_portal.sql`, `0011_backups.sql` and `0012_email_budget.sql`. Use Node.js 22 or later for setup. Set `ADMIN_EMAIL` and register the owner’s passkey on the final HTTPS hostname.
+- The [player website](../online/settings.md#website-access) is enabled by default with search indexing off. Players can review linked accounts, forget devices and delete their account. Website sign-in only emails players who have already linked an address in a game.
+- Staff use separate passkey accounts with role-based access. Administrators can manage games, moderation, integrations, branding and the logo from the website. Web settings override deployment defaults. Disable the player website for staff-only access.
+- Review [email limits](../online/email.md#delivery-limits) before rollout. All games, guest codes and the player website share a default allowance of 30 emails per hour and 100 per day.
+- Schedule [encrypted backups](../online/backups.md) of player data, settings and service secrets to an S3-compatible bucket. Keep the owner’s recovery file offline. Existing Workers need the extra `7 * * * *` cron trigger alongside daily maintenance.
+
 ## Forward+ lighting
 
 Existing projects keep their lighting settings. Three new options are

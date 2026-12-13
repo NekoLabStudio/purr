@@ -15,7 +15,7 @@ export function base64url(bytes: ArrayBuffer | Uint8Array): string {
 	return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
-export function fromBase64url(text: string): Uint8Array {
+export function fromBase64url(text: string): Uint8Array<ArrayBuffer> {
 	const padded = text.replaceAll("-", "+").replaceAll("_", "/") + "===".slice((text.length + 3) % 4);
 	return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
 }

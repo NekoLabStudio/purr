@@ -60,6 +60,7 @@ export async function iceServers(env: Env, accountId: string, renews = true): Pr
 	}
 	if (env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN) {
 		const response = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
+			redirect: "manual",
 			method: "POST",
 			headers: { authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, "content-type": "application/json" },
 			body: JSON.stringify({ ttl: lifetime }),
@@ -97,6 +98,7 @@ export async function revokeCredentials(env: Env, usernames: string[]): Promise<
 	for (const username of usernames) {
 		try {
 			const response = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/${encodeURIComponent(username)}/revoke`, {
+				redirect: "manual",
 				method: "POST",
 				headers: { authorization: `Bearer ${env.TURN_KEY_API_TOKEN}` },
 			});

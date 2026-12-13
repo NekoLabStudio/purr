@@ -6,7 +6,7 @@
 #
 # It downloads the online services from Purr's newest stable release (PURR_VERSION=v1.2.3 picks
 # another), installs them and runs their setup, which asks a few questions and deploys them to
-# your Cloudflare account. You need Node.js 20 or later and git.
+# your Cloudflare account. You need Node.js 22 or later and git.
 set -eu
 
 fail() {
@@ -15,9 +15,9 @@ fail() {
 }
 
 for tool in node npm git curl tar; do
-	command -v "$tool" >/dev/null 2>&1 || fail "$tool is missing. Install Node.js 20 or later (https://nodejs.org) and git, then run this again."
+	command -v "$tool" >/dev/null 2>&1 || fail "$tool is missing. Install Node.js 22 or later (https://nodejs.org) and git, then run this again."
 done
-node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0 : 1)' || fail "Node.js 20 or later is needed (this is $(node --version))."
+node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 22 ? 0 : 1)' || fail "Node.js 22 or later is needed (this is $(node --version))."
 if [ -n "$(ls -A | grep -v -e '^\.git$' -e '^\.DS_Store$' || true)" ]; then
 	fail "Run this in an empty folder: the online services' files go straight into it."
 fi

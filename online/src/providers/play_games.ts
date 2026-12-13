@@ -27,6 +27,7 @@ export function playGamesClient(clientsJson: string | undefined, game: string): 
 
 export async function verifyPlayGames(client: PlayGamesClient, serverAuthCode: string): Promise<string> {
 	const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+		redirect: "manual",
 		method: "POST",
 		headers: { "content-type": "application/x-www-form-urlencoded" },
 		body: new URLSearchParams({
@@ -42,6 +43,7 @@ export async function verifyPlayGames(client: PlayGamesClient, serverAuthCode: s
 	}
 	const { access_token } = (await tokenResponse.json()) as { access_token?: string };
 	const playerResponse = await fetch("https://games.googleapis.com/games/v1/players/me", {
+		redirect: "manual",
 		headers: { authorization: `Bearer ${access_token}` },
 	});
 	if (!playerResponse.ok) {

@@ -71,8 +71,8 @@ export async function authenticateAccount(env: Env, request: Request): Promise<C
 }
 
 async function sessionCaller(env: Env, token: string): Promise<Caller | null> {
-	const [body, signature] = token.split(".");
-	if (!body || !signature || !timingSafeEqual(signature, await hmacBase64url(env.SESSION_SECRET, body))) {
+	const [body, signature, extra] = token.split(".");
+	if (extra !== undefined || !body || !signature || !timingSafeEqual(signature, await hmacBase64url(env.SESSION_SECRET, body))) {
 		return null;
 	}
 	let payload: SessionPayload;
@@ -81,7 +81,7 @@ async function sessionCaller(env: Env, token: string): Promise<Caller | null> {
 	} catch {
 		return null;
 	}
-	if (payload.x < now() || (payload.s !== "account" && payload.s !== "guest") || (payload.s === "guest" && !payload.g)) {
+	if (payload.x <= now() || (payload.s !== "account" && payload.s !== "guest") || (payload.s === "guest" && !payload.g)) {
 		return null;
 	}
 	// A deleted account's sessions stop working at once, and so do sessions from before its
