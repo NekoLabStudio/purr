@@ -2,7 +2,7 @@
 
 Exporting works as in Godot, with Purr's export templates installed. Purr adds the files its modules need to each export.
 
-On macOS, Windows and Linux, Purr adds Steam's library next to the game's executable. The engine is linked against it, so it has to be there even when the game doesn't use Steam, and it only connects to Steam when Steam is running.
+[Steam](../platforms/steam.md) and [Epic Online Services](../platforms/epic.md) are optional. Select the SDK directories in Editor Settings under Platforms, then enable each runtime in the export presets that need it. Leave both off for a standalone game.
 
 On iOS and Apple TV, Purr adds the frameworks it uses to the Xcode project: StoreKit (purchases), GameKit (Game Center) and CloudKit (iCloud saves). On Android, with `play_games/app_id` set, it adds Play Games to Gradle builds. On macOS, in projects that use OpenXR, it adds Purr's VR runtime (see [VR](../modules/vr.md)).
 

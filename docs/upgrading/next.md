@@ -5,6 +5,12 @@ The notes for the next release: everything below is in `main` and ships
 together when the version is tagged.
 <!-- unreleased-intro-end -->
 
+## Optional platform SDKs
+
+Steam games now need a local [Steamworks SDK](../platforms/steam.md). Set its directory in Editor Settings and enable `platforms/steam` in each Steam export preset, including existing ones. The editor and templates no longer bundle Valve's runtime.
+
+[Epic Online Services](../platforms/epic.md) adds Connect sign-in, lobby search, invitations and Godot multiplayer over EOS P2P. Supply the appropriate SDK and enable `platforms/epic_online_services` for each export that uses it.
+
 ## Platform services
 
 Games use GodotSteam, Game Center and Play Games directly. The self-hosted services and shared account, multiplayer, achievement, leaderboard, store, stats, feedback and live configuration APIs have been removed. Crash reports stay on the device. Apple and Android purchases use `AppStore` and `GooglePlayStore`.

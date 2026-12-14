@@ -1,4 +1,10 @@
 #include "purr_export_plugin.h"
+#include "../platform_sdk.h"
+
+#include "core/io/dir_access.h"
+#include "core/os/os.h"
+#include "core/object/callable_mp.h"
+#include "editor/settings/editor_settings.h"
 
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
@@ -14,6 +20,33 @@ String templates_dir() {
 	return EditorPaths::get_singleton()->get_export_templates_dir().path_join(GODOT_VERSION_FULL_CONFIG);
 }
 
+const char *STEAM = "platforms/steam";
+const char *EOS = "platforms/epic_online_services";
+
+struct SDKPath {
+	const char *setting;
+	const char *variable;
+};
+constexpr SDKPath paths[] = {
+	{ "platforms/steam/sdk_path", "STEAMWORKS_SDK_PATH" },
+	{ "platforms/epic_online_services/sdk_path", "EOS_SDK_PATH" },
+	{ "platforms/epic_online_services/android_sdk_path", "EOS_ANDROID_SDK_PATH" },
+	{ "platforms/epic_online_services/ios_sdk_path", "EOS_IOS_SDK_PATH" },
+};
+
+String library_path(const String &p_os, bool p_steam) {
+	const SDKPath &path = paths[p_steam ? 0 : p_os == "android" ? 2 : p_os == "ios" ? 3 : 1];
+	const String root = OS::get_singleton()->get_environment(path.variable);
+	if (!root.is_absolute_path()) {
+		return String();
+	}
+	return root.path_join(p_steam ? PlatformSDK::steam_library(p_os, true) : "Bin/" + PlatformSDK::eos_library(p_os));
+}
+
+bool eos_android(const Ref<EditorExportPlatform> &p_platform, const Ref<EditorExportPreset> &p_preset) {
+	return p_platform.is_valid() && p_platform->get_os_name() == "Android" && p_preset.is_valid() && bool(p_preset->get(EOS));
+}
+
 const char *PLAY_GAMES_LIBRARY = "purr_play_games.aar";
 
 String play_games_app_id() {
@@ -24,7 +57,7 @@ String play_games_app_id() {
 
 bool PurrExportPlugin::supports_platform(const Ref<EditorExportPlatform> &p_platform) const {
 	const String os = p_platform->get_os_name();
-	return os == "macOS" || os == "iOS" || os == "tvOS" || os == "visionOS" || os == "Android";
+	return os == "Linux" || os == "Windows" || os == "macOS" || os == "iOS" || os == "tvOS" || os == "visionOS" || os == "Android";
 }
 
 // Preset overrides apply only to the export. Leave manually supplied keys alone.
@@ -100,9 +133,7 @@ void PurrExportPlugin::_export_begin(const HashSet<String> &p_features, bool p_d
 			WARN_PRINT("Play Games is on (play_games/app_id is set), but this Android preset doesn't use the Gradle build, so Play Games won't be in the game. Turn on Gradle Build > Use Gradle Build in the preset.");
 		}
 	}
-#ifdef MODULE_GODOTSTEAM_ENABLED
-	_export_steam(p_features);
-#endif
+	_export_sdks();
 }
 
 bool PurrExportPlugin::_play_games_export(const Ref<EditorExportPlatform> &p_platform) const {
@@ -121,6 +152,10 @@ PackedStringArray PurrExportPlugin::get_android_libraries(const Ref<EditorExport
 		ERR_FAIL_COND_V_MSG(!FileAccess::exists(library), libraries, vformat("Google Play's plugin is missing from the export templates (%s). Reinstall Purr's export templates.", library));
 		libraries.push_back(library);
 	}
+	if (eos_android(p_platform, get_export_preset())) {
+		libraries.push_back(templates_dir().path_join("purr_eos.aar"));
+		libraries.push_back(library_path("android", false));
+	}
 	return libraries;
 }
 
@@ -131,6 +166,12 @@ PackedStringArray PurrExportPlugin::get_android_dependencies(const Ref<EditorExp
 		// of them, since the library's classes use each.
 		dependencies.push_back("com.google.android.gms:play-services-games-v2:22.1.0");
 		dependencies.push_back("com.android.billingclient:billing:9.1.0");
+	}
+	if (eos_android(p_platform, get_export_preset())) {
+		dependencies.push_back("androidx.security:security-crypto:1.0.0");
+		dependencies.push_back("androidx.browser:browser:1.8.0");
+		dependencies.push_back("androidx.webkit:webkit:1.10.0");
+		dependencies.push_back("com.google.android.material:material:1.11.0");
 	}
 	return dependencies;
 }
@@ -144,24 +185,112 @@ String PurrExportPlugin::get_android_manifest_application_element_contents(const
 	return vformat("\n        <meta-data android:name=\"com.google.android.gms.games.APP_ID\" android:value=\"\\u003%s\" />\n", play_games_app_id());
 }
 
-void PurrExportPlugin::_export_steam(const HashSet<String> &p_features) {
-	// The engine is linked against Steam's library, so every desktop export needs it next to the
-	// game's binary, whether or not the game uses Steam. It only connects when Steam is running.
-	// It ships with Purr's export templates.
-	String library;
-	String target;
-	if (p_features.has("macos")) {
-		library = "libsteam_api.dylib";
-		target = "Contents/MacOS";
-	} else if (p_features.has("windows")) {
-		library = "steam_api64.dll";
-	} else if (p_features.has("linux")) {
-		library = "libsteam_api.so";
-	} else {
+// Games launched by the editor inherit local SDK paths. Never put machine paths
+// in project.godot or carry them into exported games.
+void PurrExportPlugin::setup_sdk_paths() {
+	for (const SDKPath &path : paths) {
+		EDITOR_DEF(path.setting, "");
+		EditorSettings::get_singleton()->add_property_hint(PropertyInfo(Variant::STRING, path.setting, PROPERTY_HINT_GLOBAL_DIR));
+	}
+	update_sdk_paths();
+	EditorSettings::get_singleton()->connect("settings_changed", callable_mp(this, &PurrExportPlugin::update_sdk_paths));
+}
+
+void PurrExportPlugin::update_sdk_paths() {
+	static HashMap<String, String> original;
+	OS *os = OS::get_singleton();
+	for (const SDKPath &path : paths) {
+		if (!original.has(path.variable)) {
+			original[path.variable] = os->get_environment(path.variable);
+		}
+		const String configured = EDITOR_GET(path.setting);
+		os->set_environment(path.variable, configured.is_empty() ? original[path.variable] : configured);
+	}
+}
+
+void PurrExportPlugin::_get_export_options(const Ref<EditorExportPlatform> &p_platform, List<EditorExportPlatform::ExportOption> *r_options) const {
+	const String os = p_platform->get_os_name();
+	const bool desktop = os == "macOS" || os == "Windows" || os == "Linux";
+	if (desktop) {
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, STEAM), false, true, true));
+	}
+	if (desktop || os == "iOS" || os == "Android") {
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, EOS), false, true, true));
+	}
+}
+
+String PurrExportPlugin::_get_export_option_warning(const Ref<EditorExportPlatform> &p_platform, const String &p_name) const {
+	const Ref<EditorExportPreset> preset = get_export_preset();
+	if ((p_name != STEAM && p_name != EOS) || preset.is_null() || !bool(preset->get(p_name))) {
+		return String();
+	}
+	const String os = p_platform->get_os_name().to_lower();
+	const bool steam = p_name == STEAM;
+#ifndef MODULE_GODOTSTEAM_ENABLED
+	if (steam) {
+		return "This build was compiled without Steamworks headers.";
+	}
+#endif
+#ifndef PURR_EOS_ENABLED
+	if (!steam) {
+		return "This build was compiled without Epic Online Services headers.";
+	}
+#endif
+	const String path = library_path(os, steam);
+	if (path.is_empty() || !(os == "ios" ? DirAccess::dir_exists_absolute(path) : FileAccess::exists(path))) {
+		return vformat("Select the %s SDK directory for %s in Editor Settings > Platforms.", steam ? "Steamworks" : "Epic Online Services", p_platform->get_os_name());
+	}
+	if (os == "android") {
+		if (bool(preset->get("architectures/armeabi-v7a")) || bool(preset->get("architectures/x86"))) {
+			return "Epic Online Services requires 64-bit Android architectures.";
+		}
+		if (!bool(preset->get("gradle_build/use_gradle_build"))) {
+			return "Epic Online Services needs Gradle Build > Use Gradle Build.";
+		}
+		if (!FileAccess::exists(templates_dir().path_join("purr_eos.aar"))) {
+			return "The Epic Online Services Android plugin is missing. Install Purr's Android templates.";
+		}
+	}
+	return String();
+}
+
+void PurrExportPlugin::_export_sdks() {
+	const Ref<EditorExportPreset> preset = get_export_preset();
+	if (preset.is_null()) {
 		return;
 	}
-
-	const String library_path = templates_dir().path_join(library);
-	ERR_FAIL_COND_MSG(!FileAccess::exists(library_path), vformat("Steam's library is missing from the export templates (%s), so the exported game won't start. Reinstall Purr's export templates.", library_path));
-	add_shared_object(library_path, Vector<String>(), target);
+	const String os = preset->get_platform()->get_os_name().to_lower();
+	if (os != "macos" && os != "linux" && os != "windows" && os != "android" && os != "ios") {
+		return;
+	}
+	for (const char *option : { STEAM, EOS }) {
+		if ((option == STEAM && (os == "ios" || os == "android")) || !bool(preset->get(option))) {
+			continue;
+		}
+		const String warning = _get_export_option_warning(preset->get_platform(), option);
+		if (!warning.is_empty()) {
+			ERR_PRINT(warning);
+			continue;
+		}
+		const String path = library_path(os, option == STEAM);
+		if (os == "ios") {
+			// The Apple exporter copies only res:// frameworks. Stage the SDK in
+			// Godot's ignored project cache so Xcode can embed and sign its slice.
+			const String cached = ProjectSettings::get_singleton()->get_project_data_path().path_join("purr_eos/EOSSDK.xcframework");
+			const String destination = ProjectSettings::get_singleton()->globalize_path(cached);
+			Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+			ERR_FAIL_COND_MSG(dir->copy_dir(path, destination) != OK, "Could not prepare EOSSDK.xcframework for the iOS export.");
+			add_apple_embedded_platform_embedded_framework(cached);
+			add_apple_embedded_platform_framework("AuthenticationServices.framework");
+			add_apple_embedded_platform_framework("SafariServices.framework");
+		} else if (os != "android") {
+			add_shared_object(path, Vector<String>(), os == "macos" ? "Contents/MacOS" : "");
+			if (os == "windows" && option == EOS) {
+				const String audio = path.get_base_dir().path_join("x64/xaudio2_9redist.dll");
+				if (FileAccess::exists(audio)) {
+					add_shared_object(audio, Vector<String>());
+				}
+			}
+		}
+	}
 }

@@ -32,7 +32,15 @@ dependencies {
 tasks.register('copyAar', Copy) {
     dependsOn 'assembleRelease'
     from layout.buildDirectory.dir('outputs/aar')
-    include 'purr-play-games-release.aar'
+    include 'purr-play-games-release.aar', 'eos-release.aar'
     rename { 'purr_play_games.aar' }
     into layout.buildDirectory.dir('purr')
+}
+
+tasks.named('copyAar') {
+    dependsOn ':eos:assembleRelease'
+    from(project(':eos').layout.buildDirectory.dir('outputs/aar')) {
+        include 'eos-release.aar'
+        rename { 'purr_eos.aar' }
+    }
 }

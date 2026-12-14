@@ -1,0 +1,2 @@
+-keep class com.epicgames.mobile.eossdk.** { *; }
+-keep class studio.nekolab.purr.eos.EOSPlugin { *; }

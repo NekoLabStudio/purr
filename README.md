@@ -15,7 +15,7 @@ On a Mac, `brew install --cask nekolabstudio/tap/purr` installs the editor. Each
 ## What's built in
 
 - Local saves and player profiles, synced through Steam Cloud, iCloud or Play Games.
-- GodotSteam, Game Center multiplayer, Play Games, StoreKit 2 and Google Play Billing.
+- GodotSteam, Epic Online Services multiplayer, Game Center multiplayer, Play Games, StoreKit 2 and Google Play Billing.
 - WebRTC, built into the engine.
 - Controls players can change and keep, with button prompts for whatever controller they're holding, and controllers for each local player.
 - Force feedback and hat switches for steering wheels, on macOS and Windows.
@@ -47,7 +47,7 @@ Purr is based on a specific Godot release (see [UPSTREAM.txt](UPSTREAM.txt)), so
 
 ## Building
 
-On a Mac with Xcode and SCons, run `./build.sh` for the editor, `./build.sh templates` for the export templates or `./build.sh tvos` for Apple TV's. [Building from source](https://oss.nekolab.studio/purr/start/building/) has the details, including Steam's SDK.
+On a Mac with Xcode and SCons, run `./build.sh` for the editor, `./build.sh templates` for the export templates or `./build.sh tvos` for Apple TV's. [Building from source](https://oss.nekolab.studio/purr/start/building/) has the details, including the optional Steamworks and Epic Online Services headers. Supply your own SDKs to run and export games with either runtime.
 
 ## How the repository works
 
@@ -88,7 +88,7 @@ Changes go to `main` through pull requests, which the Test workflow checks and t
 
 To release, run the Prepare release workflow with the new version (`gh workflow run prepare-release.yml -f version=X.Y.Z`). Once a member of the `purr` team approves it, it sets `VERSION.txt`, turns `next.md` into that version's upgrade notes, commits, tags `vX.Y.Z` and pushes. The tag starts the Release workflow, which builds every platform and publishes the release with the upgrade notes as its description. Releases based on a Godot pre-release are marked as pre-releases. Never change `VERSION.txt` by hand or move a published tag.
 
-The macOS editor is signed and notarised when these secrets are set in the `release-build` environment (which only release tags can use, and only the release workflow can create): `APPLE_CERT_P12` (the Developer ID Application certificate, base64-encoded), `APPLE_CERT_PASSWORD`, and an App Store Connect API key with the Developer role for notarising: `APPLE_NOTARY_KEY_P8` (the .p8 file, base64-encoded), `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER_ID`. Without them it's signed ad hoc, and macOS will ask for confirmation the first time it opens. Steam's SDK comes from the `STEAMWORKS_SDK_URL` secret.
+The macOS editor is signed and notarised when these secrets are set in the `release-build` environment (which only release tags can use, and only the release workflow can create): `APPLE_CERT_P12` (the Developer ID Application certificate, base64-encoded), `APPLE_CERT_PASSWORD`, and an App Store Connect API key with the Developer role for notarising: `APPLE_NOTARY_KEY_P8` (the .p8 file, base64-encoded), `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER_ID`. Without them it's signed ad hoc, and macOS will ask for confirmation the first time it opens. Private SDK archive URLs for compiling the integrations go in `STEAMWORKS_SDK_URL`, `EOS_SDK_URL` (desktop), `EOS_ANDROID_SDK_URL` and `EOS_IOS_SDK_URL`. A missing URL leaves the integration unavailable for that target. Release downloads exclude the vendor runtimes.
 
 ## License
 

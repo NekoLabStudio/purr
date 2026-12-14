@@ -21,9 +21,15 @@ The binaries end up in `godot/bin/`. `build.sh` applies Purr's patches to the Go
 
 The editor uses Metal. To build the Vulkan renderer as well, install the Vulkan SDK first with `sh godot/misc/scripts/install_vulkan_sdk_macos.sh`.
 
-## Steam
+## Optional SDK headers
 
-Steam support needs Valve's Steamworks SDK, which can't be stored in the repository. Download it from the [Steamworks partner site](https://partner.steamgames.com/downloads/list) (`UPSTREAM.txt` says which version) and unzip it so that `sdk/steamworks/public/` exists. Without it, the build leaves Steam out.
+To compile the platform integrations, unpack the SDKs privately under the ignored `sdk/` directory. Use the versions in `UPSTREAM.txt`. Editors and templates load runtimes dynamically. Game developers choose their SDK directories separately in Editor Settings for running and exporting games.
+
+- [Steamworks](https://partner.steamgames.com/downloads/list) needs `sdk/steamworks/public/steam/`. Without these headers, disable GodotSteam with `module_godotsteam_enabled=no` as `build.sh` does.
+- [Epic Online Services](https://dev.epicgames.com/portal/) uses `sdk/eos/desktop/Include/`, `sdk/eos/android/Include/` or `sdk/eos/ios/Bin/IOS/EOSSDK.xcframework/`. Each directory under `sdk/eos/` corresponds to the package's inner `SDK` directory. Without matching headers the API reports unavailable. Build the editor with desktop headers and each template with its target's headers.
+- Android's Gradle build produces `purr_eos.aar` alongside `purr_play_games.aar`. Install both with the templates. The EOS adapter loads Epic's separate AAR only in enabled exports.
+
+Run `purr --headless --path samples/platform_sdks -s test.gd` without SDK paths to check fallback behaviour. With desktop Epic headers and an EOS-enabled macOS or Linux editor, run `python3 modules/purr/tests/loopback.py` for a simulated lobby and packet tests.
 
 ## Windows
 

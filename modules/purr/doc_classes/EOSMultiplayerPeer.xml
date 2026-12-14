@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EOSMultiplayerPeer" inherits="MultiplayerPeer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Godot multiplayer over Epic Online Services peer-to-peer connections.
+	</brief_description>
+	<description>
+		Call [method create] after joining an [EpicOnlineServices] lobby. Set [member MultiplayerAPI.multiplayer_peer] to this peer. The lobby owner is peer 1. Recreate the peer on all devices when ownership changes. Channels 0 to 255 and packets up to 65,536 bytes are supported. Prefer small, frequent updates for unreliable traffic.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create">
+			<return type="int" enum="Error" />
+			<description>
+				Attaches this peer to the active lobby. Returns [constant OK], [constant ERR_UNCONFIGURED] without a lobby, or [constant ERR_ALREADY_IN_USE] if a peer is already attached.
+			</description>
+		</method>
+		<method name="get_peer_id_for_player" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="product_user_id" type="String" />
+			<description>
+				Maps a Product User ID to its Godot peer ID for the current host. This does not check membership.
+			</description>
+		</method>
+	</methods>
+</class>

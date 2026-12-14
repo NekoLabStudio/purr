@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EpicOnlineServices" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Epic Online Services (EOS) Connect and multiplayer lobbies.
+	</brief_description>
+	<description>
+		Set the product, deployment, sandbox and game client in Project Settings under [code]epic_online_services[/code]. Configure the SDK in Editor Settings and enable it on the export preset. Await one request at a time. The result has [code]ok[/code] and, on failure, [code]error[/code] and [code]message[/code]. This singleton tracks one local Product User ID and one active lobby.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="accept_invite">
+			<return type="Signal" />
+			<param index="0" name="invite_id" type="String" />
+			<description>
+				Joins a lobby using the invitation ID from [signal invite_received]. Leave any existing lobby first.
+			</description>
+		</method>
+		<method name="authenticate">
+			<return type="Signal" />
+			<param index="0" name="credential" type="int" enum="EpicOnlineServices.Credential" />
+			<param index="1" name="token" type="String" default="&quot;&quot;" />
+			<param index="2" name="display_name" type="String" default="&quot;&quot;" />
+			<param index="3" name="create_user" type="bool" default="false" />
+			<description>
+				Signs in with EOS Connect. Supply a fresh token of the selected type. For [constant DEVICE_ID], leave [param token] empty and supply [param display_name]. Set [param create_user] to allow creation of a Product User ID when the identity is unknown. Returns [code]product_user_id[/code] on success.
+			</description>
+		</method>
+		<method name="create_lobby">
+			<return type="Signal" />
+			<param index="0" name="max_players" type="int" />
+			<param index="1" name="publicly_listed" type="bool" default="false" />
+			<description>
+				Creates and joins a lobby for 2 to 32 players. The lobby is invite-only unless [param publicly_listed] is true. Returns [code]lobby_id[/code] on success.
+			</description>
+		</method>
+		<method name="find_lobbies">
+			<return type="Signal" />
+			<description>
+				Returns up to 32 public lobby IDs with free slots in the default bucket as [code]lobby_ids[/code]. Pass one to [method join_lobby].
+			</description>
+		</method>
+		<method name="get_lobby_id" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the current lobby ID or an empty string.
+			</description>
+		</method>
+		<method name="get_lobby_members" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the Product User IDs of all members, including this player.
+			</description>
+		</method>
+		<method name="get_lobby_owner" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the Product User ID of the current owner or an empty string.
+			</description>
+		</method>
+		<method name="get_product_user_id" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the local Product User ID or an empty string before login.
+			</description>
+		</method>
+		<method name="invite_player">
+			<return type="Signal" />
+			<param index="0" name="product_user_id" type="String" />
+			<description>
+				Sends an invitation to another Product User ID in this deployment.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the runtime loaded and created an EOS platform instance. Sign-in is separate.
+			</description>
+		</method>
+		<method name="join_lobby">
+			<return type="Signal" />
+			<param index="0" name="lobby_id" type="String" />
+			<description>
+				Finds a public lobby by ID and joins it. For private lobbies use [method accept_invite].
+			</description>
+		</method>
+		<method name="leave_lobby">
+			<return type="Signal" />
+			<description>
+				Leaves the active lobby and closes its multiplayer peer.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="authentication_expiring">
+			<description>
+				Call [method authenticate] with fresh credentials for the same user and [code]create_user[/code] disabled to renew the session.
+			</description>
+		</signal>
+		<signal name="invite_received">
+			<param index="0" name="invite_id" type="String" />
+			<param index="1" name="sender_id" type="String" />
+			<description>
+				Emitted for an incoming invitation. The sender is identified by Product User ID.
+			</description>
+		</signal>
+		<signal name="lobby_changed">
+			<description>
+				Emitted on joining, leaving or a change of membership or lobby owner.
+			</description>
+		</signal>
+		<signal name="signed_out">
+			<description>
+				Emitted when EOS Connect loses the signed-in user. Authenticate again with fresh credentials.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="STEAM_SESSION_TICKET" value="0" enum="Credential">
+			A hexadecimal Steam Web API ticket for the service identity configured in Epic’s Developer Portal.
+		</constant>
+		<constant name="EPIC_ID_TOKEN" value="1" enum="Credential">
+			An Epic Games ID token.
+		</constant>
+		<constant name="APPLE_ID_TOKEN" value="2" enum="Credential">
+			An identity token from Sign in with Apple.
+		</constant>
+		<constant name="GOOGLE_ID_TOKEN" value="3" enum="Credential">
+			A Google ID token.
+		</constant>
+		<constant name="DEVICE_ID" value="4" enum="Credential">
+			A device identity with a display name. It does not follow the player to another device.
+		</constant>
+	</constants>
+</class>
