@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Mon, 14 Dec 2026 11:31:46 +0000
+Subject: [PATCH] GodotSteam: load the Steam runtime only when supplied
+
+Linking the Steam library makes every desktop game depend on it. Use the optional runtime in Purr and resolve callbacks before constructing Steam, which registers them immediately.
+---
+ modules/godotsteam/SCsub              | 48 ++-------------------------
+ modules/godotsteam/register_types.cpp |  8 +++++
+ 2 files changed, 11 insertions(+), 45 deletions(-)
+
+diff --git a/modules/godotsteam/SCsub b/modules/godotsteam/SCsub
+index fa15ae17..1eec10a3 100644
+--- a/modules/godotsteam/SCsub
++++ b/modules/godotsteam/SCsub
+@@ -12,51 +12,9 @@ Import("env")
+ 
+ module_path = Dir(".").srcnode().abspath
+ 
+-env.Append(CPPPATH=["%s/sdk/public/" % module_path])
+-
+-# If compiling Linux
+-if env["platform"] == "linuxbsd" or env["platform"] == "server":
+-    env.Append(LIBS=["steam_api"])
+-    env.Append(RPATH=env.Literal("\\$$ORIGIN"))
+-    if env["arch"] == "x86_32":
+-        env.Append(LIBPATH=["%s/sdk/redistributable_bin/linux32" % module_path])
+-    # For Steam Frame / Linux ARM64
+-    elif env["arch"] == "arm64":
+-        env.Append(LIBPATH=["%s/sdk/redistributable_bin/linuxarm64" % module_path])
+-    else:  # 64 bit
+-        env.Append(LIBPATH=["%s/sdk/redistributable_bin/linux64" % module_path])
+-
+-# If compiling for Steam Frame / Android
+-if env["platform"] == "android":
+-    env.Append(LIBS=["steam_api"])
+-    env.Append(RPATH=env.Literal("\\$$ORIGIN"))
+-    env.Append(LIBPATH=["%s/sdk/redistributable_bin/androidarm64" % module_path])
+-
+-# If compiling Windows
+-elif env["platform"] == "windows":
+-    # Mostly VisualStudio
+-    if env["CC"] == "cl":
+-        if env["arch"] == "x86_32":
+-            env.Append(LINKFLAGS=["steam_api.lib"])
+-            env.Append(LIBPATH=["%s/sdk/redistributable_bin" % module_path])
+-        else:  # 64 bit
+-            env.Append(LINKFLAGS=["steam_api64.lib"])
+-            env.Append(LIBPATH=["%s/sdk/redistributable_bin/win64" % module_path])
+-
+-    # Mostly "GCC"
+-    else:
+-        if env["arch"] == "x86_32":
+-            env.Append(LIBS=["steam_api"])
+-            env.Append(LIBPATH=["%s/sdk/redistributable_bin" % module_path])
+-        else:  # 64 bit
+-            env.Append(LIBS=["steam_api64"])
+-            env.Append(LIBPATH=["%s/sdk/redistributable_bin/win64" % module_path])
+-
+-# If compiling OSX
+-elif env["platform"] == "macos":
+-    env.Append(LIBS=["steam_api"])
+-    env.Append(LIBPATH=["%s/sdk/redistributable_bin/osx" % module_path])
+-
++# Compile against the private SDK headers. Purr resolves the flat API at run time.
+ env_steam = env.Clone()
++env_steam.Append(CPPPATH=[module_path + "/../../sdk/steamworks/public"], CPPDEFINES=["STEAM_API_NODLL"])
+ env_steam.disable_warnings()
+ env_steam.add_source_files(env.modules_sources, "*.cpp")
++SConscript("../purr/steam/SCsub", exports=["env_steam"])
+diff --git a/modules/godotsteam/register_types.cpp b/modules/godotsteam/register_types.cpp
+index 6ced33d0..4c25f0b9 100644
+--- a/modules/godotsteam/register_types.cpp
++++ b/modules/godotsteam/register_types.cpp
+@@ -42,6 +42,7 @@
+ using namespace godot;
+ #else
+ #include "core/config/engine.h"
++#include "modules/purr/steam/steam_runtime.h"
+ #include "core/object/class_db.h"
+ #endif
+ 
+@@ -56,6 +57,10 @@ static SteamProjectSettings *SteamProjectSettingsPtr = nullptr;
+ 
+ void initialize_godotsteam_module(ModuleInitializationLevel level) {
+ 	if (level == MODULE_INITIALIZATION_LEVEL_CORE) {
++
++#ifndef GDEXTENSION
++		steam_runtime_open();
++#endif
+ 		GDREGISTER_CLASS(Steam);
+ 		GDREGISTER_CLASS(SteamProjectSettings);
+ 		SteamPtr = memnew(Steam);
+@@ -105,6 +110,9 @@ void uninitialize_godotsteam_module(ModuleInitializationLevel level) {
+ 		memdelete(SteamProjectSettingsPtr);
+ 		SteamPtr = nullptr;
+ 		SteamProjectSettingsPtr = nullptr;
++#ifndef GDEXTENSION
++		steam_runtime_close();
++#endif
+ 	}
+ }
+ 
+-- 
+2.54.0 (Apple Git-157)
+
