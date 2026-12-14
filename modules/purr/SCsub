@@ -20,3 +20,15 @@ if platform in ("macos", "linuxbsd", "windows", "ios", "android") and env["arch"
         env_purr.Append(CPPDEFINES=["PURR_EOS_ENABLED"], CPPPATH=[headers])
         if target == "ios":
             env_purr.Append(CCFLAGS=["-F" + root.Dir("Bin/IOS/EOSSDK.xcframework/ios-arm64").abspath])
+
+if env.editor_build:
+    from pathlib import Path
+    import runpy
+
+    versions = runpy.run_path(File("sdk_versions.py").abspath)["versions"]
+    for target in ("desktop", "android", "ios"):
+        steam, eos = versions(Path(Dir("../../sdk").abspath), target)
+        if steam:
+            env_purr.Append(CPPDEFINES=[("PURR_STEAM_MINIMUM", steam)])
+        if eos:
+            env_purr.Append(CPPDEFINES=[("PURR_EOS_MINIMUM_" + target.upper(), eos)])

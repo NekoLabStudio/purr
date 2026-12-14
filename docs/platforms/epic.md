@@ -4,13 +4,17 @@ Use [EpicOnlineServices](../reference/EpicOnlineServices.md) for EOS Connect, lo
 
 ## Set up a game
 
-Download the EOS C SDK 1.20.1.2 for each target from the [Epic Developer Portal](https://dev.epicgames.com/portal/). Keep these directories outside the project. In Editor Settings under `platforms/epic_online_services`, select each package's `SDK` directory containing `Bin`. For command-line use you can set the corresponding environment variable. An Editor Settings path takes precedence.
+Download the EOS C SDK for each target from the [Epic Developer Portal](https://dev.epicgames.com/portal/). Keep these directories outside the project. In Editor Settings under `platforms/epic_online_services`, set `sdk_path` to the folder containing the extracted `EOS-SDK-*` directories. Purr picks the newest recognised package for each target, so you can leave both mobile paths empty.
+
+For separate downloads, select each extracted package, its `SDK` folder or its `Bin` folder. A target-specific path overrides automatic detection. For command-line use you can set the corresponding environment variable. An Editor Settings path takes precedence.
 
 | Target | Setting | Environment variable |
 | --- | --- | --- |
 | macOS, Windows, Linux | `sdk_path` | `EOS_SDK_PATH` |
 | Android | `android_sdk_path` | `EOS_ANDROID_SDK_PATH` |
 | iOS | `ios_sdk_path` | `EOS_IOS_SDK_PATH` |
+
+Editor Settings shows the detected SDK and the minimum version. A newer SDK is fine if it still supplies the required APIs. Each template checks against the version it was built with, including the hotfix number. Keep `eos_version.h` and the runtime from the same package. Purr checks the header before export and the loaded library's version and functions when the game starts.
 
 In the portal, create a product and a game client with permission to use Connect, lobbies and P2P. In Project Settings under `epic_online_services`, enter `product_id`, `sandbox_id`, `deployment_id`, `client_id` and `client_secret`. These values ship in the game. Use an untrusted game client with only the permissions the game needs. Keep server credentials out of the project.
 

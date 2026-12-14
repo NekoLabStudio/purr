@@ -43,7 +43,7 @@ runs:
         curl -sSfL "$STEAMWORKS_SDK_URL" -o "$RUNNER_TEMP/steamworks.zip"
         python -m zipfile -e "$RUNNER_TEMP/steamworks.zip" "$RUNNER_TEMP/steamworks"
         mkdir -p sdk/steamworks
-        mv "$RUNNER_TEMP/steamworks/sdk/public" sdk/steamworks/
+        mv "$RUNNER_TEMP/steamworks/sdk/"{public,Readme.txt} sdk/steamworks/
         echo "STEAM=yes" >> "$GITHUB_ENV"
 
     - name: Prepare Epic Online Services headers

@@ -26,10 +26,13 @@ void steam_runtime_open() {
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
-	const String root = os->get_environment("STEAMWORKS_SDK_PATH");
+	const String root = PlatformSDK::root(os->get_environment("STEAMWORKS_SDK_PATH"), PlatformSDK::host(), true);
 	if (!root.is_absolute_path()) {
 		return;
 	}
+	const String required = PlatformSDK::minimum(PlatformSDK::host(), true);
+	const String found = PlatformSDK::version(root, PlatformSDK::host(), true);
+	ERR_FAIL_COND_MSG(!PlatformSDK::compatible(found, required, true), vformat("Found Steamworks %s. Select a complete Steamworks SDK %s or newer.", found.is_empty() ? String("(unknown)") : found, required));
 #else
 	const String root = os->get_executable_path().get_base_dir();
 #endif
@@ -39,7 +42,7 @@ void steam_runtime_open() {
 	}
 	if (os->open_dynamic_library(path, steam_library) != OK || !bind_steam(steam_library)) {
 		steam_runtime_close();
-		ERR_PRINT("Incompatible Steamworks runtime. Select the SDK version in UPSTREAM.txt.");
+		ERR_PRINT("Incompatible Steamworks runtime. Required Steam API functions are missing. Use the runtime from a compatible Steamworks SDK.");
 	}
 }
 

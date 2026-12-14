@@ -236,6 +236,7 @@ jobs:
           cp godot/bin/godot.macos.template_debug.arm64 "$app/Contents/MacOS/godot_macos_debug.arm64"
           cp godot/bin/godot.macos.template_release.arm64 "$app/Contents/MacOS/godot_macos_release.arm64"
           mkdir -p dist/templates
+          python modules/purr/sdk_versions.py macos dist/templates
           (cd dist && zip -q -r -y templates/macos.zip macos_template.app)
           # And the VR runtime and streamer to macOS exports that use them.
           mkdir -p dist/templates/vr_streamer/macos
@@ -280,6 +281,7 @@ jobs:
           scons "${flags[@]}" target=template_release production=yes lto=full
           scons "${flags[@]}" target=template_release production=yes lto=full generate_bundle=yes
           mkdir -p ../dist/templates
+          if [ "${{ matrix.platform }}" = ios ]; then python ../modules/purr/sdk_versions.py ios ../dist/templates; fi
           cp bin/godot_${{ matrix.platform }}.zip ../dist/templates/${{ matrix.platform }}.zip
 
       - name: Hand over to apple-templates
@@ -432,6 +434,7 @@ jobs:
 
       - name: Upload to the release
         run: |
+          python modules/purr/sdk_versions.py windows dist/templates
           (cd dist/templates && 7z a -bso0 "../purr-$VERSION-windows-templates.zip" .)
           gh release upload "v$VERSION" "dist/purr-$VERSION-windows-templates.zip"
 
@@ -480,6 +483,7 @@ jobs:
       - name: Upload to the release
         run: |
           (cd dist/editor && zip -q -r "../purr-$VERSION-linux-editor.zip" .)
+          python modules/purr/sdk_versions.py linux dist/templates
           (cd dist/templates && zip -q -r "../purr-$VERSION-linux-templates.zip" .)
           gh release upload "v$VERSION" "dist/purr-$VERSION-linux-editor.zip" "dist/purr-$VERSION-linux-templates.zip"
 
@@ -534,6 +538,7 @@ jobs:
           mkdir -p dist/templates
           cp godot/bin/android_debug.apk godot/bin/android_release.apk godot/bin/android_source.zip dist/templates/
           cp modules/play_games/android/build/purr/{purr_play_games,purr_eos}.aar dist/templates/
+          python modules/purr/sdk_versions.py android dist/templates
           (cd dist/templates && zip -q -r "../purr-$VERSION-android-templates.zip" .)
           gh release upload "v$VERSION" "dist/purr-$VERSION-android-templates.zip"
 

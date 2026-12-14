@@ -73,7 +73,9 @@ jobs:
         run: modules/graphics/tests/run.sh
 
       - name: Optional platform SDKs
-        run: godot/bin/godot.macos.editor.arm64 --headless --path samples/platform_sdks -s test.gd
+        run: |
+          godot/bin/godot.macos.editor.arm64 --headless --path samples/platform_sdks -s test.gd
+          python3 modules/purr/tests/sdk_exports.py godot/bin/godot.macos.editor.arm64
 
       - name: WebRTC
         run: godot/bin/godot.macos.editor.arm64 --headless --path samples/webrtc -s test.gd

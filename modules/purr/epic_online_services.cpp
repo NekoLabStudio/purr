@@ -57,7 +57,7 @@ bool EOSRuntime::open(EpicOnlineServices *p_api) {
 #define RESOLVE(name) name = reinterpret_cast<decltype(name)>(dlsym(library, "EOS_" #name)); if (!name) return false;
 #else
 #ifdef TOOLS_ENABLED
-	const String sdk = os->get_environment("EOS_SDK_PATH");
+	const String sdk = PlatformSDK::root(os->get_environment("EOS_SDK_PATH"), PlatformSDK::host(), false);
 	if (!sdk.is_absolute_path()) {
 		return false;
 	}
@@ -74,8 +74,8 @@ bool EOSRuntime::open(EpicOnlineServices *p_api) {
 #endif
 	PURR_EOS_FUNCTIONS(RESOLVE)
 #undef RESOLVE
-	const String version_number = String::utf8(GetVersion()).get_slice("-", 0).get_slice("+", 0);
-	ERR_FAIL_COND_V_MSG(version_number != EOS_VERSION_STRING_BASE, false, "The EOS runtime must match SDK " EOS_VERSION_STRING_BASE ".");
+	const String version_number = String::utf8(GetVersion());
+	ERR_FAIL_COND_V_MSG(!PlatformSDK::compatible(version_number, EOS_VERSION_STRING_BASE), false, vformat("Found EOS %s. This build requires EOS %s or newer.", version_number, EOS_VERSION_STRING_BASE));
 	const CharString title = String(GLOBAL_GET("application/config/name")).utf8();
 	const CharString version = String(GLOBAL_GET("application/config/version")).utf8();
 	EOS_InitializeOptions init = {};

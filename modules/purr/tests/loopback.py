@@ -28,9 +28,13 @@ with tempfile.TemporaryDirectory() as temp:
     shutil.copy(source.with_name("loopback.gd"), folder)
     (folder / "project.godot").write_text('config_version=5\n[application]\nconfig/name="EOS loopback"\n[epic_online_services]\n'
         + "".join(f'{name}="test"\n' for name in ("product_id", "sandbox_id", "deployment_id", "client_id", "client_secret")))
-    result = subprocess.run([sys.argv[1] if len(sys.argv) > 1 else "purr", "--headless", "--quit-after", "100",
-                             "--path", temp, "-s", "loopback.gd"], env={**os.environ, "EOS_SDK_PATH": temp},
-                            text=True, stdout=subprocess.PIPE, timeout=30, check=True)
-    print(result.stdout)
-    if "EOS loopback passed" not in result.stdout:
-        sys.exit(1)
+    for version in ("", "999.0.0.0-123+platform@profile", "0.0.0.1", "invalid"):
+        env = {**os.environ, "EOS_SDK_PATH": temp}
+        if version:
+            env["TEST_EOS_VERSION"] = version
+        result = subprocess.run([sys.argv[1] if len(sys.argv) > 1 else "purr", "--headless", "--quit-after", "100",
+                                 "--path", temp, "-s", "loopback.gd"], env=env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30, check=True)
+        if "EOS loopback passed" not in result.stdout:
+            sys.exit(result.stdout)
+        print("EOS loopback passed with", version or "build SDK")

@@ -4,6 +4,7 @@
 #include <eos_lobby.h>
 #include <eos_p2p.h>
 #include <eos_version.h>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -11,7 +12,10 @@ static auto success = EOS_EResult::EOS_Success;
 static auto local_user = reinterpret_cast<EOS_ProductUserId>(1);
 static auto remote_user = reinterpret_cast<EOS_ProductUserId>(2);
 
-const char *EOS_GetVersion() { return EOS_VERSION_STRING_BASE; }
+const char *EOS_GetVersion() {
+	const char *version = std::getenv("TEST_EOS_VERSION");
+	return version ? version : EOS_VERSION_STRING_BASE;
+}
 EOS_EResult EOS_Initialize(const EOS_InitializeOptions *) { return success; }
 EOS_EResult EOS_Shutdown() { return success; }
 EOS_HPlatform EOS_Platform_Create(const EOS_Platform_Options *) { return reinterpret_cast<EOS_HPlatform>(1); }

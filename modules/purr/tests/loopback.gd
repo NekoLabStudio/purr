@@ -4,6 +4,11 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
+	if OS.get_environment("TEST_EOS_VERSION") in ["0.0.0.1", "invalid"]:
+		assert(not EpicOnlineServices.is_available())
+		print("EOS loopback passed")
+		quit()
+		return
 	assert(EpicOnlineServices.is_available())
 	var login: Dictionary = await EpicOnlineServices.authenticate(EpicOnlineServices.STEAM_SESSION_TICKET, "test")
 	assert(login.ok and login.product_user_id == "local")

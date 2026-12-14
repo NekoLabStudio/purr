@@ -1,7 +1,11 @@
 #include "purr_export_plugin.h"
 #include "../platform_sdk.h"
 
+#include "core/io/config_file.h"
 #include "core/io/dir_access.h"
+#include "editor/inspector/editor_inspector.h"
+#include "scene/gui/label.h"
+#include "scene/gui/link_button.h"
 #include "core/os/os.h"
 #include "core/object/callable_mp.h"
 #include "editor/settings/editor_settings.h"
@@ -11,7 +15,6 @@
 #include "core/version.h"
 #include "editor/export/editor_export_preset.h"
 #include "editor/file_system/editor_paths.h"
-#include "modules/modules_enabled.gen.h" // For godotsteam.
 
 namespace {
 
@@ -34,14 +37,114 @@ constexpr SDKPath paths[] = {
 	{ "platforms/epic_online_services/ios_sdk_path", "EOS_IOS_SDK_PATH" },
 };
 
+const SDKPath &sdk_path(const String &p_os, bool p_steam) {
+	return paths[p_steam ? 0 : p_os == "android" ? 2 : p_os == "ios" ? 3 : 1];
+}
+
+String sdk_root(const String &p_os, bool p_steam) {
+	OS *os = OS::get_singleton();
+	String path = os->get_environment(sdk_path(p_os, p_steam).variable);
+	if (!p_steam && path.is_empty() && (p_os == "ios" || p_os == "android")) {
+		// Only inherit a desktop setting if it actually contains this mobile package.
+		const String common = PlatformSDK::root(os->get_environment("EOS_SDK_PATH"), p_os, false);
+		return !common.is_empty() && FileAccess::exists(PlatformSDK::binary(common, p_os, false)) ? common : String();
+	}
+	return PlatformSDK::root(path, p_os, p_steam);
+}
+
 String library_path(const String &p_os, bool p_steam) {
-	const SDKPath &path = paths[p_steam ? 0 : p_os == "android" ? 2 : p_os == "ios" ? 3 : 1];
-	const String root = OS::get_singleton()->get_environment(path.variable);
-	if (!root.is_absolute_path()) {
+	return PlatformSDK::library(sdk_root(p_os, p_steam), p_os, p_steam);
+}
+
+// Each template builder records its own minimums, including disabled integrations.
+// Source builds and custom templates without metadata use the editor's SDKs.
+String template_minimum(const String &p_os, bool p_steam, const String &p_dir) {
+	const String file = p_dir.path_join("purr_sdks_" + p_os + ".cfg");
+	if (!FileAccess::exists(file)) {
+		return PlatformSDK::minimum(p_os, p_steam);
+	}
+	Ref<ConfigFile> config;
+	config.instantiate();
+	if (config->load(file) != OK) {
 		return String();
 	}
-	return root.path_join(p_steam ? PlatformSDK::steam_library(p_os, true) : "Bin/" + PlatformSDK::eos_library(p_os));
+	return config->get_value("minimum", p_steam ? "steam" : "eos", "");
 }
+
+String sdk_error(const String &p_os, bool p_steam, const String &p_minimum, const String &p_root) {
+	const String name = p_steam ? "Steamworks" : "EOS";
+	const String setting = sdk_path(p_os, p_steam).setting;
+	if (p_minimum.is_empty()) {
+		return vformat("This build has no %s support for %s. Install a build with %s enabled.", name, p_os, name);
+	}
+	const String binary = PlatformSDK::binary(p_root, p_os, p_steam);
+	if (p_root.is_empty() || !FileAccess::exists(binary) || FileAccess::get_size(binary) <= 0) {
+		return vformat("Select the complete %s SDK %s or newer for %s in Editor Settings > %s (%s).", name, p_minimum, p_os, setting, sdk_path(p_os, p_steam).variable);
+	}
+	const String version = PlatformSDK::version(p_root, p_os, p_steam);
+	if (version.is_empty()) {
+		return vformat("Missing %s in the %s SDK. Select a complete SDK %s or newer in Editor Settings > %s.", p_steam ? "Readme.txt" : "eos_version.h", name, p_minimum, setting);
+	}
+	if (!PlatformSDK::compatible(version, p_minimum, p_steam)) {
+		return vformat("Found %s %s for %s. Select %s or newer in Editor Settings > %s.", name, version, p_os, p_minimum, setting);
+	}
+	return String();
+}
+
+class SDKStatus : public Label {
+	String os;
+	bool steam = false;
+
+	void refresh() {
+		const String required = os == PlatformSDK::host() ? PlatformSDK::minimum(os, steam) : template_minimum(os, steam, templates_dir());
+		const String root = sdk_root(os, steam);
+		const String title = steam ? "Steamworks" : os == "ios" ? "EOS for iOS" : os == "android" ? "EOS for Android" : "EOS for desktop";
+		set_tooltip_text(root);
+		if (root.is_empty() && !required.is_empty() && OS::get_singleton()->get_environment(sdk_path(os, steam).variable).is_empty()) {
+			set_text(vformat("%s %s or newer (optional)", title, required));
+			return;
+		}
+		const String error = sdk_error(os, steam, required, root);
+		set_text(error.is_empty() ? vformat("%s %s (minimum %s)", title, PlatformSDK::version(root, os, steam), required) : error);
+	}
+
+public:
+	SDKStatus(const String &p_os, bool p_steam) :
+			os(p_os), steam(p_steam) {
+		set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+		set_mouse_filter(Control::MOUSE_FILTER_PASS);
+		EditorSettings::get_singleton()->connect("settings_changed", callable_mp(this, &SDKStatus::refresh));
+		refresh();
+	}
+};
+
+class SDKInspector : public EditorInspectorPlugin {
+	GDCLASS(SDKInspector, EditorInspectorPlugin);
+
+public:
+	bool can_handle(Object *p_object) override {
+		return p_object == EditorSettings::get_singleton();
+	}
+
+	bool parse_property(Object *, Variant::Type, const String &p_path, PropertyHint, const String &, BitField<PropertyUsageFlags>, bool) override {
+		for (const SDKPath &path : paths) {
+			if (p_path != path.setting) {
+				continue;
+			}
+			const bool steam = &path == &paths[0];
+			if (steam || &path == &paths[1]) {
+				LinkButton *download = memnew(LinkButton);
+				download->set_text(steam ? "Download Steamworks SDK" : "Download Epic Online Services SDK");
+				download->set_uri(steam ? "https://partner.steamgames.com/downloads/list" : "https://dev.epicgames.com/portal/");
+				add_custom_control(download);
+			}
+			const String os = &path == &paths[2] ? "android" : &path == &paths[3] ? "ios" : PlatformSDK::host();
+			add_custom_control(memnew(SDKStatus(os, steam)));
+			break;
+		}
+		return false;
+	}
+};
 
 bool eos_android(const Ref<EditorExportPlatform> &p_platform, const Ref<EditorExportPreset> &p_preset) {
 	return p_platform.is_valid() && p_platform->get_os_name() == "Android" && p_preset.is_valid() && bool(p_preset->get(EOS));
@@ -189,10 +292,13 @@ String PurrExportPlugin::get_android_manifest_application_element_contents(const
 // in project.godot or carry them into exported games.
 void PurrExportPlugin::setup_sdk_paths() {
 	for (const SDKPath &path : paths) {
-		EDITOR_DEF(path.setting, "");
+		EDITOR_DEF_BASIC(path.setting, "");
 		EditorSettings::get_singleton()->add_property_hint(PropertyInfo(Variant::STRING, path.setting, PROPERTY_HINT_GLOBAL_DIR));
 	}
 	update_sdk_paths();
+	Ref<SDKInspector> inspector;
+	inspector.instantiate();
+	EditorInspector::add_inspector_plugin(inspector);
 	EditorSettings::get_singleton()->connect("settings_changed", callable_mp(this, &PurrExportPlugin::update_sdk_paths));
 }
 
@@ -226,19 +332,23 @@ String PurrExportPlugin::_get_export_option_warning(const Ref<EditorExportPlatfo
 	}
 	const String os = p_platform->get_os_name().to_lower();
 	const bool steam = p_name == STEAM;
-#ifndef MODULE_GODOTSTEAM_ENABLED
-	if (steam) {
-		return "This build was compiled without Steamworks headers.";
+	if ((os == "linux" || os == "windows") && String(preset->get("binary_format/architecture")) != "x86_64") {
+		return "The desktop SDKs require an x86_64 Windows or Linux export.";
 	}
-#endif
-#ifndef PURR_EOS_ENABLED
-	if (!steam) {
-		return "This build was compiled without Epic Online Services headers.";
-	}
-#endif
-	const String path = library_path(os, steam);
-	if (path.is_empty() || !(os == "ios" ? DirAccess::dir_exists_absolute(path) : FileAccess::exists(path))) {
-		return vformat("Select the %s SDK directory for %s in Editor Settings > Platforms.", steam ? "Steamworks" : "Epic Online Services", p_platform->get_os_name());
+	// Both templates in a preset must be able to use the selected SDK.
+	const String root = sdk_root(os, steam);
+	String checked;
+	for (const char *option : { "custom_template/debug", "custom_template/release" }) {
+		const String custom = preset->get(option);
+		const String directory = custom.is_empty() ? templates_dir() : custom.get_base_dir();
+		if (directory == checked && !checked.is_empty()) {
+			continue;
+		}
+		const String error = sdk_error(os, steam, template_minimum(os, steam, directory), root);
+		if (!error.is_empty()) {
+			return error;
+		}
+		checked = directory;
 	}
 	if (os == "android") {
 		if (bool(preset->get("architectures/armeabi-v7a")) || bool(preset->get("architectures/x86"))) {
