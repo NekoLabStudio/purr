@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Mon, 14 Dec 2026 12:03:30 +0000
+Subject: [PATCH] Export: respect required options from export plugins
+
+Plugin warnings currently leave can_export true even for required options. A missing runtime can then silently ship a broken game from the editor or command line. Keep optional warnings advisory.
+---
+ godot/editor/export/editor_export_platform.cpp | 2 +-
+ godot/editor/export/editor_export_plugin.cpp   | 5 ++++-
+ godot/editor/export/editor_export_plugin.h     | 2 +-
+ 3 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/godot/editor/export/editor_export_platform.cpp b/godot/editor/export/editor_export_platform.cpp
+index 184ff107..983c8b61 100644
+--- a/godot/editor/export/editor_export_platform.cpp
++++ b/godot/editor/export/editor_export_platform.cpp
+@@ -2530,7 +2530,7 @@ bool EditorExportPlatform::can_export(const Ref<EditorExportPreset> &p_preset, S
+ 			continue;
+ 		}
+ 
+-		String plugin_warning = export_plugins.write[i]->_has_valid_export_configuration(export_platform, p_preset);
++		String plugin_warning = export_plugins.write[i]->_has_valid_export_configuration(export_platform, p_preset, valid);
+ 		if (!plugin_warning.is_empty()) {
+ 			export_plugins_warning += plugin_warning;
+ 		}
+diff --git a/godot/editor/export/editor_export_plugin.cpp b/godot/editor/export/editor_export_plugin.cpp
+index ea2736e6..ef236859 100644
+--- a/godot/editor/export/editor_export_plugin.cpp
++++ b/godot/editor/export/editor_export_plugin.cpp
+@@ -170,7 +170,7 @@ Variant EditorExportPlugin::get_option(const StringName &p_name) const {
+ 	return export_preset->get(p_name);
+ }
+ 
+-String EditorExportPlugin::_has_valid_export_configuration(const Ref<EditorExportPlatform> &p_export_platform, const Ref<EditorExportPreset> &p_preset) {
++String EditorExportPlugin::_has_valid_export_configuration(const Ref<EditorExportPlatform> &p_export_platform, const Ref<EditorExportPreset> &p_preset, bool &r_valid) {
+ 	String warning;
+ 	if (!supports_platform(p_export_platform)) {
+ 		warning += vformat(TTR("Plugin \"%s\" is not supported on \"%s\""), get_name(), p_export_platform->get_name());
+@@ -185,6 +185,9 @@ String EditorExportPlugin::_has_valid_export_configuration(const Ref<EditorExpor
+ 		String option_warning = _get_export_option_warning(p_export_platform, E.option.name);
+ 		if (!option_warning.is_empty()) {
+ 			warning += option_warning + "\n";
++			if (E.required) {
++				r_valid = false;
++			}
+ 		}
+ 	}
+ 
+diff --git a/godot/editor/export/editor_export_plugin.h b/godot/editor/export/editor_export_plugin.h
+index d9a7bb45..c9f516a4 100644
+--- a/godot/editor/export/editor_export_plugin.h
++++ b/godot/editor/export/editor_export_plugin.h
+@@ -99,7 +99,7 @@ private:
+ 	void _export_begin_script(const Vector<String> &p_features, bool p_debug, const String &p_path, int p_flags);
+ 	void _export_end_script();
+ 
+-	String _has_valid_export_configuration(const Ref<EditorExportPlatform> &p_export_platform, const Ref<EditorExportPreset> &p_preset);
++	String _has_valid_export_configuration(const Ref<EditorExportPlatform> &p_export_platform, const Ref<EditorExportPreset> &p_preset, bool &r_valid);
+ 
+ protected:
+ 	void set_export_base_path(const String &p_export_base_path);
+-- 
+2.54.0 (Apple Git-157)
+
