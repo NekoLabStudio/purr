@@ -6,7 +6,7 @@
 class PurrExportPlugin : public EditorExportPlugin {
 	GDSOFTCLASS(PurrExportPlugin, EditorExportPlugin);
 
-	void _export_steam(const HashSet<String> &p_features);
+	void _export_sdks();
 	bool _play_games_export(const Ref<EditorExportPlatform> &p_platform) const;
 	bool _google_play_export(const Ref<EditorExportPlatform> &p_platform) const;
 
@@ -14,6 +14,10 @@ protected:
 	virtual void _export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) override;
 
 public:
+	void setup_sdk_paths();
+	void update_sdk_paths();
+	void _get_export_options(const Ref<EditorExportPlatform> &p_platform, List<EditorExportPlatform::ExportOption> *r_options) const override;
+	String _get_export_option_warning(const Ref<EditorExportPlatform> &p_platform, const String &p_name) const override;
 	virtual bool supports_platform(const Ref<EditorExportPlatform> &p_platform) const override;
 	virtual Dictionary _get_export_options_overrides(const Ref<EditorExportPlatform> &p_platform) const override;
 	virtual String get_name() const override { return "Purr"; }

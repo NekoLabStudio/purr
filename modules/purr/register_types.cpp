@@ -1,6 +1,7 @@
 #include "register_types.h"
 
 #include "app_watcher.h"
+#include "eos_multiplayer_peer.h"
 #include "local_player.h"
 #include "local_players.h"
 #include "player_saves.h"
@@ -20,13 +21,14 @@
 static void _editor_init() {
 	Ref<PurrExportPlugin> export_plugin;
 	export_plugin.instantiate();
+	export_plugin->setup_sdk_paths();
 	EditorExport::get_singleton()->add_export_plugin(export_plugin);
 }
 #endif
 
 static Purr *purr = nullptr;
 // The singletons games use, each over Purr.
-static Object *singletons[2] = {};
+static Object *singletons[3] = {};
 
 void initialize_purr_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
@@ -37,6 +39,9 @@ void initialize_purr_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_ABSTRACT_CLASS(LocalPlayers);
 		GDREGISTER_ABSTRACT_CLASS(Saves);
 		GDREGISTER_INTERNAL_CLASS(PurrAppWatcher);
+		GDREGISTER_ABSTRACT_CLASS(EpicOnlineServices);
+		GDREGISTER_CLASS(EOSMultiplayerPeer);
+		singletons[2] = memnew(EpicOnlineServices);
 		singletons[0] = memnew(LocalPlayers);
 		singletons[1] = memnew(Saves);
 		for (Object *singleton : singletons) {

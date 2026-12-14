@@ -72,6 +72,11 @@ jobs:
       - name: Graphics adapter tiers
         run: modules/graphics/tests/run.sh
 
+      - name: Optional platform SDKs
+        run: |
+          godot/bin/godot.macos.editor.arm64 --headless --path samples/platform_sdks -s test.gd
+          python3 modules/purr/tests/sdk_exports.py godot/bin/godot.macos.editor.arm64
+
       - name: WebRTC
         run: godot/bin/godot.macos.editor.arm64 --headless --path samples/webrtc -s test.gd
 
@@ -146,6 +151,9 @@ jobs:
         working-directory: godot
         run: scons platform=linuxbsd profile=../build/purr.py custom_modules=../modules module_godotsteam_enabled=no "cache_path=$GITHUB_WORKSPACE/.scons_cache" cache_limit=6 "-j$(nproc)" target=editor
 
+      - name: Optional platform SDKs
+        run: godot/bin/godot.linuxbsd.editor.x86_64 --headless --path samples/platform_sdks -s test.gd
+
       - name: WebRTC
         run: godot/bin/godot.linuxbsd.editor.x86_64 --headless --path samples/webrtc -s test.gd
 
@@ -218,6 +226,9 @@ jobs:
       - name: Build the editor
         working-directory: godot
         run: scons platform=windows arch=x86_64 profile=../build/purr.py custom_modules=../modules module_godotsteam_enabled=no "cache_path=$GITHUB_WORKSPACE/.scons_cache" cache_limit=6 "-j$NUMBER_OF_PROCESSORS" target=editor
+
+      - name: Optional platform SDKs
+        run: godot/bin/godot.windows.editor.x86_64.console.exe --headless --path samples/platform_sdks -s test.gd
 
       - name: WebRTC
         run: godot/bin/godot.windows.editor.x86_64.console.exe --headless --path samples/webrtc -s test.gd

@@ -8,3 +8,27 @@ env_purr.add_source_files(env.modules_sources, "*.cpp")
 
 if env.editor_build:
     env_purr.add_source_files(env.modules_sources, "editor/*.cpp")
+
+# Only declarations are needed to build the optional runtime. Use the matching
+# SDK for each target. No vendor library is linked into editors or templates.
+platform = env["platform"]
+if platform in ("macos", "linuxbsd", "windows", "ios", "android") and env["arch"] in ("arm64", "x86_64"):
+    target = platform if platform in ("ios", "android") else "desktop"
+    root = Dir("../../sdk/eos/" + target)
+    headers = root.Dir("Bin/IOS/EOSSDK.xcframework/ios-arm64/EOSSDK.framework/Headers" if target == "ios" else "Include")
+    if headers.File("eos_sdk.h").exists():
+        env_purr.Append(CPPDEFINES=["PURR_EOS_ENABLED"], CPPPATH=[headers])
+        if target == "ios":
+            env_purr.Append(CCFLAGS=["-F" + root.Dir("Bin/IOS/EOSSDK.xcframework/ios-arm64").abspath])
+
+if env.editor_build:
+    from pathlib import Path
+    import runpy
+
+    versions = runpy.run_path(File("sdk_versions.py").abspath)["versions"]
+    for target in ("desktop", "android", "ios"):
+        steam, eos = versions(Path(Dir("../../sdk").abspath), target)
+        if steam:
+            env_purr.Append(CPPDEFINES=[("PURR_STEAM_MINIMUM", steam)])
+        if eos:
+            env_purr.Append(CPPDEFINES=[("PURR_EOS_MINIMUM_" + target.upper(), eos)])

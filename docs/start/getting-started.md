@@ -5,7 +5,7 @@ Purr is NekoLab's game engine: Godot with what most games end up needing built i
 For every game:
 
 - [Saves and local players](../api/index.md), with cloud sync for progress and profiles.
-- Native APIs for [Steam](../platforms/steam.md), [Apple platforms](../platforms/apple.md) and [Android](../platforms/android.md).
+- Native APIs for [Steam](../platforms/steam.md), [Epic Online Services](../platforms/epic.md), [Apple platforms](../platforms/apple.md) and [Android](../platforms/android.md).
 - [Options](../modules/options.md): the player's settings, saved and put into effect, from the window, graphics tier and audio volumes to the game's own.
 - [Controls](../modules/controls.md) players can change and keep, with button prompts for whatever controller they're holding.
 - [Crash reports](../modules/crash-reports.md) kept on the device.
@@ -73,7 +73,7 @@ GDExtensions need to be built against Purr's API. Run the editor with `--headles
 [Your first game](first-game.md) builds a small game that signs in, saves and unlocks an achievement, step by step. After that:
 
 - [Saves and local players](../api/index.md) for progress and profiles.
-- The platform you're shipping on: [Steam](../platforms/steam.md), [Apple platforms](../platforms/apple.md), [Apple TV](../platforms/apple-tv.md) or [Android](../platforms/android.md).
+- The platform you're shipping on: [Steam](../platforms/steam.md), [Epic Online Services](../platforms/epic.md), [Apple platforms](../platforms/apple.md), [Apple TV](../platforms/apple-tv.md) or [Android](../platforms/android.md).
 - [Exporting](exporting.md) when you're ready to ship.
 
 Every class Purr adds is in the class reference, here and in the editor (press F1 and search). The repository's `samples/` folder has a small project for each part of Purr, such as `samples/saves` for save and profile recovery, `samples/terrain` for terrain and `samples/options` for the player's settings.

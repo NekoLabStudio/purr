@@ -8,6 +8,11 @@ status: rc1
 source: https://github.com/godotengine/godot-builds/releases/download/4.8-rc1/godot-4.8-rc1.tar.xz
 sha256: ce2bff7305813b9f0b5d6509a24b8753166f5fdd9f467a2e17f9bebbbcdf7699
 
+# Optional SDK headers used for the native Epic integration.
+[sdk/eos]
+version: 1.20.1.2
+source: https://dev.epicgames.com/portal/
+
 [modules/godotsteam]
 tag: v4.24
 commit: 8b03b3afb88e4d750711caafcc127f546f9bf9ba

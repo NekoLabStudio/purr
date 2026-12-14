@@ -8,7 +8,7 @@
 # same tag (Actions > Release > Run workflow, choosing the tag), which builds that tag's commit again.
 # A failure in the code needs a fix on main and a new version: published tags never move.
 #
-# The Steamworks and Apple secrets live in the `release-build` environment, which only release tags
+# The Steamworks, Epic and Apple secrets live in the `release-build` environment, which only release tags
 # can use, and only the release deploy key can create those tags (the `release tags` ruleset).
 
 name: Release
@@ -104,6 +104,7 @@ jobs:
         uses: ./.github/actions/prepare-build
         with:
           steamworks-sdk-url: ${{ secrets.STEAMWORKS_SDK_URL }}
+          eos-sdk-url: ${{ secrets.EOS_SDK_URL }}
 
       - name: Install the Vulkan SDK
         run: sh godot/misc/scripts/install_vulkan_sdk_macos.sh
@@ -121,8 +122,6 @@ jobs:
 
       - name: Check the editor starts
         run: |
-          # The engine loads Steam's library from its own folder.
-          if [ "$STEAM" = yes ]; then cp sdk/steamworks/redistributable_bin/osx/libsteam_api.dylib godot/bin/; fi
           godot/bin/godot.macos.editor.arm64 --headless --version | grep -F "$VERSION (based on Godot"
 
       - name: Package the editor
@@ -132,7 +131,6 @@ jobs:
           cp -R godot/misc/dist/macos_tools.app "$app"
           mkdir -p "$app/Contents/MacOS"
           cp godot/bin/godot.macos.editor.arm64 "$app/Contents/MacOS/Purr"
-          if [ "$STEAM" = yes ]; then cp godot/bin/libsteam_api.dylib "$app/Contents/MacOS/"; fi
           # Games run from the editor stream to a headset with these.
           cp godot/bin/libvr_runtime.dylib godot/bin/vr_streamer "$app/Contents/MacOS/"
           cp godot/bin/vr_streamer_notices.txt "$app/Contents/Resources/"
@@ -210,6 +208,7 @@ jobs:
         uses: ./.github/actions/prepare-build
         with:
           steamworks-sdk-url: ${{ secrets.STEAMWORKS_SDK_URL }}
+          eos-sdk-url: ${{ secrets.EOS_SDK_URL }}
 
       - name: Install the Vulkan SDK
         run: sh godot/misc/scripts/install_vulkan_sdk_macos.sh
@@ -237,9 +236,8 @@ jobs:
           cp godot/bin/godot.macos.template_debug.arm64 "$app/Contents/MacOS/godot_macos_debug.arm64"
           cp godot/bin/godot.macos.template_release.arm64 "$app/Contents/MacOS/godot_macos_release.arm64"
           mkdir -p dist/templates
+          python modules/purr/sdk_versions.py macos dist/templates
           (cd dist && zip -q -r -y templates/macos.zip macos_template.app)
-          # Purr's export plugin adds Steam's library to every macOS export from here.
-          if [ "$STEAM" = yes ]; then cp sdk/steamworks/redistributable_bin/osx/libsteam_api.dylib dist/templates/; fi
           # And the VR runtime and streamer to macOS exports that use them.
           mkdir -p dist/templates/vr_streamer/macos
           cp godot/bin/libvr_runtime.dylib godot/bin/vr_streamer godot/bin/vr_streamer_notices.txt dist/templates/vr_streamer/macos/
@@ -266,7 +264,8 @@ jobs:
       - name: Prepare the build
         uses: ./.github/actions/prepare-build
         with:
-          steamworks-sdk-url: ${{ secrets.STEAMWORKS_SDK_URL }}
+          eos-target: ${{ matrix.platform }}
+          eos-sdk-url: ${{ matrix.platform == 'ios' && secrets.EOS_IOS_SDK_URL || '' }}
 
       - name: Install the Vulkan SDK
         run: sh godot/misc/scripts/install_vulkan_sdk_macos.sh
@@ -282,6 +281,7 @@ jobs:
           scons "${flags[@]}" target=template_release production=yes lto=full
           scons "${flags[@]}" target=template_release production=yes lto=full generate_bundle=yes
           mkdir -p ../dist/templates
+          if [ "${{ matrix.platform }}" = ios ]; then python ../modules/purr/sdk_versions.py ios ../dist/templates; fi
           cp bin/godot_${{ matrix.platform }}.zip ../dist/templates/${{ matrix.platform }}.zip
 
       - name: Hand over to apple-templates
@@ -330,6 +330,7 @@ jobs:
         uses: ./.github/actions/prepare-build
         with:
           steamworks-sdk-url: ${{ secrets.STEAMWORKS_SDK_URL }}
+          eos-sdk-url: ${{ secrets.EOS_SDK_URL }}
 
       - name: Windows icons
         run: |
@@ -351,8 +352,6 @@ jobs:
         # keeps only its last byte.
         shell: pwsh
         run: |
-          # The engine loads Steam's library from its own folder.
-          if ($env:STEAM -eq "yes") { Copy-Item sdk/steamworks/redistributable_bin/win64/steam_api64.dll godot/bin/ }
           $output = & godot/bin/godot.windows.editor.x86_64.console.exe --headless --version 2>&1 | Out-String
           $status = $LASTEXITCODE
           Write-Output $output
@@ -376,7 +375,6 @@ jobs:
           bin=godot/bin
           cp $bin/godot.windows.editor.x86_64.exe dist/editor/Purr.exe
           cp $bin/godot.windows.editor.x86_64.console.exe dist/editor/Purr_console.exe
-          if [ "$STEAM" = yes ]; then cp $bin/steam_api64.dll dist/editor/; fi
           d3d12="$(find $bin -name D3D12Core.dll | head -n 1)"
           if [ -n "$d3d12" ]; then cp "$d3d12" dist/editor/D3D12Core.dll; fi
 
@@ -405,6 +403,7 @@ jobs:
         uses: ./.github/actions/prepare-build
         with:
           steamworks-sdk-url: ${{ secrets.STEAMWORKS_SDK_URL }}
+          eos-sdk-url: ${{ secrets.EOS_SDK_URL }}
 
       - name: Windows icons
         run: |
@@ -430,13 +429,12 @@ jobs:
             cp $bin/godot.windows.template_$target.x86_64.exe dist/templates/windows_${target}_x86_64.exe
             cp $bin/godot.windows.template_$target.x86_64.console.exe dist/templates/windows_${target}_x86_64_console.exe
           done
-          # Purr's export plugin adds Steam's library to every Windows export from here.
-          if [ "$STEAM" = yes ]; then cp sdk/steamworks/redistributable_bin/win64/steam_api64.dll dist/templates/; fi
           d3d12="$(find $bin -name D3D12Core.dll | head -n 1)"
           if [ -n "$d3d12" ]; then cp "$d3d12" dist/templates/D3D12Core.x86_64.dll; fi
 
       - name: Upload to the release
         run: |
+          python modules/purr/sdk_versions.py windows dist/templates
           (cd dist/templates && 7z a -bso0 "../purr-$VERSION-windows-templates.zip" .)
           gh release upload "v$VERSION" "dist/purr-$VERSION-windows-templates.zip"
 
@@ -460,6 +458,7 @@ jobs:
         uses: ./.github/actions/prepare-build
         with:
           steamworks-sdk-url: ${{ secrets.STEAMWORKS_SDK_URL }}
+          eos-sdk-url: ${{ secrets.EOS_SDK_URL }}
 
       - name: Build
         working-directory: godot
@@ -471,8 +470,6 @@ jobs:
 
       - name: Check the editor starts
         run: |
-          # The engine loads Steam's library from its own folder.
-          if [ "$STEAM" = yes ]; then cp sdk/steamworks/redistributable_bin/linux64/libsteam_api.so godot/bin/; fi
           godot/bin/godot.linuxbsd.editor.x86_64 --headless --version | grep -F "$VERSION (based on Godot"
 
       - name: Package
@@ -482,21 +479,18 @@ jobs:
           cp $bin/godot.linuxbsd.editor.x86_64 dist/editor/purr
           cp $bin/godot.linuxbsd.template_debug.x86_64 dist/templates/linux_debug.x86_64
           cp $bin/godot.linuxbsd.template_release.x86_64 dist/templates/linux_release.x86_64
-          if [ "$STEAM" = yes ]; then
-            cp $bin/libsteam_api.so dist/editor/
-            # Purr's export plugin adds it to every Linux export from here.
-            cp $bin/libsteam_api.so dist/templates/
-          fi
 
       - name: Upload to the release
         run: |
           (cd dist/editor && zip -q -r "../purr-$VERSION-linux-editor.zip" .)
+          python modules/purr/sdk_versions.py linux dist/templates
           (cd dist/templates && zip -q -r "../purr-$VERSION-linux-templates.zip" .)
           gh release upload "v$VERSION" "dist/purr-$VERSION-linux-editor.zip" "dist/purr-$VERSION-linux-templates.zip"
 
   android:
     name: Android
     needs: prepare
+    environment: release-build
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
@@ -510,9 +504,11 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # Steam doesn't run on Android, so no SDK.
       - name: Prepare the build
         uses: ./.github/actions/prepare-build
+        with:
+          eos-target: android
+          eos-sdk-url: ${{ secrets.EOS_ANDROID_SDK_URL }}
 
       - name: Install Swappy
         working-directory: godot
@@ -541,7 +537,8 @@ jobs:
         run: |
           mkdir -p dist/templates
           cp godot/bin/android_debug.apk godot/bin/android_release.apk godot/bin/android_source.zip dist/templates/
-          cp modules/play_games/android/build/purr/purr_play_games.aar dist/templates/
+          cp modules/play_games/android/build/purr/{purr_play_games,purr_eos}.aar dist/templates/
+          python modules/purr/sdk_versions.py android dist/templates
           (cd dist/templates && zip -q -r "../purr-$VERSION-android-templates.zip" .)
           gh release upload "v$VERSION" "dist/purr-$VERSION-android-templates.zip"
 

@@ -8,8 +8,8 @@
 #                         bundled as godot/bin/godot_tvos.zip
 #   ./build.sh visionos   the Apple Vision Pro export templates (devices), bundled as
 #                         godot/bin/godot_visionos.zip
-#   ./build.sh android    the Android export templates for arm64 devices, and Play Games' plugin
-#                         (godot/bin/purr_play_games.aar); needs ANDROID_HOME and a JDK 17 in
+#   ./build.sh android    the Android export templates for arm64 devices, and the Android plugins
+#                         (purr_play_games.aar and purr_eos.aar in godot/bin/). Needs ANDROID_HOME and JDK 17 in
 #                         JAVA_HOME. Releases build every architecture.
 #
 # Binaries end up in godot/bin/.
@@ -77,15 +77,9 @@ if [ ! -d bin/build_deps/accesskit ]; then
 	python3 misc/scripts/install_accesskit.py >/dev/null
 fi
 
-# Valve's Steamworks SDK can't be stored in this repository, so it's copied into the
-# Steam module from sdk/steamworks/ (see README). Without it, the module is left out.
+# Only the headers are needed to build GodotSteam.
 steam=yes
-if [ -d ../sdk/steamworks/public ]; then
-	cp -R ../sdk/steamworks/public ../sdk/steamworks/redistributable_bin ../modules/godotsteam/sdk/
-	# The binaries load Steam's library from their own folder.
-	mkdir -p bin
-	cp ../sdk/steamworks/redistributable_bin/osx/libsteam_api.dylib bin/
-else
+if [ ! -d ../sdk/steamworks/public ]; then
 	steam=no
 	echo "No Steamworks SDK in sdk/steamworks, so this build has no Steam module."
 fi
@@ -139,4 +133,5 @@ if [ "$what" = android ]; then
 	(cd platform/android/java && ./gradlew -q generateGodotTemplates)
 	platform/android/java/gradlew -q -p ../modules/play_games/android copyAar
 	cp ../modules/play_games/android/build/purr/purr_play_games.aar bin/
+	cp ../modules/play_games/android/build/purr/purr_eos.aar bin/
 fi

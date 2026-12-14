@@ -1,0 +1,11 @@
+Import("env_steam")
+Import("env")
+import sys
+
+headers = Dir("../../../sdk/steamworks/public/steam")
+sources = [File("generate.py")] + [headers.File("steam_api" + suffix + ".h") for suffix in ("_flat", "", "_common", "_internal")]
+dispatch = env_steam.Command("steam_dispatch.gen.h", sources, [[sys.executable, "$SOURCE", "$TARGET", "${SOURCES[1:]}"]])
+objects = []
+env_steam.add_source_files(objects, "steam_runtime.cpp")
+env_steam.Depends(objects, dispatch)
+env.modules_sources += objects

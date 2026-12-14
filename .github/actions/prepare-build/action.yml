@@ -1,7 +1,15 @@
 name: Prepare a Purr build
-description: Python and SCons, Valve's Steamworks SDK (if given), Purr's patches and branding, and the version variables the build reads.
+description: Python and SCons, optional Steamworks and Epic headers, Purr's patches and branding, and the version variables the build reads.
 
 inputs:
+  eos-sdk-url:
+    description: Private URL of the Epic SDK zip for this target.
+    required: false
+    default: ""
+  eos-target:
+    description: Epic SDK platform (desktop, android or ios).
+    required: false
+    default: desktop
   steamworks-sdk-url:
     description: The private URL of Valve's Steamworks SDK zip (it can't be stored in the repository). Empty builds without Steam.
     required: false
@@ -34,10 +42,34 @@ runs:
         fi
         curl -sSfL "$STEAMWORKS_SDK_URL" -o "$RUNNER_TEMP/steamworks.zip"
         python -m zipfile -e "$RUNNER_TEMP/steamworks.zip" "$RUNNER_TEMP/steamworks"
-        mkdir -p sdk
-        mv "$RUNNER_TEMP/steamworks/sdk" sdk/steamworks
-        cp -R sdk/steamworks/public sdk/steamworks/redistributable_bin modules/godotsteam/sdk/
+        mkdir -p sdk/steamworks
+        mv "$RUNNER_TEMP/steamworks/sdk/"{public,Readme.txt} sdk/steamworks/
         echo "STEAM=yes" >> "$GITHUB_ENV"
+
+    - name: Prepare Epic Online Services headers
+      if: inputs.eos-target == 'desktop' || inputs.eos-target == 'android' || inputs.eos-target == 'ios'
+      shell: bash
+      env:
+        EOS_SDK_URL: ${{ inputs.eos-sdk-url }}
+        EOS_TARGET: ${{ inputs.eos-target }}
+      run: |
+        if [ -z "$EOS_SDK_URL" ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::warning::No Epic SDK URL for $EOS_TARGET. EOS will be unavailable."
+          fi
+          exit 0
+        fi
+        curl -fsSL "$EOS_SDK_URL" -o "$RUNNER_TEMP/eos.zip"
+        python -m zipfile -e "$RUNNER_TEMP/eos.zip" "$RUNNER_TEMP/eos"
+        headers="$(find "$RUNNER_TEMP/eos" -name eos_sdk.h | grep -E '/SDK/(Include|Bin/IOS/EOSSDK.xcframework/ios-arm64/EOSSDK.framework/Headers)/eos_sdk.h$' | head -1)"
+        test -n "$headers"
+        root="sdk/eos/$EOS_TARGET"
+        target="$root/Include"
+        if [ "$EOS_TARGET" = ios ]; then
+          target="$root/Bin/IOS/EOSSDK.xcframework/ios-arm64/EOSSDK.framework/Headers"
+        fi
+        mkdir -p "$target"
+        cp -R "$(dirname "$headers")/." "$target/"
 
     - name: Apply Purr's patches and branding
       shell: bash

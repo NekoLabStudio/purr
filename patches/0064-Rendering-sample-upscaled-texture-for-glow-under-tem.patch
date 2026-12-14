@@ -1,4 +1,4 @@
-From e1242de46b155f6f11f04b99bd8f8ba789d02e04 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Ivo Nunes <ivo@nunes.uk>
 Date: Sun, 6 Dec 2026 11:59:32 +0000
 Subject: [PATCH] Rendering: sample upscaled texture for glow under temporal
@@ -9,7 +9,7 @@ Subject: [PATCH] Rendering: sample upscaled texture for glow under temporal
  1 file changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp b/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
-index 0f2b4a4..d0fb8d6 100644
+index 0f2b4a40..d0fb8d6c 100644
 --- a/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
 +++ b/godot/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
 @@ -613,7 +613,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
