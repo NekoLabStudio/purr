@@ -16,8 +16,6 @@ import com.android.billingclient.api.ProductDetails;
 import com.android.billingclient.api.Purchase;
 import com.android.billingclient.api.QueryProductDetailsParams;
 import com.android.billingclient.api.QueryPurchasesParams;
-import com.google.android.play.core.integrity.IntegrityManagerFactory;
-import com.google.android.play.core.integrity.StandardIntegrityManager;
 
 import org.godotengine.godot.Dictionary;
 import org.godotengine.godot.Godot;
@@ -33,9 +31,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The Android side of Purr's Store on Google Play: Play Billing for one-time products the player
- * keeps (DLC, expansions), and Play Integrity for proving to Purr's online service that the game
- * came from Google Play. Asynchronous methods take a call ID from the C++ side and answer with the
+ * The Android side of GooglePlayStore: Play Billing for one-time products the player
+ * keeps (DLC, expansions). Asynchronous methods take a call ID from the C++ side and answer with the
  * "finished" signal (the ID and a Dictionary with "ok", and "error" and "message" when it failed);
  * what the player owns and the prices arrive with "changed".
  */
@@ -48,8 +45,11 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 	private final Map<String, ProductDetails> products = new HashMap<>();
 	private final Map<String, String> prices = new HashMap<>();
 	private final Set<String> owned = new HashSet<>();
+	private int catalogue;
+	private long nextOwnershipRequest;
+	private long appliedOwnershipRequest;
+	private String purchasing;
 	private int purchaseCallId = -1; // The purchase under way, answered from the purchases listener.
-	private StandardIntegrityManager.StandardIntegrityTokenProvider integrity;
 
 	public GooglePlayStorePlugin(Godot godot) {
 		super(godot);
@@ -110,13 +110,28 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 	// Connects to Play Billing and loads the products' prices and what the player owns.
 	@UsedByGodot
 	public void start(String[] ids) {
+		runOnHostThread(() -> connect(ids));
+	}
+
+	private void connect(String[] ids) {
 		Activity activity = getActivity();
-		if (activity == null || billing != null) {
+		if (activity == null) {
 			return;
 		}
+		catalogue++;
+		owned.clear();
+		products.clear();
+		prices.clear();
 		productIds.clear();
 		for (String id : ids) {
 			productIds.add(id);
+		}
+		if (billing != null) {
+			if (billing.isReady()) {
+				loadProducts();
+				loadPurchases(-1);
+			}
+			return;
 		}
 		billing = BillingClient.newBuilder(activity)
 				.setListener(this::purchasesUpdated)
@@ -129,6 +144,10 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 				if (result.getResponseCode() == BillingClient.BillingResponseCode.OK) {
 					loadProducts();
 					loadPurchases(-1);
+				} else {
+					billing.endConnection();
+					billing = null;
+					changed();
 				}
 			}
 
@@ -139,7 +158,15 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 		});
 	}
 
+	@Override
+	public void onMainResume() {
+		if (billing != null && billing.isReady()) {
+			loadPurchases(-1);
+		}
+	}
+
 	private void loadProducts() {
+		final int request = catalogue;
 		if (productIds.isEmpty()) {
 			return;
 		}
@@ -152,6 +179,9 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 				return;
 			}
 			runOnHostThread(() -> {
+				if (request != catalogue) {
+					return;
+				}
 				for (ProductDetails product : details.getProductDetailsList()) {
 					products.put(product.getProductId(), product);
 					ProductDetails.OneTimePurchaseOfferDetails offer = product.getOneTimePurchaseOfferDetails();
@@ -167,6 +197,12 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 	// What the player owns now, from Play's cache (it works offline). A purchase still to be
 	// acknowledged is acknowledged here: Google refunds one that isn't within three days.
 	private void loadPurchases(int callId) {
+		loadPurchases(callId, null);
+	}
+
+	private void loadPurchases(int callId, @Nullable String expectedProduct) {
+		final long request = ++nextOwnershipRequest;
+		final int requestedCatalogue = catalogue;
 		billing.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build(), (result, purchases) -> {
 			if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
 				if (callId >= 0) {
@@ -175,12 +211,24 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 				return;
 			}
 			runOnHostThread(() -> {
-				owned.clear();
-				for (Purchase purchase : purchases) {
-					keep(purchase);
+				if (requestedCatalogue != catalogue) {
+					if (callId >= 0) {
+						finish(callId, "superseded", "The product list changed during the request.");
+					}
+					return;
 				}
-				changed();
-				if (callId >= 0) {
+				// A query started before a purchase can finish after its listener.
+				if (request > appliedOwnershipRequest) {
+					appliedOwnershipRequest = request;
+					owned.clear();
+					for (Purchase purchase : purchases) {
+						keep(purchase);
+					}
+					changed();
+				}
+				if (expectedProduct != null && !owned.contains(expectedProduct)) {
+					finish(callId, "failed", "Google Play did not confirm ownership.");
+				} else if (callId >= 0) {
 					finish(callId, null, null);
 				}
 			});
@@ -191,6 +239,9 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 		if (purchase.getPurchaseState() != Purchase.PurchaseState.PURCHASED) {
 			return;
 		}
+		if (!productIds.containsAll(purchase.getProducts())) {
+			return;
+		}
 		owned.addAll(purchase.getProducts());
 		if (!purchase.isAcknowledged()) {
 			billing.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.getPurchaseToken()).build(), result -> {});
@@ -199,6 +250,10 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 
 	@UsedByGodot
 	public void purchase(int callId, String productId) {
+		runOnHostThread(() -> buy(callId, productId));
+	}
+
+	private void buy(int callId, String productId) {
 		Activity activity = getActivity();
 		ProductDetails product = products.get(productId);
 		if (activity == null || billing == null || product == null) {
@@ -211,11 +266,16 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 		}
 		List<BillingFlowParams.ProductDetailsParams> list = new ArrayList<>();
 		list.add(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(product).build());
+		purchasing = productId;
 		purchaseCallId = callId;
 		BillingResult result = billing.launchBillingFlow(activity, BillingFlowParams.newBuilder().setProductDetailsParamsList(list).build());
 		if (result.getResponseCode() != BillingClient.BillingResponseCode.OK) {
 			purchaseCallId = -1;
-			finish(callId, "failed", result.getDebugMessage());
+			if (result.getResponseCode() == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
+				loadPurchases(callId, productId);
+			} else {
+				finish(callId, "failed", result.getDebugMessage());
+			}
 		}
 	}
 
@@ -223,26 +283,41 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 	private void purchasesUpdated(@NonNull BillingResult result, @Nullable List<Purchase> purchases) {
 		runOnHostThread(() -> {
 			int callId = purchaseCallId;
-			purchaseCallId = -1;
 			int code = result.getResponseCode();
 			boolean pending = false;
+			boolean matched = false;
 			if (code == BillingClient.BillingResponseCode.OK && purchases != null) {
 				for (Purchase purchase : purchases) {
-					pending = pending || purchase.getPurchaseState() == Purchase.PurchaseState.PENDING;
+					if (callId >= 0 && purchase.getProducts().contains(purchasing)) {
+						matched = true;
+						pending = purchase.getPurchaseState() == Purchase.PurchaseState.PENDING;
+					}
 					keep(purchase);
 				}
+				// The listener only supplies changed products. Refresh the full list
+				// if a query for the other products was still in flight.
+				if (!purchases.isEmpty() && nextOwnershipRequest > appliedOwnershipRequest) {
+					appliedOwnershipRequest = nextOwnershipRequest;
+					loadPurchases(-1);
+				}
 				changed();
-			} else if (code == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
-				loadPurchases(-1);
+				if (!matched && !purchases.isEmpty()) {
+					return; // An unrelated pending transaction completed.
+				}
 			}
 			if (callId < 0) {
 				return;
 			}
-			if (code == BillingClient.BillingResponseCode.OK || code == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
+			purchaseCallId = -1;
+			if (code == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) {
+				loadPurchases(callId, purchasing);
+			} else if (code == BillingClient.BillingResponseCode.OK && matched) {
 				if (pending) {
 					finish(callId, "pending", "The purchase is waiting for payment.");
-				} else {
+				} else if (owned.contains(purchasing)) {
 					finish(callId, null, null);
+				} else {
+					finish(callId, "failed", "Google Play did not confirm the purchase.");
 				}
 			} else if (code == BillingClient.BillingResponseCode.USER_CANCELED) {
 				finish(callId, "cancelled", "The player cancelled the purchase.");
@@ -254,6 +329,10 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 
 	@UsedByGodot
 	public void restore(int callId) {
+		runOnHostThread(() -> restorePurchases(callId));
+	}
+
+	private void restorePurchases(int callId) {
 		if (billing == null) {
 			finish(callId, "unavailable", "Google Play's store isn't connected.");
 			return;
@@ -264,53 +343,5 @@ public class GooglePlayStorePlugin extends GodotPlugin {
 	@UsedByGodot
 	public boolean owns(String productId) {
 		return owned.contains(productId);
-	}
-
-	// A Play Integrity token for Purr's online service, for this request (requestHash: the
-	// service's challenge). cloudProjectNumber: the Google Cloud project linked to the game.
-	@UsedByGodot
-	public void integrityToken(int callId, String cloudProjectNumber, String requestHash) {
-		Activity activity = getActivity();
-		long project;
-		try {
-			project = Long.parseLong(cloudProjectNumber.trim());
-		} catch (NumberFormatException e) {
-			finish(callId, "unavailable", "google_play/cloud_project_number isn't set.");
-			return;
-		}
-		if (activity == null) {
-			finish(callId, "unavailable", null);
-			return;
-		}
-		if (integrity != null) {
-			requestToken(callId, requestHash);
-			return;
-		}
-		IntegrityManagerFactory.createStandard(activity)
-				.prepareIntegrityToken(StandardIntegrityManager.PrepareIntegrityTokenRequest.builder().setCloudProjectNumber(project).build())
-				.addOnCompleteListener(task -> runOnHostThread(() -> {
-					if (!task.isSuccessful()) {
-						finish(callId, "failed", task.getException() != null ? task.getException().getMessage() : null);
-						return;
-					}
-					integrity = task.getResult();
-					requestToken(callId, requestHash);
-				}));
-	}
-
-	private void requestToken(int callId, String requestHash) {
-		integrity.request(StandardIntegrityManager.StandardIntegrityTokenRequest.builder().setRequestHash(requestHash).build())
-				.addOnCompleteListener(task -> runOnHostThread(() -> {
-					if (!task.isSuccessful()) {
-						// A provider that's too old is made again next time.
-						integrity = null;
-						finish(callId, "failed", task.getException() != null ? task.getException().getMessage() : null);
-						return;
-					}
-					Dictionary result = new Dictionary();
-					result.put("ok", true);
-					result.put("token", task.getResult().token());
-					emitSignal(FINISHED.getName(), callId, result);
-				}));
 	}
 }

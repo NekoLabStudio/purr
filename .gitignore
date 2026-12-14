@@ -30,3 +30,6 @@ modules/play_games/android/.gradle/
 
 # Python bytecode from SCons reading module configs
 __pycache__/
+
+# Local data left by earlier checkouts.
+/online/

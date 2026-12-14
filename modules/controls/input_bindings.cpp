@@ -164,7 +164,8 @@ Dictionary &InputBindings::profile_of(int p_player) {
 }
 
 String InputBindings::profile_path(const String &p_name) const {
-	return save_folder.path_join(p_name.validate_filename() + ".json");
+	const String folder = save_account.is_empty() ? save_folder : save_folder.path_join(save_account);
+	return folder.path_join(p_name.validate_filename() + ".json");
 }
 
 // Where players' bindings are saved: the user folder's input_bindings by default, or a game's
@@ -216,11 +217,49 @@ void InputBindings::load_profile(const String &p_name) {
 }
 
 void InputBindings::save_profile(const String &p_name) {
-	DirAccess::make_dir_recursive_absolute(save_folder);
+	DirAccess::make_dir_recursive_absolute(profile_path(p_name).get_base_dir());
 	Ref<FileAccess> file = FileAccess::open(profile_path(p_name), FileAccess::WRITE);
 	ERR_FAIL_COND_MSG(file.is_null(), "Couldn't save the controls.");
 	file->store_string(JSON::stringify(profiles[p_name], "\t"));
 	customised.insert(p_name);
+	if (profile_saved.is_valid()) {
+		profile_saved.call(p_name, profiles[p_name]);
+	}
+}
+
+// Keep a platform user's cached bindings separate, including while offline.
+void InputBindings::set_save_account(const String &p_account, const Callable &p_callback) {
+	profile_saved = p_callback;
+	if (save_account == p_account) {
+		return;
+	}
+	save_account = p_account;
+	profiles.clear();
+	customised.clear();
+	rebuild();
+	for (const KeyValue<int, Player> &each : players) {
+		emit_signal(SNAME("bindings_changed"), each.key);
+	}
+}
+
+// Apply a profile even when its owner has not joined this session yet.
+void InputBindings::restore_profile(const String &p_name, const Dictionary &p_profile) {
+	if (p_profile.is_empty()) {
+		DirAccess::remove_absolute(profile_path(p_name));
+	} else {
+		DirAccess::make_dir_recursive_absolute(profile_path(p_name).get_base_dir());
+		Ref<FileAccess> file = FileAccess::open(profile_path(p_name), FileAccess::WRITE);
+		ERR_FAIL_COND(file.is_null());
+		file->store_string(JSON::stringify(p_profile));
+	}
+	customised.erase(p_name);
+	load_profile(p_name);
+	rebuild();
+	for (const KeyValue<int, Player> &each : players) {
+		if (each.value.profile == p_name) {
+			emit_signal(SNAME("bindings_changed"), each.key);
+		}
+	}
 }
 
 PackedStringArray InputBindings::get_actions() {
@@ -332,6 +371,9 @@ void InputBindings::reset(int p_player) {
 	DirAccess::remove_absolute(profile_path(name));
 	customised.erase(name);
 	profiles.erase(name);
+	if (profile_saved.is_valid()) {
+		profile_saved.call(name, Dictionary());
+	}
 	rebuild();
 	emit_signal(SNAME("bindings_changed"), p_player);
 }

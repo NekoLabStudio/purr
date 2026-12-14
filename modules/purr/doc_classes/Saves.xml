@@ -1,15 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="Saves" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
 	<brief_description>
-		Player 1's saves, on disk first and synced in the background.
+		The primary player’s local saves and cloud sync.
 	</brief_description>
 	<description>
-		[method save] writes to disk at once, and the save is then synced in the background with the online service, the platform's cloud (Steam Cloud, iCloud or Play Games' saved games) or nothing, as [code]saves/backend[/code] in Project Settings says ([code]automatic[/code] by default: the online service once the player has added an email, otherwise the platform's cloud). If two devices saved differently, [signal conflict] offers both and [method resolve_conflict] keeps one. A guest's saves are their [member LocalPlayer.saves].
-		[codeblock]
-		Saves.save("slot1", {"level": 3}, {"level": 3})
-		var data = Saves.load("slot1")
-		[/codeblock]
-		Slot names are 1 to 64 of [code]a-z[/code], [code]0-9[/code], [code]-[/code] and [code]_[/code].
+		Writes locally and syncs in the background. Choose [code]saves/backend[/code] in Project Settings. Automatic selection prefers Steam, then configured iCloud or Play Games, otherwise local storage. For a guest use [member LocalPlayer.saves].
 	</description>
 	<tutorials>
 	</tutorials>
@@ -17,34 +12,46 @@
 		<method name="get_backend" qualifiers="const">
 			<return type="int" enum="PlayerSaves.Backend" />
 			<description>
-				Returns where the saves sync to.
+				The selected store for this player. See [enum PlayerSaves.Backend].
 			</description>
 		</method>
 		<method name="get_slots" qualifiers="const">
 			<return type="PackedStringArray" />
 			<description>
-				Returns the slots with a save on this device.
+				Lists the game’s locally available slot names, excluding control and option slots.
 			</description>
 		</method>
 		<method name="get_summary" qualifiers="const">
 			<return type="Dictionary" />
 			<param index="0" name="slot" type="String" />
 			<description>
-				Returns the summary saved with the save in [param slot].
+				Returns the local summary for [param slot], or an empty dictionary if absent.
 			</description>
 		</method>
 		<method name="has" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="slot" type="String" />
 			<description>
-				Returns [code]true[/code] if [param slot] has a save on this device.
+				Returns whether [param slot] exists on this device.
+			</description>
+		</method>
+		<method name="has_pending_uploads" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether any save or profile has changes awaiting acceptance by the platform.
+			</description>
+		</method>
+		<method name="is_ready" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether local storage is ready or the first cloud restore for this account has completed. Cached slots can be read while offline.
 			</description>
 		</method>
 		<method name="load" qualifiers="const">
 			<return type="Variant" />
 			<param index="0" name="slot" type="String" />
 			<description>
-				Returns the save in [param slot] on this device, or [code]null[/code] if there's none. Saves from other devices arrive as they sync ([signal synced]).
+				Reads [param slot] immediately, returning [code]null[/code] if absent. Check [method Saves.is_ready] before treating a missing save as a new game.
 			</description>
 		</method>
 		<method name="resolve_conflict">
@@ -52,22 +59,22 @@
 			<param index="0" name="slot" type="String" />
 			<param index="1" name="keep_local" type="bool" />
 			<description>
-				After [signal conflict]: keeps this device's save in [param slot] (uploading it over the other) if [param keep_local] is [code]true[/code], or replaces it with the other device's.
+				Resolves [signal conflict] for [param slot]. Pass [code]true[/code] to upload the local save or [code]false[/code] to use the downloaded copy.
 			</description>
 		</method>
 		<method name="save">
-			<return type="void" />
+			<return type="bool" />
 			<param index="0" name="slot" type="String" />
 			<param index="1" name="data" type="Variant" />
 			<param index="2" name="summary" type="Dictionary" default="{}" />
 			<description>
-				Saves [param data] (any [Variant] that can be serialised) in [param slot], on disk at once and then in the background to the player's cloud. [param summary] is shown if the player has to choose between two saves, for example [code]{"level": 4, "playtime": 7200}[/code].
+				Writes [param data] and [param summary] together and queues cloud sync. Returns whether the local write succeeded. Use 1 to 64 lowercase letters, digits, hyphens or underscores for [param slot]. Reserve [code]purr_controls[/code] and [code]purr_options[/code]. Use values serialisable without objects.
 			</description>
 		</method>
 		<method name="sync">
 			<return type="void" />
 			<description>
-				Brings this device and the cloud in line now: newer saves come down, saves not yet synced go up. It also happens by itself after signing in and after each save.
+				Requests a sync for all local players. Connect to [signal Saves.sync_finished] for the result.
 			</description>
 		</method>
 	</methods>
@@ -77,13 +84,19 @@
 			<param index="1" name="local_summary" type="Dictionary" />
 			<param index="2" name="remote_summary" type="Dictionary" />
 			<description>
-				Emitted when another device saved differently in [param slot]. Show both summaries and call [method resolve_conflict].
+				Emitted when both devices changed the slot. Show the summaries and call [method resolve_conflict] with the player’s choice.
+			</description>
+		</signal>
+		<signal name="sync_finished">
+			<param index="0" name="ok" type="bool" />
+			<description>
+				Emitted at the end of a sync attempt. A failed or unavailable transfer or an unresolved conflict makes [param ok] false. Check [method has_pending_uploads] for edits made during the attempt.
 			</description>
 		</signal>
 		<signal name="synced">
 			<param index="0" name="slot" type="String" />
 			<description>
-				Emitted when the save in [param slot] has been synced with the player's cloud, including a newer one that came down from another device.
+				Emitted after a slot was downloaded or the platform accepted its latest local version.
 			</description>
 		</signal>
 	</signals>

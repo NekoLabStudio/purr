@@ -2,23 +2,24 @@
 
 #include "app_store.h"
 
-#include "modules/purr/purr_store.h"
-
+#include "core/config/engine.h"
 #include "core/object/class_db.h"
+
+static AppStore *store = nullptr;
 
 void initialize_app_store_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
-	GDREGISTER_INTERNAL_CLASS(AppStoreBackend);
-	Ref<AppStoreBackend> backend;
-	backend.instantiate();
-	PurrStore::set_backend(backend);
+	GDREGISTER_ABSTRACT_CLASS(AppStore);
+	store = memnew(AppStore);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("AppStore", store));
 }
 
 void uninitialize_app_store_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
-	PurrStore::set_backend(Ref<PurrStoreBackend>());
+	memdelete(store);
+	store = nullptr;
 }

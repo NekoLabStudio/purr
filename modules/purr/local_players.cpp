@@ -26,16 +26,12 @@ void LocalPlayers::remove_guest(const Ref<LocalPlayer> &p_guest) {
 	Purr::get_singleton()->remove_guest(p_guest);
 }
 
-bool LocalPlayers::can_invite_guests() const {
-	return Purr::get_singleton()->is_available("guests");
+Array LocalPlayers::get_archived() const {
+	return Purr::get_singleton()->get_archived();
 }
 
-Signal LocalPlayers::invite_guest(const String &p_email) {
-	return Purr::get_singleton()->guest_email_start(p_email);
-}
-
-Signal LocalPlayers::confirm_guest(const String &p_code, bool p_remember, const String &p_name) {
-	return Purr::get_singleton()->guest_email_finish(p_code, p_remember, p_name);
+void LocalPlayers::resolve_profile_conflict(const String &p_id, bool p_keep) {
+	Purr::get_singleton()->resolve("r" + p_id, p_keep);
 }
 
 void LocalPlayers::_bind_methods() {
@@ -44,15 +40,17 @@ void LocalPlayers::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_remembered"), &LocalPlayers::get_remembered);
 	ClassDB::bind_method(D_METHOD("add_guest", "remembered"), &LocalPlayers::add_guest, DEFVAL(Ref<LocalPlayer>()));
 	ClassDB::bind_method(D_METHOD("remove_guest", "guest"), &LocalPlayers::remove_guest);
-	ClassDB::bind_method(D_METHOD("can_invite_guests"), &LocalPlayers::can_invite_guests);
-	ClassDB::bind_method(D_METHOD("invite_guest", "email"), &LocalPlayers::invite_guest);
-	ClassDB::bind_method(D_METHOD("confirm_guest", "code", "remember", "name"), &LocalPlayers::confirm_guest, DEFVAL(false), DEFVAL(String()));
+	ClassDB::bind_method(D_METHOD("get_archived"), &LocalPlayers::get_archived);
 
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "archived", PROPERTY_HINT_ARRAY_TYPE, "LocalPlayer", PROPERTY_USAGE_NONE), "", "get_archived");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "player", PROPERTY_HINT_RESOURCE_TYPE, "LocalPlayer", PROPERTY_USAGE_NONE), "", "get_player");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "players", PROPERTY_HINT_ARRAY_TYPE, "LocalPlayer", PROPERTY_USAGE_NONE), "", "get_players");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "remembered", PROPERTY_HINT_ARRAY_TYPE, "LocalPlayer", PROPERTY_USAGE_NONE), "", "get_remembered");
 
-	ADD_SIGNAL(MethodInfo("guest_added", PropertyInfo(Variant::OBJECT, "guest", PROPERTY_HINT_RESOURCE_TYPE, "LocalPlayer")));
+	ClassDB::bind_method(D_METHOD("resolve_profile_conflict", "profile_id", "keep_local"), &LocalPlayers::resolve_profile_conflict);
+	ADD_SIGNAL(MethodInfo("profile_conflict", PropertyInfo(Variant::STRING, "profile_id"), PropertyInfo(Variant::DICTIONARY, "local_profile"), PropertyInfo(Variant::DICTIONARY, "remote_profile")));
+	ADD_SIGNAL(MethodInfo("profiles_changed"));
+	ADD_SIGNAL(MethodInfo("player_changed"));
 }
 
 LocalPlayers::LocalPlayers() {

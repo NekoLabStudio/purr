@@ -8,4 +8,8 @@ def configure(env):
 
 
 def get_doc_classes():
-    return []
+    return ["AppStore"]
+
+
+def get_doc_path():
+    return "doc_classes"

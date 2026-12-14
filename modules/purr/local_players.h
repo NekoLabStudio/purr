@@ -20,13 +20,11 @@ public:
 
 	Ref<LocalPlayer> get_player() const;
 	Array get_players() const;
+	Array get_archived() const;
 	Array get_remembered() const;
 	Ref<LocalPlayer> add_guest(const Ref<LocalPlayer> &p_remembered = Ref<LocalPlayer>());
+	void resolve_profile_conflict(const String &p_id, bool p_keep);
 	void remove_guest(const Ref<LocalPlayer> &p_guest);
-
-	bool can_invite_guests() const;
-	Signal invite_guest(const String &p_email);
-	Signal confirm_guest(const String &p_code, bool p_remember = false, const String &p_name = String());
 
 	LocalPlayers();
 	~LocalPlayers();

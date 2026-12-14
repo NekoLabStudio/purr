@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="ICloud" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
 	<brief_description>
-		Files in the player's iCloud, on macOS, iOS and tvOS.
+		Files in the player's iCloud, on macOS, iOS, tvOS and visionOS.
 	</brief_description>
 	<description>
-		Keeps files in the player's private iCloud database through CloudKit. [Purr] uses it for saves when a player hasn't added an email to an online account, so games rarely call it directly.
-		It's off until the game names its iCloud container in [code]icloud/container[/code] (such as [code]iCloud.com.example.game[/code]). The container has to be created for the app in Apple's developer portal and added to its provisioning profile, and the export preset must give the game these entitlements, in [code]entitlements/additional[/code] (iOS and tvOS) or [code]codesign/entitlements/additional[/code] (macOS):
+		Keeps files in the player's private iCloud database through CloudKit. [Saves] uses this container for saves and local profiles.
+		It's off until the game names its iCloud container in [code]icloud/container[/code] (such as [code]iCloud.com.example.game[/code]). The container has to be created for the app in Apple's developer portal and added to its provisioning profile, and Purr adds these entitlements when absent. To supply them yourself, use [code]entitlements/additional[/code] (iOS and tvOS) or [code]codesign/entitlements/additional[/code] (macOS):
 		[codeblock lang=text]
 		&lt;key&gt;com.apple.developer.icloud-container-identifiers&lt;/key&gt;
 		&lt;array&gt;&lt;string&gt;iCloud.com.example.game&lt;/string&gt;&lt;/array&gt;
@@ -13,7 +13,7 @@
 		&lt;array&gt;&lt;string&gt;CloudKit&lt;/string&gt;&lt;/array&gt;
 		[/codeblock]
 		A Mac game distributed outside the App Store also needs [code]com.apple.developer.icloud-container-environment[/code] set to [code]Production[/code]. Purr's export warns when the entitlements are missing.
-		Every call returns a signal that fires once with a [Dictionary] with [code]ok[/code] and [code]error[/code], plus what the call returns.
+		Asynchronous calls return a signal that fires once with a [Dictionary] containing [code]ok[/code]. Failures include [code]error[/code] and [code]message[/code]. If the iCloud account changes during a call, the error is [code]account_changed[/code].
 	</description>
 	<tutorials>
 	</tutorials>
@@ -23,6 +23,12 @@
 			<param index="0" name="name" type="String" />
 			<description>
 				Deletes the file called [param name].
+			</description>
+		</method>
+		<method name="get_account_key" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns an opaque key for separating local caches on this device, or an empty string without an iCloud identity.
 			</description>
 		</method>
 		<method name="get_container" qualifiers="const">

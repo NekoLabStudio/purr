@@ -7,8 +7,8 @@
 #include <CoreFoundation/CoreFoundation.h>
 
 namespace {
-// tvOS keeps about 500 KB of preferences per app: warn before saves run into it.
-const int64_t PREFERENCES_WARNING_BYTES = 400 * 1024;
+// tvOS keeps about 500 KB of preferences per app: reserve some space for other settings.
+const int64_t PREFERENCES_LIMIT = 400 * 1024;
 
 CFStringRef preferences_key(const String &p_owner) {
 	return CFStringCreateWithCString(kCFAllocatorDefault, ("purr.saves." + p_owner).utf8().get_data(), kCFStringEncodingUTF8);
@@ -69,13 +69,17 @@ Dictionary PurrSaveStore::read_preferences() const {
 	return files;
 }
 
-void PurrSaveStore::write_preferences(const Dictionary &p_files) const {
+bool PurrSaveStore::write_preferences(const Dictionary &p_files, bool p_removing) const {
 #ifdef TVOS_ENABLED
 	CFMutableDictionaryRef dictionary = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	int64_t total = 0;
 	for (const KeyValue<Variant, Variant> &entry : p_files) {
 		const PackedByteArray bytes = entry.value;
 		total += bytes.size();
+		if (!p_removing && total > PREFERENCES_LIMIT) {
+			CFRelease(dictionary);
+			return false;
+		}
 		CFStringRef name = CFStringCreateWithCString(kCFAllocatorDefault, String(entry.key).utf8().get_data(), kCFStringEncodingUTF8);
 		CFDataRef data = CFDataCreate(kCFAllocatorDefault, bytes.ptr(), bytes.size());
 		CFDictionarySetValue(dictionary, name, data);
@@ -83,33 +87,59 @@ void PurrSaveStore::write_preferences(const Dictionary &p_files) const {
 		CFRelease(data);
 	}
 	CFStringRef key = preferences_key(owner);
+	// The budget belongs to the app, including other signed-in players' pending
+	// records, key names and property list overhead. Always allow removal.
+	if (!p_removing && !p_files.is_empty()) {
+		CFDictionaryRef existing = CFPreferencesCopyMultiple(nullptr, kCFPreferencesCurrentApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+		CFMutableDictionaryRef all = existing ? CFDictionaryCreateMutableCopy(kCFAllocatorDefault, 0, existing) :
+				CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+		if (existing) {
+			CFRelease(existing);
+		}
+		CFDictionarySetValue(all, key, dictionary);
+		CFDataRef encoded = CFPropertyListCreateData(kCFAllocatorDefault, all, kCFPropertyListBinaryFormat_v1_0, 0, nullptr);
+		CFRelease(all);
+		const bool fits = encoded && CFDataGetLength(encoded) <= PREFERENCES_LIMIT;
+		if (encoded) {
+			CFRelease(encoded);
+		}
+		if (!fits) {
+			CFRelease(key);
+			CFRelease(dictionary);
+			return false;
+		}
+	}
 	CFPreferencesSetAppValue(key, p_files.is_empty() ? nullptr : dictionary, kCFPreferencesCurrentApplication);
 	CFRelease(key);
 	CFRelease(dictionary);
-	CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication);
-	if (total > PREFERENCES_WARNING_BYTES) {
-		WARN_PRINT_ONCE(vformat("This player's saves take %d KB of the about 500 KB tvOS keeps for an app's local saves. Keep saves small, or add iCloud or Purr's online services for room.", total / 1024));
-	}
+	return CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication);
 #else
 	(void)p_files;
+	(void)p_removing;
+	return false;
 #endif
 }
 
 PackedByteArray PurrSaveStore::read(const String &p_name) const {
-	if (preferences) {
-		return read_preferences().get(p_name, PackedByteArray());
-	}
-	// Nothing there yet (an empty slot, a save never synced) isn't an error: nothing is returned.
+	// An interrupted mirror update can leave older bytes in preferences.
+	// Prefer the atomically replaced cache file while it exists.
 	const String path = folder().path_join(p_name);
-	return FileAccess::exists(path) ? FileAccess::get_file_as_bytes(path) : PackedByteArray();
+	if (!preferences && FileAccess::exists(path)) {
+		return FileAccess::get_file_as_bytes(path);
+	}
+#ifdef TVOS_ENABLED
+	return read_preferences().get(p_name, PackedByteArray());
+#else
+	return PackedByteArray();
+#endif
 }
 
-bool PurrSaveStore::write(const String &p_name, const PackedByteArray &p_data) const {
+bool PurrSaveStore::write(const String &p_name, const PackedByteArray &p_data, bool p_pending) const {
+	ERR_FAIL_COND_V(p_data.is_empty(), false);
 	if (preferences) {
 		Dictionary files = read_preferences();
 		files[p_name] = p_data;
-		write_preferences(files);
-		return true;
+		return write_preferences(files);
 	}
 	// The folder is made by the first save, so looking at a player's saves leaves nothing behind.
 	DirAccess::make_dir_recursive_absolute(folder());
@@ -120,26 +150,29 @@ bool PurrSaveStore::write(const String &p_name, const PackedByteArray &p_data) c
 	if (file.is_null()) {
 		return false;
 	}
-	file->store_buffer(p_data);
+	ERR_FAIL_COND_V(!file->store_buffer(p_data), false);
 	file->close();
-	return DirAccess::rename_absolute(temporary, final_path) == OK;
-}
-
-bool PurrSaveStore::exists(const String &p_name) const {
-	if (preferences) {
-		return read_preferences().has(p_name);
+	if (DirAccess::rename_absolute(temporary, final_path) != OK) {
+		return false;
 	}
-	return FileAccess::exists(folder().path_join(p_name));
-}
-
-void PurrSaveStore::remove(const String &p_name) const {
-	if (preferences) {
-		Dictionary files = read_preferences();
+#ifdef TVOS_ENABLED
+	// A cache purge before CloudKit acknowledges a save must not discard a small
+	// pending change. Never leave a stale mirror if its replacement is too large.
+	Dictionary files = read_preferences();
+	const bool mirrored = files.erase(p_name);
+	if (p_pending) {
+		files[p_name] = p_data;
+		if (write_preferences(files)) {
+			return true;
+		}
 		files.erase(p_name);
-		write_preferences(files);
-		return;
+		WARN_PRINT_ONCE("Could not mirror pending saves in tvOS preferences. Keep the game open until iCloud finishes syncing.");
 	}
-	DirAccess::remove_absolute(folder().path_join(p_name));
+	if (mirrored) {
+		return write_preferences(files, true);
+	}
+#endif
+	return true;
 }
 
 PackedStringArray PurrSaveStore::list() const {
@@ -154,16 +187,12 @@ PackedStringArray PurrSaveStore::list() const {
 	if (dir.is_valid()) {
 		names = dir->get_files();
 	}
+#ifdef TVOS_ENABLED
+	for (const Variant &name : read_preferences().keys()) {
+		if (!names.has(name)) {
+			names.push_back(name);
+		}
+	}
+#endif
 	return names;
-}
-
-void PurrSaveStore::remove_all() const {
-	if (preferences) {
-		write_preferences(Dictionary());
-		return;
-	}
-	for (const String &name : list()) {
-		DirAccess::remove_absolute(folder().path_join(name));
-	}
-	DirAccess::remove_absolute(folder());
 }

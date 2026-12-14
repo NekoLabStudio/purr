@@ -20,8 +20,7 @@ NSString *game_center_ns_string(const String &p_string);
 void game_center_present(GameCenterViewController *p_controller);
 void game_center_dismiss(GameCenterViewController *p_controller);
 
-// The last invite to a Game Center match the player accepted (not one carrying a crossplay
-// lobby's code), handed over once.
+// The last invite to a Game Center match the player accepted without a player group, handed over once.
 GKInvite *game_center_take_invite();
 
 // A friend from GameCenter.load_friends(), by their gamePlayerID, for inviting them.

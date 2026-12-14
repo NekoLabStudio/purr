@@ -72,6 +72,11 @@ def build_all_versions(repo: Path, output: Path) -> None:
         for label, _, docs in sources:
             set_series = latest_series if label == "edge" else label
             synthesise_changelog(docs, set_series, products)
+            # The Edge changelog refers to guides from the latest release.
+            changelog = docs / "upgrading/changelog.md"
+            if label == "edge" and set_series and changelog.exists():
+                text = re.sub(r"\]\(\.\./([^#)]+?)\.md", rf"]({ROOT}/{set_series}/\1/", changelog.read_text())
+                changelog.write_text(text)
             rewrite_upgrading_index(docs, all_releases, set_series, built_series, ROOT, products)
 
         versions = [
@@ -395,9 +400,6 @@ def copy_static(repo: Path, output: Path) -> None:
     shutil.copy2(repo / "branding" / "purr-logo-box.svg", output / "static" / "purr.svg")
     shutil.copy2(repo / "branding" / "purr-wordmark.svg", output / "static" / "purr-wordmark.svg")
     shutil.copy2(repo / "branding" / "purr-wordmark-light.svg", output / "static" / "purr-wordmark-light.svg")
-    # The documented setup command is `curl -fsSL <origin>/purr/online/setup.sh | sh`.
-    (output / "online").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(repo / "online" / "scripts" / "setup.sh", output / "online" / "setup.sh")
 
 
 def build_docs_set(docs: Path, output: Path, version: DocsVersion, versions: list[DocsVersion]) -> None:
@@ -553,20 +555,11 @@ def docs_nav_groups() -> list[tuple[str, list[tuple[str, str]]]]:
             ],
         ),
         (
-            "Accounts and play",
+            "Saves and local players",
             [
                 ("api", "api/index.md"),
                 ("api/saves", "api/saves.md"),
-                ("api/email", "api/email.md"),
                 ("api/local-players", "api/local-players.md"),
-                ("api/lobbies", "api/lobbies.md"),
-                ("api/ranked", "api/ranked.md"),
-                ("api/checks", "api/checks.md"),
-                ("api/achievements", "api/achievements.md"),
-                ("api/live-config", "api/live-config.md"),
-                ("api/feedback", "api/feedback.md"),
-                ("api/stats", "api/stats.md"),
-                ("api/store", "api/store.md"),
             ],
         ),
         (
@@ -600,26 +593,6 @@ def docs_nav_groups() -> list[tuple[str, list[tuple[str, str]]]]:
                 ("modules/options", "modules/options.md"),
             ],
         ),
-        (
-            "Online services",
-            [
-                ("online", "online/index.md"),
-                ("online/getting-started", "online/getting-started.md"),
-                ("online/connecting", "online/connecting.md"),
-                ("online/settings", "online/settings.md"),
-                ("online/email", "online/email.md"),
-                ("online/secrets", "online/secrets.md"),
-                ("online/backups", "online/backups.md"),
-                ("online/turn", "online/turn.md"),
-                ("online/ownership", "online/ownership.md"),
-                ("online/updating", "online/updating.md"),
-                ("online/manual-setup", "online/manual-setup.md"),
-                ("online/moderation", "online/moderation.md"),
-                ("online/crash-reports", "online/crash-reports.md"),
-                ("online/protocol", "online/protocol.md"),
-                ("online/privacy", "online/privacy.md"),
-            ],
-        ),
     ]
 
 
@@ -633,6 +606,19 @@ def docs_nav_groups_with_upgrading(docs: Path) -> list[tuple[str, list[tuple[str
     builds — the site documents what people can install.
     """
     groups = docs_nav_groups()
+    # Archived releases still include the guides for their original APIs.
+    if (docs / "online/index.md").exists():
+        groups[1] = ("Accounts and play", [
+            ("api", "api/index.md"),
+            *[(f"api/{name}", f"api/{name}.md") for name in (
+                "saves", "email", "local-players", "lobbies", "ranked", "checks",
+                "achievements", "live-config", "feedback", "stats", "store",
+            )],
+        ])
+        groups.append(("Online services", [
+            ("online", "online/index.md"),
+            *[(f"online/{path.stem}", f"online/{path.name}") for path in sorted((docs / "online").glob("*.md")) if path.stem != "index"],
+        ]))
     reference = docs / "reference"
     if reference.exists():
         groups.append(

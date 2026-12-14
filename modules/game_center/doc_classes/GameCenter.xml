@@ -4,7 +4,7 @@
 		Apple's Game Center on macOS, iOS and tvOS.
 	</brief_description>
 	<description>
-		Signs the player in to Game Center, reports achievements and leaderboard scores, lists the player's friends, and handles invites and parties. Real-time matches are [GameCenterMultiplayerPeer]'s. Most games use [Purr], which uses this on Apple platforms; it's here for anything [Purr] doesn't cover.
+		Signs the player in to Game Center, reports achievements and leaderboard scores, lists the player's friends, and handles invites and parties. Real-time matches are [GameCenterMultiplayerPeer]'s.
 		Exported games need a bundle ID set up for Game Center in App Store Connect, and Entitlements &gt; Game Center ticked in the export preset. Each call returns a signal that fires once with a [Dictionary] with [code]ok[/code] and [code]error[/code].
 		[codeblock]
 		var signed_in = await GameCenter.authenticate()
@@ -30,7 +30,7 @@
 		<method name="fetch_identity_verification">
 			<return type="Signal" />
 			<description>
-				Asks Game Center for a signature proving who the player is, for a server to check. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]error[/code], plus [code]public_key_url[/code], [code]signature[/code] and [code]salt[/code] (base64), [code]timestamp[/code], [code]team_player_id[/code] and [code]bundle_id[/code]: what [method PurrOnline.sign_in_game_center] takes.
+				Asks Game Center for a signature proving who the player is, for a server to check. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]error[/code], plus [code]public_key_url[/code], [code]signature[/code] and [code]salt[/code] (base64), [code]timestamp[/code], [code]team_player_id[/code] and [code]bundle_id[/code] takes.
 			</description>
 		</method>
 		<method name="get_achievements">
@@ -66,7 +66,7 @@
 			<param index="1" name="player_group" type="int" />
 			<param index="2" name="max_players" type="int" />
 			<description>
-				Invites one friend (an [code]id[/code] from [method load_friends]) without Apple's invite screen, to the crossplay lobby in [param player_group], like [method invite_players]. Purr's [method Friends.invite] calls it.
+				Invites one friend (an [code]id[/code] from [method load_friends]) without Apple's invite screen, passing [param player_group] to the receiving game, like [method invite_players].
 			</description>
 		</method>
 		<method name="invite_players">
@@ -92,7 +92,7 @@
 		<method name="load_friends">
 			<return type="Signal" />
 			<description>
-				The player's Game Center friends. Await it: the result has [code]ok[/code] and [code]friends[/code], an [Array] of [Dictionary] with [code]id[/code] (their gamePlayerID), [code]team_player_id[/code] (their teamPlayerID, which the online services know players by) and [code]name[/code]. The first time, Game Center asks the player whether to share their friends with the game; on iOS, tvOS and visionOS, Purr's exports give the reason it shows ([code]NSGKFriendListUsageDescription[/code]), and on macOS a game that uses friends adds it to the export preset's [code]application/additional_plist_content[/code]. Purr's [method Friends.get_all] calls it.
+				The player's Game Center friends. Await it: the result has [code]ok[/code] and [code]friends[/code], an [Array] of [Dictionary] with [code]id[/code] (their gamePlayerID), [code]team_player_id[/code] (their teamPlayerID) and [code]name[/code]. The first time, Game Center asks the player whether to share their friends with the game; on iOS, tvOS and visionOS, Purr's exports give the reason it shows ([code]NSGKFriendListUsageDescription[/code]), and on macOS a game that uses friends adds it to the export preset's [code]application/additional_plist_content[/code].
 			</description>
 		</method>
 		<method name="report_achievement">
@@ -143,7 +143,7 @@
 		<signal name="match_invite_accepted">
 			<param index="0" name="sender_id" type="String" />
 			<description>
-				Emitted when the player accepted an invite to another player's Game Center match (one without a player group), from [param sender_id]. [method GameCenterMultiplayerPeer.accept_invite] takes the match. Purr joins it as a lobby by itself.
+				Emitted when the player accepted an invite to another player's Game Center match (one without a player group), from [param sender_id]. [method GameCenterMultiplayerPeer.accept_invite] takes the match.
 			</description>
 		</signal>
 		<signal name="party_joined">

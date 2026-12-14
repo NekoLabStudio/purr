@@ -26,7 +26,6 @@ dependencies {
     // Purr's export plugin adds the same versions to the game (keep the two in step).
     compileOnly 'com.google.android.gms:play-services-games-v2:22.1.0'
     compileOnly 'com.android.billingclient:billing:9.1.0'
-    compileOnly 'com.google.android.play:integrity:1.6.0'
 }
 
 // The AAR under a fixed name, ready to go into the export templates.

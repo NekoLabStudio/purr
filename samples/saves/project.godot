@@ -1,0 +1,21 @@
+config_version=5
+
+[application]
+config/name="Purr save tests"
+
+[saves]
+backend="play_games"
+synced_options=PackedStringArray("game/subtitles")
+
+[play_games]
+app_id="1234"
+saved_games=true
+
+[options]
+game/subtitles=false
+
+[input]
+jump={
+"deadzone": 0.5,
+"events": []
+}

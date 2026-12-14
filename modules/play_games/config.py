@@ -1,6 +1,6 @@
 def can_build(env, platform):
     env.module_add_dependencies("play_games", ["purr"])
-    return platform == "android"
+    return True
 
 
 def configure(env):
@@ -8,7 +8,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["PlayGames"]
+    return ["PlayGames", "GooglePlayStore"]
 
 
 def get_doc_path():

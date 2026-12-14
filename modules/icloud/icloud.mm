@@ -5,6 +5,8 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 
+#include <atomic>
+
 #import <CloudKit/CloudKit.h>
 #import <Foundation/Foundation.h>
 #if defined(MACOS_ENABLED)
@@ -22,7 +24,7 @@ namespace {
 NSString *const RECORD_TYPE = @"PurrFile";
 NSString *const ZONE_NAME = @"Purr";
 // Set once the zone is known to exist (creating it again is harmless, just slower).
-bool zone_ready = false;
+std::atomic_bool zone_ready = false;
 
 NSString *ns_string(const String &p_string) {
 	return [NSString stringWithUTF8String:p_string.utf8().get_data()];
@@ -137,13 +139,22 @@ ICloud::~ICloud() {
 Ref<ICloudCall> ICloud::begin_call() {
 	Ref<ICloudCall> call;
 	call.instantiate();
+	call->account_key = get_account_key();
 	pending.insert(call);
 	return call;
 }
 
 void ICloud::finish_call(const Ref<ICloudCall> &p_call, const Dictionary &p_result) {
-	p_call->emit_signal(SNAME("completed"), p_result);
 	pending.erase(p_call);
+	if (p_call->account_key != get_account_key()) {
+		Dictionary changed;
+		changed["ok"] = false;
+		changed["error"] = "account_changed";
+		changed["message"] = "The iCloud account changed while the operation was in progress.";
+		p_call->emit_signal(SNAME("completed"), changed);
+		return;
+	}
+	p_call->emit_signal(SNAME("completed"), p_result);
 }
 
 Signal ICloud::fail_now(const String &p_error, const String &p_message) {
@@ -158,6 +169,24 @@ Signal ICloud::fail_now(const String &p_error, const String &p_message) {
 
 String ICloud::get_container() const {
 	return String(GLOBAL_GET("icloud/container")).strip_edges();
+}
+
+String ICloud::get_account_key() const {
+	static id previous = nil;
+	static String key;
+	id token = NSFileManager.defaultManager.ubiquityIdentityToken;
+	if (previous == token || [previous isEqual:token]) {
+		return key;
+	}
+	previous = token;
+	zone_ready = false;
+	if (!token) {
+		key = String();
+		return key;
+	}
+	NSData *data = [NSKeyedArchiver archivedDataWithRootObject:token requiringSecureCoding:NO error:nil];
+	key = data ? godot_string([data base64EncodedStringWithOptions:0]).sha256_text() : String();
+	return key;
 }
 
 bool ICloud::is_available() const {
@@ -181,25 +210,50 @@ Signal ICloud::save_file(const String &p_name, const PackedByteArray &p_data, co
 	const Signal completed(call.ptr(), SNAME("completed"));
 	CKRecordID *record = record_id(p_name);
 	NSString *metadata = ns_string(JSON::stringify(p_metadata));
+	const bool conditional = p_name.begins_with("purr_") && p_metadata.has("purr_base");
+	const String expected = p_metadata.get("purr_base", "");
+	id identity = NSFileManager.defaultManager.ubiquityIdentityToken;
 	with_zone(^(NSError *zone_error) {
 		if (zone_error) {
 			[NSFileManager.defaultManager removeItemAtURL:file error:nil];
 			finish(call, result(zone_error));
 			return;
 		}
-		CKRecord *saving = [[CKRecord alloc] initWithRecordType:RECORD_TYPE recordID:record];
-		saving[@"data"] = [[CKAsset alloc] initWithFileURL:file];
-		saving[@"metadata"] = metadata;
-		CKModifyRecordsOperation *operation = [[CKModifyRecordsOperation alloc] initWithRecordsToSave:@[ saving ] recordIDsToDelete:nil];
-		// This device's file replaces iCloud's: PlayerSaves decides beforehand which one wins.
-		operation.savePolicy = CKRecordSaveAllKeys;
-		operation.modifyRecordsCompletionBlock = ^(NSArray<CKRecord *> *saved, NSArray<CKRecordID *> *deleted, NSError *error) {
-			[NSFileManager.defaultManager removeItemAtURL:file error:nil];
-			Dictionary done = result(error);
-			done["modified"] = saved.firstObject ? modified(saved.firstObject) : (int64_t)0;
-			finish(call, done);
+		void (^write)(CKRecord *) = ^(CKRecord *saving) {
+			if (!saving || ![identity isEqual:NSFileManager.defaultManager.ubiquityIdentityToken]) {
+				[NSFileManager.defaultManager removeItemAtURL:file error:nil];
+				Dictionary stale;
+				stale["ok"] = false;
+				stale["error"] = "conflict";
+				stale["message"] = "The account or file changed before saving.";
+				finish(call, stale);
+				return;
+			}
+			saving[@"data"] = [[CKAsset alloc] initWithFileURL:file];
+			saving[@"metadata"] = metadata;
+			CKModifyRecordsOperation *operation = [[CKModifyRecordsOperation alloc] initWithRecordsToSave:@[ saving ] recordIDsToDelete:nil];
+			// CloudKit checks the change tag again at commit.
+			operation.savePolicy = conditional ? CKRecordSaveIfServerRecordUnchanged : CKRecordSaveAllKeys;
+			operation.modifyRecordsCompletionBlock = ^(NSArray<CKRecord *> *saved, NSArray<CKRecordID *> *deleted, NSError *error) {
+				[NSFileManager.defaultManager removeItemAtURL:file error:nil];
+				Dictionary done = result(error);
+				done["modified"] = saved.firstObject ? modified(saved.firstObject) : (int64_t)0;
+				finish(call, done);
+			};
+			[database() addOperation:operation];
 		};
-		[database() addOperation:operation];
+		if (!conditional || expected.is_empty()) {
+			write([[CKRecord alloc] initWithRecordType:RECORD_TYPE recordID:record]);
+			return;
+		}
+		// Fetch only the revision and system fields, without downloading the old asset.
+		CKFetchRecordsOperation *fetch = [[CKFetchRecordsOperation alloc] initWithRecordIDs:@[ record ]];
+		fetch.desiredKeys = @[ @"metadata" ];
+		fetch.fetchRecordsCompletionBlock = ^(NSDictionary<CKRecordID *, CKRecord *> *records, NSError *error) {
+			CKRecord *current = records[record];
+			write(!error && current && String(metadata_of(current).get("revision", "")) == expected ? current : nil);
+		};
+		[database() addOperation:fetch];
 	});
 	return completed;
 }
@@ -220,6 +274,11 @@ Signal ICloud::load_file(const String &p_name) {
 						bytes.resize(data.length);
 						if (data.length > 0) {
 							memcpy(bytes.ptrw(), data.bytes, data.length);
+						}
+						if (!data) {
+							done["ok"] = false;
+							done["error"] = "load_failed";
+							done["message"] = "The iCloud asset could not be read.";
 						}
 						done["data"] = bytes;
 						done["modified"] = modified(record);
@@ -245,16 +304,26 @@ Signal ICloud::list_files() {
 		CKFetchRecordZoneChangesConfiguration *configuration = [CKFetchRecordZoneChangesConfiguration new];
 		configuration.desiredKeys = @[ @"metadata" ];
 		CKFetchRecordZoneChangesOperation *operation = [[CKFetchRecordZoneChangesOperation alloc] initWithRecordZoneIDs:@[ zone_id() ] configurationsByRecordZoneID:@{ zone_id() : configuration }];
+		__block NSError *record_error = nil;
 		NSMutableArray<NSDictionary *> *found = [NSMutableArray array];
+		operation.fetchAllChanges = YES;
 		operation.recordWasChangedBlock = ^(CKRecordID *record_id, CKRecord *record, NSError *error) {
-			if (record) {
+			if (error) {
+				@synchronized(found) {
+					record_error = error;
+				}
+			} else if (record) {
 				@synchronized(found) {
 					[found addObject:@{ @"name" : record_id.recordName, @"modified" : @(modified(record)), @"metadata" : record[@"metadata"] ?: @"{}" }];
 				}
 			}
 		};
 		operation.fetchRecordZoneChangesCompletionBlock = ^(NSError *error) {
-			Dictionary done = result(error);
+			if (error || record_error) {
+				// The zone may have been removed or the account switched.
+				zone_ready = false;
+			}
+			Dictionary done = result(error ?: record_error);
 			Array files;
 			@synchronized(found) {
 				for (NSDictionary *each in found) {
@@ -289,6 +358,7 @@ Signal ICloud::delete_file(const String &p_name) {
 
 void ICloud::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_container"), &ICloud::get_container);
+	ClassDB::bind_method(D_METHOD("get_account_key"), &ICloud::get_account_key);
 	ClassDB::bind_method(D_METHOD("is_available"), &ICloud::is_available);
 	ClassDB::bind_method(D_METHOD("save_file", "name", "data", "metadata"), &ICloud::save_file, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("load_file", "name"), &ICloud::load_file);

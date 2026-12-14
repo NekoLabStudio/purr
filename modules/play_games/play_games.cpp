@@ -43,9 +43,15 @@ String decode_name(const String &p_name) {
 	return String::utf8(utf8.get_data());
 }
 
-// The save's metadata (its summary) travels as JSON in the saved game's description.
+// The file’s metadata travels as JSON in the saved game's description.
 Dictionary metadata_of(const Dictionary &p_file) {
-	const Variant parsed = JSON::parse_string(p_file.get("description", ""));
+	// Other snapshots can use a plain text description.
+	Ref<JSON> json;
+	json.instantiate();
+	if (json->parse(p_file.get("description", "")) != OK) {
+		return Dictionary();
+	}
+	const Variant parsed = json->get_data();
 	return parsed.get_type() == Variant::DICTIONARY ? Dictionary(parsed) : Dictionary();
 }
 
@@ -71,7 +77,7 @@ bool PlayGames::connect_android() {
 	}
 	const Callable on_finished = callable_mp(this, &PlayGames::finished);
 	if (!plugin->is_connected(SNAME("finished"), on_finished)) {
-		plugin->connect(SNAME("finished"), on_finished);
+		plugin->connect(SNAME("finished"), on_finished, CONNECT_DEFERRED);
 	}
 	return true;
 }
@@ -81,15 +87,18 @@ bool PlayGames::is_available() const {
 }
 
 bool PlayGames::is_saved_games_enabled() const {
-	return is_authenticated() && (bool)GLOBAL_GET("play_games/saved_games");
+	return is_authenticated() && is_available() && (bool)GLOBAL_GET("play_games/saved_games");
 }
 
 bool PlayGames::is_authenticated() const {
 	return !player_id.is_empty();
 }
 
-int PlayGames::begin_call(Ref<PlayGamesCall> &r_call) {
+int PlayGames::begin_call(Ref<PlayGamesCall> &r_call, bool p_player_specific) {
 	r_call.instantiate();
+	if (p_player_specific) {
+		r_call->player_id = player_id;
+	}
 	const int id = next_call_id++;
 	pending[id] = r_call;
 	return id;
@@ -98,10 +107,17 @@ int PlayGames::begin_call(Ref<PlayGamesCall> &r_call) {
 // Fails a call before it starts; deferred so the caller can connect to the signal first.
 Signal PlayGames::fail_now(const String &p_error) {
 	Ref<PlayGamesCall> call;
-	const int id = begin_call(call);
+	const int id = begin_call(call, false);
 	Dictionary result;
 	result["ok"] = false;
 	result["error"] = p_error;
+	if (p_error == "not_configured") {
+		result["message"] = "Set play_games/server_client_id before requesting a server auth code.";
+	} else if (p_error == "not_signed_in") {
+		result["message"] = "Sign in to Play Games first.";
+	} else {
+		result["message"] = "Play Games or the requested feature is unavailable.";
+	}
 	callable_mp(this, &PlayGames::finished).call_deferred(id, result);
 	return Signal(call.ptr(), SNAME("completed"));
 }
@@ -112,27 +128,63 @@ void PlayGames::finished(int p_call_id, const Dictionary &p_result) {
 	}
 	const Ref<PlayGamesCall> call = pending[p_call_id];
 	pending.erase(p_call_id);
+	// Java may have finished for the previous player before Godot dispatches the result.
+	if (!call->player_id.is_empty() && call->player_id != player_id) {
+		Dictionary changed;
+		changed["ok"] = false;
+		changed["error"] = "account_changed";
+		changed["message"] = "The Play Games player changed during the request.";
+		call->emit_signal(SNAME("completed"), changed);
+		return;
+	}
+	if (p_result.get("error", "") == "account_changed" && p_call_id > last_authentication) {
+		player_id = String();
+		player_name = String();
+	}
 	call->emit_signal(SNAME("completed"), p_result);
 }
 
 // Signing in.
 
 Signal PlayGames::authenticate(bool p_interactive) {
+	// A background save must not start a second sign-in over the game's prompt.
+	if (!p_interactive && authentication.is_valid()) {
+		return Signal(authentication.ptr(), SNAME("completed"));
+	}
 	if (!is_available() || !connect_android()) {
 		return fail_now("unavailable");
 	}
 	Ref<PlayGamesCall> android_call;
-	const int id = begin_call(android_call);
+	const int id = begin_call(android_call, false);
 	Ref<PlayGamesCall> call;
 	call.instantiate();
+	last_authentication = id;
+	authentication = call;
 	android_call->connect(SNAME("completed"), callable_mp(this, &PlayGames::signed_in).bind(call), CONNECT_ONE_SHOT);
 	android()->call("signIn", id, p_interactive);
 	return Signal(call.ptr(), SNAME("completed"));
 }
 
 void PlayGames::signed_in(const Dictionary &p_result, const Ref<PlayGamesCall> &p_call) {
+	if (p_call != authentication) {
+		Dictionary superseded;
+		superseded["ok"] = false;
+		superseded["error"] = "superseded";
+		superseded["message"] = "A newer Play Games sign-in has started.";
+		p_call->emit_signal(SNAME("completed"), superseded);
+		return;
+	}
+	authentication.unref();
 	player_id = p_result.get("ok", false) ? String(p_result.get("player_id", "")) : String();
-	player_name = p_result.get("ok", false) ? String(p_result.get("player_name", "")) : String();
+	player_name = is_authenticated() ? String(p_result.get("player_name", "")) : String();
+	if (p_result.get("ok", false) && !is_authenticated()) {
+		Dictionary invalid;
+		invalid["ok"] = false;
+		invalid["error"] = "not_signed_in";
+		invalid["message"] = "Play Games returned no player ID.";
+		p_call->emit_signal(SNAME("completed"), invalid);
+		return;
+	}
 	p_call->emit_signal(SNAME("completed"), p_result);
 }
 
@@ -228,7 +280,7 @@ Signal PlayGames::save_file(const String &p_name, const PackedByteArray &p_data,
 	}
 	Ref<PlayGamesCall> call;
 	const int id = begin_call(call);
-	android()->call("saveFile", id, encode_name(p_name), p_data, JSON::stringify(p_metadata));
+	android()->call("saveFile", id, encode_name(p_name), p_data, JSON::stringify(p_metadata), player_id);
 	return Signal(call.ptr(), SNAME("completed"));
 }
 
@@ -241,13 +293,15 @@ Signal PlayGames::load_file(const String &p_name) {
 	Ref<PlayGamesCall> call;
 	call.instantiate();
 	android_call->connect(SNAME("completed"), callable_mp(this, &PlayGames::file_loaded).bind(call), CONNECT_ONE_SHOT);
-	android()->call("loadFile", id, encode_name(p_name));
+	android()->call("loadFile", id, encode_name(p_name), player_id);
 	return Signal(call.ptr(), SNAME("completed"));
 }
 
 void PlayGames::file_loaded(const Dictionary &p_result, const Ref<PlayGamesCall> &p_call) {
 	Dictionary result = p_result.duplicate();
-	result["metadata"] = metadata_of(p_result);
+	if (bool(result.get("ok", false))) {
+		result["metadata"] = metadata_of(p_result);
+	}
 	result.erase("description");
 	p_call->emit_signal(SNAME("completed"), result);
 }
@@ -261,20 +315,35 @@ Signal PlayGames::list_files() {
 	Ref<PlayGamesCall> call;
 	call.instantiate();
 	android_call->connect(SNAME("completed"), callable_mp(this, &PlayGames::file_listed).bind(call), CONNECT_ONE_SHOT);
-	android()->call("listFiles", id);
+	android()->call("listFiles", id, player_id);
 	return Signal(call.ptr(), SNAME("completed"));
 }
 
 void PlayGames::file_listed(const Dictionary &p_result, const Ref<PlayGamesCall> &p_call) {
 	Dictionary result = p_result.duplicate();
+	if (!bool(result.get("ok", false))) {
+		p_call->emit_signal(SNAME("completed"), result);
+		return;
+	}
 	Array files;
-	for (const Variant &entry : Array(p_result.get("files", Array()))) {
+	const Variant listing = p_result.get("files", Variant());
+	bool complete = listing.get_type() == Variant::ARRAY;
+	for (const Variant &entry : complete ? Array(listing) : Array()) {
+		if (entry.get_type() != Variant::DICTIONARY || String(Dictionary(entry).get("name", "")).is_empty()) {
+			complete = false;
+			break;
+		}
 		const Dictionary file = entry;
 		Dictionary listed;
 		listed["name"] = decode_name(file.get("name", ""));
 		listed["modified"] = file.get("modified", 0);
 		listed["metadata"] = metadata_of(file);
 		files.push_back(listed);
+	}
+	if (!complete) {
+		result["ok"] = false;
+		result["error"] = "invalid_listing";
+		result["message"] = "Play Games returned an incomplete list of saved games.";
 	}
 	result["files"] = files;
 	p_call->emit_signal(SNAME("completed"), result);
@@ -286,7 +355,7 @@ Signal PlayGames::delete_file(const String &p_name) {
 	}
 	Ref<PlayGamesCall> call;
 	const int id = begin_call(call);
-	android()->call("deleteFile", id, encode_name(p_name));
+	android()->call("deleteFile", id, encode_name(p_name), player_id);
 	return Signal(call.ptr(), SNAME("completed"));
 }
 
