@@ -1,8 +1,6 @@
 # Apple TV
 
-Purr exports to tvOS. Godot doesn't yet; Purr carries the work in progress on adding it (Godot's [pull request 118332](https://github.com/godotengine/godot/pull/118332)) as patches, with a few additions of its own.
-
-Install Purr's export templates, add a tvOS export preset and export an Xcode project. Archive and upload it from Xcode as with any Apple TV app.
+To export a game for Apple TV, install Purr's export templates and add a tvOS preset. Export the Xcode project, then archive and upload it from Xcode. Before shipping, [test recovery](#testing-recovery) with an empty cache.
 
 ## Input
 

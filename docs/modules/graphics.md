@@ -1,8 +1,10 @@
 # Graphics settings
 
-`RecommendedGraphics` picks graphics settings for the computer the game runs on, in four tiers: `TIER_ULTRA`, `TIER_HIGH`, `TIER_MEDIUM` and `TIER_LOW`.
+Purr chooses a graphics tier for the player's computer and applies it at startup. To let the player change it, set `display/graphics_tier` in [Options](options.md) to `"ultra"`, `"high"`, `"medium"` or `"low"`. Purr applies the new tier immediately and uses headset settings in VR.
 
-The player's tier is the option `display/graphics_tier` ([Options](/modules/options/)): `"ultra"`, `"high"`, `"medium"` or `"low"`, starting as the tier recommended for their computer. Purr applies it as the game starts and whenever it changes, so a graphics menu only needs to set it. When the game runs in a headset, it applies the tier's headset settings. Add the game's own settings for each tier as it changes:
+## Apply a tier to your own settings
+
+Listen for changes to adjust the rest of the scene. For example, a game can reduce crowd density on slower hardware.
 
 ```gdscript
 func _ready() -> void:
@@ -16,7 +18,9 @@ func _apply_tier(tier: String) -> void:
 	crowd_density = { "ultra": 1.0, "high": 1.0, "medium": 0.6, "low": 0.3 }[tier]
 ```
 
-To set the engine's settings yourself instead, turn off `rendering/graphics_tier/apply` in Project Settings. The option is still there for your menu, and `get_settings()` and `apply()` do the work:
+## Configure the renderer manually
+
+`RecommendedGraphics` defines `TIER_ULTRA`, `TIER_HIGH`, `TIER_MEDIUM` and `TIER_LOW`. To set the engine's settings yourself instead, turn off `rendering/graphics_tier/apply` in Project Settings. The option is still there for your menu, and `get_settings()` and `apply()` do the work:
 
 ```gdscript
 RecommendedGraphics.apply(get_viewport(), RecommendedGraphics.get_settings(RecommendedGraphics.TIER_HIGH))
@@ -24,7 +28,15 @@ RecommendedGraphics.apply(get_viewport(), RecommendedGraphics.get_settings(Recom
 
 `get_tier()` is a first guess from the graphics card. It reads the card's generation and class from its name (an RTX 4070 is generation 40, class 70; an M4 Max is generation 4, Max), so cards that come out later get a sensible tier without an update. Laptop graphics sit a step below the desktop card of the same name, and integrated graphics (including phones, tablets and Apple TV) start low. Cards from families it doesn't know go by whether they're discrete.
 
-`get_settings(tier)` gives the engine settings for a tier as a dictionary of `Viewport` properties (upscaling, anti-aliasing, texture filtering, model detail) plus the sun's shadow size and contact shadows, and `apply()` sets them. Contact shadows are short shadows drawn on the screen where small things meet the ground, which the sun's shadow map is too coarse for: ultra and high have them, and a headset never does. Low also loads 3D textures without their sharpest level, which takes three quarters of their video memory off; it applies to textures loaded after the tier changes, so in full from the next start. They take the screen into account: each tier below ultra draws at most so many pixels, so it upscales more on a 4K, 5K or ultrawide screen than on a 1080p one. Upscaling uses MetalFX on Apple devices and FSR elsewhere, temporal where the tier smooths with TAA. With the Mobile renderer, which has no TAA, it smooths with FXAA instead.
+`get_settings(tier)` returns a dictionary of viewport settings for upscaling, anti-aliasing, texture filtering and model detail. It also includes the sun's shadow size and contact shadows. Pass this dictionary to `apply()`.
+
+### What changes between tiers
+
+- Ultra and High add contact shadows where small objects meet the ground. Headsets skip this effect.
+- Below Ultra, each tier limits the number of pixels rendered. A 4K, 5K or ultrawide display therefore needs more upscaling than a 1080p display.
+- Low skips the sharpest mip level of 3D textures, saving about three quarters of their video memory. Only textures loaded after the change benefit. Restart the game to apply it to every texture.
+
+Purr uses MetalFX on Apple devices and FSR elsewhere. Tiers with temporal anti-aliasing (TAA) use temporal upscaling. The Mobile renderer uses FXAA instead of TAA.
 
 In a headset, use `get_settings(tier, true)`. It never uses TAA, which smears as the head turns, and smooths with MSAA instead. The lower tiers limit the pixels drawn for each eye, so a high-resolution headset upscales more.
 

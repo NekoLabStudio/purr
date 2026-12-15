@@ -1,6 +1,6 @@
 # Options
 
-`Options` keeps the player's settings: what an options menu changes. Each has a key, a default and a current value. Changes are saved for the next run, and the engine's own take effect as soon as they're set.
+Use `Options` to build a settings menu. Each option has a key, a default and a current value. Purr applies built-in options immediately and saves changes for the next run.
 
 ```gdscript
 $MusicSlider.value = Options.get_value("audio/music_volume")
@@ -53,6 +53,8 @@ func _on_option_changed(key: String, value: Variant) -> void:
 
 In `user://options.cfg`, written within a second of a change, as the game goes to the background on a phone, tablet or Apple TV, and as it quits. Only the options the player changed are written, so when a game update changes a default, every player who never touched it gets the new one. A file that can't be read is renamed `options.bad.cfg` and the game starts with the defaults.
 
-Options are the player's on this device: they aren't synced, since the right window mode or volume on one computer is rarely right on another. Controls are kept by [InputBindings](/modules/controls/), and the player's VR choice by [VR](/modules/vr/).
+Options stay on the device by default. To share a preference such as `game/subtitles`, [configure cloud saves](../api/saves.md#preferences) and add its key to `saves/synced_options` in Project Settings. Keys starting with `display/` always stay local.
+
+[InputBindings](controls.md#local-players) manages controls. [VR](vr.md) stores the player's headset preference separately.
 
 In the editor, options can be read but aren't saved or put into effect.

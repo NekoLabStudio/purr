@@ -55,7 +55,7 @@
 			<param index="2" name="transform" type="Transform3D" default="Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)" />
 			<param index="3" name="update" type="bool" default="true" />
 			<description>
-				Allows procedural placement of meshes, or importing from another MultiMeshInstancer placement tool. The specified mesh_id should already be setup as a [Terrain3DMeshAsset]. This function extracts the instance transforms and colors from a multimesh and passes it to [method add_transforms].
+				Allows procedural placement of meshes, or importing from another MultiMeshInstancer placement tool. The specified mesh_id should already be setup as a [Terrain3DMeshAsset]. This function extracts the instance transforms and colours from a multimesh and passes it to [method add_transforms].
 				Update will regenerate the MultiMeshInstances. Disable for bulk adding, then call at the end.
 			</description>
 		</method>

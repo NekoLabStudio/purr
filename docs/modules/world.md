@@ -1,6 +1,8 @@
 # Large worlds
 
-Purr's world module is for games whose worlds stretch for kilometres: a city, an island, a country to drive across.
+Use a [floating origin](#floating-origin) to keep movement precise far from the centre of the map. Use [streaming](#streaming) to load only nearby sections of the world. You can use either feature on its own.
+
+For busy scenes, start with [static scenery](#static-scenery) for buildings, [moving copies](#many-moving-copies) for repeated objects or [animated crowds](#animated-crowds) for characters.
 
 ## Floating origin
 
@@ -197,7 +199,9 @@ Larger chunks mean fewer draws; smaller ones mean less drawn off screen. 64 m su
 
 ## Many moving copies
 
-A crowd, an army, a shoal or a storm of bullets is thousands of copies of one mesh that move every frame. As nodes they'd be slow, and as one `MultiMeshInstance3D` every copy is drawn whenever any is in view, with its shadows, at the detail the nearest one needs. `InstanceGroup3D` draws them in chunks of the world (`chunk_size`, 64 m by default), so chunks behind the camera or past `visibility_range_end` cost nothing, and an imported mesh's simpler levels of detail are drawn for the chunks far away.
+Use `InstanceGroup3D` for many moving copies of one mesh, such as a shoal of fish. A single `MultiMeshInstance3D` draws the whole group when any copy is visible, at the detail the nearest copy needs.
+
+`InstanceGroup3D` splits the group into chunks of `chunk_size` metres (64 by default). The renderer can skip chunks behind the camera or past `visibility_range_end` and use simpler levels of detail for distant chunks.
 
 Give it every copy's transform once a frame, as 12 floats each in the order a `MultiMesh` buffer has them (the basis's rows, each followed by one coordinate of the origin):
 

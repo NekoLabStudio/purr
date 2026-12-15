@@ -1,6 +1,6 @@
 # Terrain
 
-`Terrain3D` is a landscape you sculpt and paint in the editor: hills, valleys, textured ground, holes for caves, grass and rocks scattered over it, and an ocean round it. It draws kilometres of ground quickly, finer near the camera and coarser further away, and has collision.
+Use `Terrain3D` to sculpt hills, paint textures, cut holes for caves and scatter grass and rocks. The terrain includes collision. The renderer draws more detail near the camera and less in the distance.
 
 Add a `Terrain3D` node to a 3D scene and select it. Its tools appear in the 3D view's toolbar.
 
@@ -93,4 +93,6 @@ Turn on `ocean_enabled` for water round and between the land, which also stretch
 
 ## Credits
 
-Terrain is based on [Terrain3D](https://github.com/TokisanGames/Terrain3D), by Cory Petkovsek, Roope Palmroos and its contributors (MIT). Its classes, data files and settings keep Terrain3D's names, so a project made with the Terrain3D plugin keeps its terrain in Purr: remove the plugin's folder, and replace anything a scene used from that folder (the plugin's ocean material doesn't carry over: clear `ocean_material` for Purr's water, and set `ocean_level` to the sea level it had).
+Purr uses [Terrain3D](https://github.com/TokisanGames/Terrain3D) by Cory Petkovsek, Roope Palmroos and contributors (MIT). Purr keeps the original class names, data files and settings.
+
+To open a project that used the plugin, remove its folder and replace any resources that scenes referenced there. Clear `ocean_material` to use Purr's water and set `ocean_level` to the previous sea level.

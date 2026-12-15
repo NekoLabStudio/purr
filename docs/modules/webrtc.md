@@ -1,11 +1,21 @@
 # WebRTC
 
-Godot's `WebRTCPeerConnection` and `WebRTCMultiplayerPeer` work in Purr on every platform without an addon. Godot needs the webrtc-native GDExtension for them; Purr builds the library it uses, [libdatachannel](https://github.com/paullouisageneau/libdatachannel), into the engine.
+Use `WebRTCPeerConnection` and `WebRTCMultiplayerPeer` to send game data between peers. Purr includes [libdatachannel](https://github.com/paullouisageneau/libdatachannel), so you can follow [Godot's WebRTC tutorial](https://docs.godotengine.org/en/latest/tutorials/networking/webrtc.html) without installing an extension. Purr supports data channels only. Audio and video tracks aren't available.
 
-You can use it directly as in Godot's [WebRTC tutorial](https://docs.godotengine.org/en/latest/tutorials/networking/webrtc.html).
+## Try a local connection
 
-Purr's WebRTC carries data channels, which is what games use. Audio and video tracks aren't included.
+From the Purr source directory, run the WebRTC sample.
 
-Besides the standard `iceServers`, `WebRTCPeerConnection.initialize()` takes `iceTransportPolicy` set to `"relay"`, to connect only through TURN, and a `libdatachannel` dictionary with `enableIceTcp`, `enableIceUdpMux`, `portRangeBegin`, `portRangeEnd` and `mtu`, as webrtc-native does.
+```sh
+purr --headless --path samples/webrtc -s test.gd
+```
 
-A GDExtension that sets its own WebRTC implementation (with `WebRTCPeerConnection.set_default_extension()`) still replaces Purr's.
+The sample connects two peers in one process. It sends messages in both directions and checks that reliable messages arrive once and in order as the peers switch ICE servers.
+
+## Configure the connection
+
+Pass `iceServers` to `WebRTCPeerConnection.initialize()`. To route all traffic through TURN, include a TURN server and set `iceTransportPolicy` to `"relay"`.
+
+For finer control, pass a `libdatachannel` dictionary in the same configuration. It accepts `enableIceTcp`, `enableIceUdpMux`, `portRangeBegin`, `portRangeEnd` and `mtu`.
+
+A GDExtension can replace Purr's implementation by calling `WebRTCPeerConnection.set_default_extension()`.

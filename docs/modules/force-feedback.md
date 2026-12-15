@@ -1,6 +1,6 @@
 # Steering wheels
 
-A steering wheel's axes and buttons arrive through `Input` like any joypad. `SteeringWheel` adds force feedback, on macOS and Windows:
+Read steering, pedals and buttons through Godot's `Input` API as you would for a joypad. On macOS and Windows, use `SteeringWheel` to send forces back to the wheel.
 
 ```gdscript
 var wheel := SteeringWheel.new()
@@ -17,7 +17,9 @@ func _physics_process(_delta: float) -> void:
 	wheel.damper = 0.3
 ```
 
-Set the forces as often as you like. A thread of its own sends them to the wheel as fast as the wheel accepts, so the feel doesn't depend on the frame rate and the game never waits for the wheel. Besides a steady force there's engine vibration, road texture, damping, friction, a spring towards a centre (`set_spring`, pushing back whichever way the wheel's axis runs), a steering spring and a column lock for when the car is off. `rev_lights` lights the rev lights on wheels that have them (the Logitech G27, G29 and G923 for PlayStation).
+Update the forces during physics processing. A separate thread sends them at the rate the wheel accepts, independently of the frame rate.
+
+Alongside steady force, you can apply engine vibration, road texture, damping, friction, a steering spring and a column lock. Use `set_spring()` for a spring that pushes towards the centre regardless of the axis direction. Set `rev_lights` on supported wheels, including the Logitech G27, G29 and G923 for PlayStation.
 
 On macOS it drives Logitech, Thrustmaster, Fanatec and Simagic wheels and generic HID force feedback wheels; on Windows, any DirectInput force feedback wheel. Elsewhere `find_wheel()` returns an empty dictionary and nothing happens.
 

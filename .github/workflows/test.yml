@@ -13,6 +13,8 @@ permissions:
 jobs:
   docs:
     name: Docs
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -20,10 +22,25 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Compare the whole PR, including both sides of renames. When in doubt, build.
+      - name: Check whether only documentation changed
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git diff --quiet --no-renames "$BASE...$HEAD" -- . \
+              ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' ':(exclude)THIRDPARTY.md' \
+              ':(exclude,glob)docs/**/*.md' ':(exclude)docs-site/' \
+              ':(exclude,glob)modules/*/doc_classes/*.xml'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # Fails when a page is missing from the nav or a version set can't build.
       - name: Build docs site
         run: |
           python3 docs-site/build.py --output dist/docs-site
+          python3 docs-site/check.py dist/docs-site
 
       - name: Check the class reference XML
         run: |
@@ -35,9 +52,12 @@ jobs:
       # Applied for real (this is a throwaway checkout): later patches build on earlier ones,
       # which `git apply --check` can't follow.
       - name: Check the patches apply
+        if: steps.scope.outputs.docs_only != 'true'
         run: git apply patches/*.patch
 
   macos:
+    needs: docs
+    if: "!cancelled() && needs.docs.outputs.docs_only != 'true'"
     name: macOS
     runs-on: macos-26
     timeout-minutes: 180
@@ -124,6 +144,8 @@ jobs:
         run: cargo test --release --manifest-path modules/vr_streamer/streamer/Cargo.toml
 
   linux:
+    needs: docs
+    if: "!cancelled() && needs.docs.outputs.docs_only != 'true'"
     name: Linux
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -195,6 +217,8 @@ jobs:
         run: godot/bin/godot.linuxbsd.editor.x86_64 --headless --path samples/mcp -s test.gd
 
   windows:
+    needs: docs
+    if: "!cancelled() && needs.docs.outputs.docs_only != 'true'"
     name: Windows
     runs-on: windows-latest
     timeout-minutes: 240
@@ -271,6 +295,8 @@ jobs:
         run: godot/bin/godot.windows.editor.x86_64.console.exe --headless --path samples/mcp -s test.gd
 
   play-games:
+    needs: docs
+    if: "!cancelled() && needs.docs.outputs.docs_only != 'true'"
     name: Play Games plugin
     runs-on: ubuntu-24.04
     timeout-minutes: 30
