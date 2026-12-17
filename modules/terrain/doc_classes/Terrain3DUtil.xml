@@ -17,8 +17,8 @@
 		util.enc_blend(blend) | util.enc_uv_rotation(uvrotation) | \
 		util.enc_uv_scale(uvscale) | util.enc_auto(autoshader) | \
 		util.enc_nav(navigation) | util.enc_hole(hole)
-		var color: Color = Color(util.as_float(bits), 0., 0., 1.)
-		data.set_control(global_pos, color)
+		var colour: Color = Color(util.as_float(bits), 0., 0., 1.)
+		data.set_control(global_pos, colour)
 		[/codeblock]
 	</description>
 	<tutorials>
@@ -143,10 +143,10 @@
 			<param index="2" name="create_mipmaps" type="bool" />
 			<param index="3" name="format" type="int" enum="Image.Format" />
 			<description>
-				Returns an Image filled with a specified color and format.
+				Returns an Image filled with a specified colour and format.
 				If [code skip-lint]color.a &lt; 0[/code], its filled with a checkered pattern multiplied by [code skip-lint]color.rgb[/code].
-				The behavior changes if a compressed format is requested:
-				- If the editor is running and the format is DXT1, DXT5, or BPTC_RGBA, it returns a filled image in the requested color and format.
+				The behaviour changes if a compressed format is requested:
+				- If the editor is running and the format is DXT1, DXT5, or BPTC_RGBA, it returns a filled image in the requested colour and format.
 				- All other compressed formats return a blank image in that format.
 				The reason for this is the Image compression library is available only in the editor. And it is unreliable, offering little control over the output format, choosing automatically and often wrong. We have selected a few compressed formats it gets right.
 			</description>
@@ -170,7 +170,7 @@
 			<param index="0" name="image" type="Image" />
 			<param index="1" name="size" type="Vector2i" default="Vector2i(256, 256)" />
 			<description>
-				Returns an Image normalized and converted to RGB8. Used for creating a human viewable image of a heightmap, at any size.
+				Returns an Image normalised and converted to RGB8. Used for creating a human viewable image of a heightmap, at any size.
 			</description>
 		</method>
 		<method name="get_uv_rotation" qualifiers="static">

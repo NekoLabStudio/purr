@@ -24,20 +24,20 @@
 		<method name="clear_color_map">
 			<return type="void" />
 			<description>
-				Clears the uncompressed color map. Does not mark the region modified.
+				Clears the uncompressed colour map. Does not mark the region modified.
 			</description>
 		</method>
 		<method name="clear_compressed_color_map">
 			<return type="void" />
 			<description>
-				Clears the compressed color map. Does not mark the region modified.
+				Clears the compressed colour map. Does not mark the region modified.
 			</description>
 		</method>
 		<method name="compress_color_map" experimental="This function is experimental.">
 			<return type="void" />
 			<param index="0" name="mode" type="int" enum="CompressMode" />
 			<description>
-				Compresses the color map with the specified compression mode. Compression only works in the editor, not at runtime.
+				Compresses the colour map with the specified compression mode. Compression only works in the editor, not at runtime.
 			</description>
 		</method>
 		<method name="dump" qualifiers="const">
@@ -50,7 +50,7 @@
 		<method name="get_active_color_map" qualifiers="const">
 			<return type="Image" />
 			<description>
-				Returns the compressed color map if valid, otherwise returns the uncompressed map.
+				Returns the compressed colour map if valid, otherwise returns the uncompressed map.
 			</description>
 		</method>
 		<method name="get_data" qualifiers="const">
@@ -63,19 +63,19 @@
 			<return type="Image" />
 			<param index="0" name="map_type" type="int" enum="Terrain3DRegion.MapType" />
 			<description>
-				Returns the specified image map. Returns the compressed color map if requested and valid.
+				Returns the specified image map. Returns the compressed colour map if requested and valid.
 			</description>
 		</method>
 		<method name="get_maps" qualifiers="const">
 			<return type="Image[]" />
 			<description>
-				Returns an Array[lb]Image[rb] with height, control, and color maps. Returns the compressed color map if valid.
+				Returns an Array[lb]Image[rb] with height, control and colour maps. Returns the compressed colour map if valid.
 			</description>
 		</method>
 		<method name="is_color_compressed" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns true if the compressed color map is valid.
+				Returns true if the compressed colour map is valid.
 			</description>
 		</method>
 		<method name="sanitize_map" qualifiers="const">
@@ -101,7 +101,7 @@
 				Saves this region to the current file name.
 				- path - specifies a directory and file name to use from now on.
 				- 16-bit - saves this region with 16-bit height map instead of 32-bit. This process is lossy. Does not change the bit depth in memory.
-				- color_compress_mode - compresses the color map on save. Only works in the editor.
+				- color_compress_mode - compresses the colour map on save. Only works in the editor.
 			</description>
 		</method>
 		<method name="set_data">
@@ -123,7 +123,7 @@
 			<return type="void" />
 			<param index="0" name="maps" type="Image[]" />
 			<description>
-				Expects an array with three images in it, and assigns them to the height, control, and color maps.
+				Expects an array with three images in it, and assigns them to the height, control and colour maps.
 			</description>
 		</method>
 		<method name="update_height">
@@ -150,17 +150,17 @@
 	</methods>
 	<members>
 		<member name="color_map" type="Image" setter="set_color_map" getter="get_color_map">
-			This map stores wetness that modifies texture roughness and color that is multipled into the terrain textures.
+			This map stores wetness that modifies texture roughness and colour that is multiplied into the terrain textures.
 			[code skip-lint]get_color_map()[/code] returns the uncompressed map, only.
 			In game, this map will be cleared if [member Terrain3D.color_compress_mode] is set and [member Terrain3D.keep_uncompressed_color] is not.
 			Image format: FORMAT_RGBA8, 32-bits per pixel as four 8-bit components.
-			[b]RGB[/b] is used for color, which is multiplied by albedo in the shader. Multiply is a blend mode that only darkens.
+			[b]RGB[/b] is used for colour, which is multiplied by albedo in the shader. Multiply is a blend mode that only darkens.
 			[b]A[/b] is used for a roughness modifier. A value of 0.5 means no change to the existing texture roughness. Higher than this value increases roughness, lower decreases it.
 		</member>
 		<member name="compressed_color_map" type="Image" setter="set_compressed_color_map" getter="get_compressed_color_map" experimental="This function is experimental.">
 			This is the compressed version of the [member color_map].
 			In editor, it will be cleared and will be regenerated upon save if the region is modified or [member Terrain3D.color_compress_mode] is set differently than what is stored on disk.
-			In game, this map will be used by the renderer if available. The compressed color map cannot be read or written to per pixel, so if you want to edit or read it at runtime, disable color compression or use [member Terrain3D.keep_uncompressed_color].
+			In game, this map will be used by the renderer if available. The compressed colour map cannot be read or written to per pixel, so if you want to edit or read it at runtime, disable colour compression or use [member Terrain3D.keep_uncompressed_color].
 		</member>
 		<member name="control_map" type="Image" setter="set_control_map" getter="get_control_map">
 			This map tells the shader which textures to use where, how to blend, where to place holes, etc.
@@ -189,7 +189,7 @@
 			- A Dictionary keyed by the grid location of the 32 x 32m cell that returns:
 			- A 3-item Array that contains:
 			- 0: An Array of Transform3Ds
-			- 1: A PackedColorArray with instance colors, same index as above
+			- 1: A PackedColorArray with instance colours, same index as above
 			- 2: A bool that tracks if this cell has been modified
 			After changing this data, call [method Terrain3DInstancer.update_mmis] to rebuild the MMIs.
 		</member>
@@ -217,7 +217,7 @@
 			Control map - defines where textures and holes are placed.
 		</constant>
 		<constant name="TYPE_COLOR" value="2" enum="MapType">
-			Color map - paints color and wetness on the terrain.
+			Color map - paints colour and wetness on the terrain.
 		</constant>
 		<constant name="TYPE_MAX" value="3" enum="MapType">
 			The number of elements in this enum. Often used to specify all map types for functions that request one.

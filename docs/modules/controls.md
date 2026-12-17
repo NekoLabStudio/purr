@@ -1,6 +1,6 @@
 # Controls
 
-`InputBindings` lets players change their controls and keeps what they choose. It shows the right button prompts for whatever controller they're holding, and gives each local player their own devices. Your game's defaults stay where they already are: the Input Map in Project Settings.
+Define the game's default actions in Project Settings > Input Map. Use `InputBindings` to let players rebind actions, show prompts for the active controller and assign devices to local players.
 
 ## Reading the controls
 
@@ -32,7 +32,13 @@ func _on_rebind_pressed(action: StringName) -> void:
 		InputBindings.set_bindings(action, [captured.binding], player)
 ```
 
-`capture()` waits for a key, mouse button, controller button, or an axis moved well away from where it rests (so a resting pedal isn't picked up by mistake). Escape cancels it. `bind()` and `unbind()` add and remove one binding, `get_bindings()` lists them, `get_actions_using()` says what else an input already does, and `reset()` goes back to your defaults. Every change is saved at once, in the user folder; set `InputBindings.save_folder` to keep them with your game's own saves. `export_bindings()` and `import_bindings()` give and take a player's whole set, for presets or copying them between players.
+`capture()` waits for a key, mouse button, controller button or deliberate axis movement. A pedal at rest shouldn't trigger it. Escape cancels capture.
+
+- Use `bind()` and `unbind()` to change a binding or `reset()` to restore the defaults.
+- Use `get_bindings()` to populate the menu and `get_actions_using()` to warn about conflicts.
+- Use `export_bindings()` and `import_bindings()` to share a preset between players.
+
+Purr saves changes immediately in the user folder. Set `InputBindings.save_folder` to choose a different location.
 
 A binding is a dictionary, saved as readable JSON:
 
@@ -109,6 +115,8 @@ InputBindings.set_player_devices(0, PackedInt32Array([InputBindings.KEYBOARD, fi
 ```
 
 Players share one set of bindings, `"default"`, until you give one its own with `set_player_profile()`. Using a profile ID, for example, means each profile keeps its own controls.
+
+Use the [remembered guest's profile ID](../api/local-players.md) when they join again. With [cloud saves](../api/saves.md#preferences), `saves/sync_controls` is on by default. The default bindings and remembered profiles' bindings follow the player. Device assignments stay local. Turn off `saves/sync_controls` to keep bindings on each device.
 
 ## Steering wheels
 

@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import textwrap
 from xml.etree import ElementTree
 from collections.abc import Callable
 from pathlib import Path
@@ -335,6 +336,8 @@ def class_page(root: ElementTree.Element, classes: set[str]) -> str:
 
 def type_name(element: ElementTree.Element, classes: set[str]) -> str:
     kind = element.get("type", "")
+    if kind.endswith("[]"):
+        return f"Array of {class_link(kind[:-2], classes)}"
     return class_link(kind, classes) if kind else ""
 
 
@@ -348,18 +351,18 @@ def class_link(name: str, classes: set[str]) -> str:
 
 def bbcode_to_markdown(text: str, current: str, classes: set[str]) -> str:
     """Godot's doc markup to Markdown: code, code blocks, emphasis, links to members and classes."""
-    lines = [line.strip() for line in text.strip().splitlines()]
-    text = "\n".join(lines)
     blocks: list[str] = []
 
     def keep_block(match: re.Match[str]) -> str:
         language = match.group(1) or "gdscript"
         language = {"text": "", "gdscript": "gdscript"}.get(language, language)
-        blocks.append(f"\n```{language}\n{match.group(2).strip()}\n```\n")
+        code = textwrap.dedent(match.group(2)).strip("\n")
+        blocks.append(f"\n```{language}\n{code}\n```\n")
         return f"\x00{len(blocks) - 1}\x00"
 
     text = re.sub(r"\[codeblock(?: lang=(\w+))?\](.*?)\[/codeblock\]", keep_block, text, flags=re.S)
-    text = re.sub(r"\[code\](.*?)\[/code\]", r"`\1`", text, flags=re.S)
+    text = "\n".join(line.strip() for line in text.strip().splitlines())
+    text = re.sub(r"\[code(?: skip-lint)?\](.*?)\[/code\]", r"`\1`", text, flags=re.S)
     text = re.sub(r"\[b\](.*?)\[/b\]", r"**\1**", text, flags=re.S)
     text = re.sub(r"\[i\](.*?)\[/i\]", r"*\1*", text, flags=re.S)
     text = re.sub(r"\[url=([^\]]+)\](.*?)\[/url\]", r"[\2](\1)", text, flags=re.S)
@@ -380,6 +383,7 @@ def bbcode_to_markdown(text: str, current: str, classes: set[str]) -> str:
 
     text = re.sub(r"\[(method|member|signal|constant|enum|param) ([^\]]+)\]", member, text)
     text = re.sub(r"\[([A-Z][A-Za-z0-9]+)\]", lambda match: class_link(match.group(1), classes), text)
+    text = text.replace("[lb]", "[").replace("[rb]", "]")
     text = text.replace("&lt;", "<").replace("&gt;", ">")
     # Each line of a description is a paragraph.
     text = re.sub(r"\n+", "\n\n", text)
@@ -549,6 +553,7 @@ def docs_nav_groups() -> list[tuple[str, list[tuple[str, str]]]]:
             [
                 ("start/getting-started", "start/getting-started.md"),
                 ("start/first-game", "start/first-game.md"),
+                ("start/overview", "start/overview.md"),
                 ("start/exporting", "start/exporting.md"),
                 ("start/building", "start/building.md"),
                 ("start/ai-assistants", "start/ai-assistants.md"),
@@ -568,6 +573,7 @@ def docs_nav_groups() -> list[tuple[str, list[tuple[str, str]]]]:
                 ("platforms/steam", "platforms/steam.md"),
                 ("platforms/epic", "platforms/epic.md"),
                 ("platforms/apple", "platforms/apple.md"),
+                ("platforms/game-center", "platforms/game-center.md"),
                 ("platforms/apple-tv", "platforms/apple-tv.md"),
                 ("platforms/android", "platforms/android.md"),
             ],
@@ -1237,7 +1243,7 @@ def code_block(code: str, language: str) -> str:
 
 def highlight_code(code: str, language: str) -> str:
     language = language.lower()
-    escaped = html.escape(code)
+    escaped = html.escape(code, quote=False)
     if language in {"gdscript", "gd"}:
         return highlight_gdscript(escaped)
     if language in {"json", "jsonc", "yaml", "yml", "ts", "typescript"}:
@@ -1247,7 +1253,7 @@ def highlight_code(code: str, language: str) -> str:
 
 def highlight_basic_code(source: str) -> str:
     highlighter = CodeHighlighter(source)
-    highlighter.apply(r"(&quot;[^\n]*?&quot;|'[^']*')", "syntax-string")
+    highlighter.apply(r"""("[^"\n]*"|'[^'\n]*')""", "syntax-string")
     highlighter.apply(r"\b(true|false|null|let|var|func|import|return|try)\b", "syntax-keyword")
     highlighter.apply(r"(?<![\w-])-?\d+(?:\.\d+)?(?![\w-])", "syntax-number")
     return highlighter.render()
@@ -1255,7 +1261,7 @@ def highlight_basic_code(source: str) -> str:
 
 def highlight_gdscript(source: str) -> str:
     highlighter = CodeHighlighter(source)
-    highlighter.apply(r"(&quot;[^\n]*?&quot;|'[^'\n]*')", "syntax-string")
+    highlighter.apply(r"""("[^"\n]*"|'[^'\n]*')""", "syntax-string")
     highlighter.apply(r"(?m)#.*$", "syntax-comment")
     highlighter.apply(
         r"\b(func|var|const|if|elif|else|for|while|in|return|await|extends|class_name|signal|match|and|or|not|true|false|null|self)\b",
@@ -1279,8 +1285,9 @@ class CodeHighlighter:
 
     def render(self) -> str:
         output = self.source
-        for index, value in enumerate(self.placeholders):
-            output = output.replace(chr(0xE000 + index), value)
+        # A comment can contain a previously highlighted string.
+        for index in reversed(range(len(self.placeholders))):
+            output = output.replace(chr(0xE000 + index), self.placeholders[index])
         return output
 
 

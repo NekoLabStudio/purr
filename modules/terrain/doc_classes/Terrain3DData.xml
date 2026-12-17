@@ -86,14 +86,14 @@
 			<return type="Color" />
 			<param index="0" name="global_position" type="Vector3" />
 			<description>
-				Returns the associated pixel on the color map at the requested position.  See [method get_pixel].
+				Returns the associated pixel on the colour map at the requested position.  See [method get_pixel].
 				Returns [code skip-lint]Color(NAN, NAN, NAN, NAN)[/code] if the position is outside of defined regions.
 			</description>
 		</method>
 		<method name="get_color_maps_rid" qualifiers="const">
 			<return type="RID" />
 			<description>
-				Returns the resource ID of the generated color map Texture Array sent to the shader. Uses the active color map. See [method Terrain3DRegion.get_active_color_map].
+				Returns the resource ID of the generated colour map Texture Array sent to the shader. Uses the active colour map. See [method Terrain3DRegion.get_active_color_map].
 				You can use this RID with the RenderingServer to set it as a shader parameter for a sampler2DArray uniform in your own shader.
 			</description>
 		</method>
@@ -311,7 +311,7 @@
 			<return type="float" />
 			<param index="0" name="global_position" type="Vector3" />
 			<description>
-				Returns the roughness modifier (wetness) on the color map alpha channel associated with the specified position. See [method get_pixel].
+				Returns the roughness modifier (wetness) on the colour map alpha channel associated with the specified position. See [method get_pixel].
 				Returns [code skip-lint]Color(NAN, NAN, NAN, NAN)[/code] if the position is outside of defined regions.
 			</description>
 		</method>
@@ -454,7 +454,7 @@
 				Saves the specified active region to the directory. See [method Terrain3DRegion.save].
 				- region_location - the region to save.
 				- 16_bit - converts the edited 32-bit heightmap to 16-bit. This is a lossy operation.
-				- color_compression_mode - compresses the color map with the selected mode.
+				- color_compression_mode - compresses the colour map with the selected mode.
 			</description>
 		</method>
 		<method name="set_color">
@@ -462,7 +462,7 @@
 			<param index="0" name="global_position" type="Vector3" />
 			<param index="1" name="color" type="Color" />
 			<description>
-				Sets the color on the color map pixel associated with the specified position. See [method set_pixel] for important information.
+				Sets the colour on the colour map pixel associated with the specified position. See [method set_pixel] for important information.
 			</description>
 		</method>
 		<method name="set_control">
@@ -583,7 +583,7 @@
 			<param index="0" name="global_position" type="Vector3" />
 			<param index="1" name="roughness" type="float" />
 			<description>
-				Sets the roughness modifier (wetness) on the color map alpha channel associated with the specified position. See [method set_pixel] for important information.
+				Sets the roughness modifier (wetness) on the colour map alpha channel associated with the specified position. See [method set_pixel] for important information.
 			</description>
 		</method>
 		<method name="update_maps">
@@ -596,7 +596,7 @@
 				By default, this function rebuilds all maps for all regions.
 				- map_type - Regenerate only maps of this type.
 				- all_regions - Regenerate all regions if true, otherwise only those marked with [member Terrain3DRegion.edited].
-				- generate_mipmaps - Regenerate mipmaps if map_type is color or all (max), for the regions specified above. This can also be done on individual regions before calling this function with [code skip-lint]region.get_color_map().generate_mipmaps()[/code].
+				- generate_mipmaps - Regenerate mipmaps if map_type is colour or all (max), for the regions specified above. This can also be done on individual regions before calling this function with [code skip-lint]region.get_color_map().generate_mipmaps()[/code].
 				For frequent editing, rather than enabling all_regions, it is more optimal to only update changed regions as follows:
 				[codeblock]
 				terrain.data.set_height(global_position, 10.0)
@@ -635,7 +635,7 @@
 	</methods>
 	<members>
 		<member name="color_maps" type="Image[]" setter="" getter="get_color_maps" default="[]">
-			An Array[lb]Image[rb] containing references to all of the color maps in all regions. See [member Terrain3DRegion.color_map].
+			An Array[lb]Image[rb] containing references to all of the colour maps in all regions. See [member Terrain3DRegion.color_map].
 		</member>
 		<member name="control_maps" type="Image[]" setter="" getter="get_control_maps" default="[]">
 			An Array[lb]Image[rb] containing references to all of the control maps in all regions. See [member Terrain3DRegion.control_map].
@@ -650,7 +650,7 @@
 	<signals>
 		<signal name="color_maps_changed">
 			<description>
-				Emitted when the color maps array is regenerated.
+				Emitted when the colour maps array is regenerated.
 			</description>
 		</signal>
 		<signal name="control_maps_changed">

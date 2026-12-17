@@ -1,6 +1,6 @@
 # Behaviour trees and state machines
 
-A behaviour tree decides what a character does: patrol until it sees the player, then chase, then attack when close, and give up after a while. Each step is a task, and each tick a running task says whether it's still going, succeeded or failed. Tasks with children decide which child runs next.
+A behaviour tree chooses what a character does on each tick. In this example the character attacks a nearby player, chases a visible one or patrols when neither condition holds. Each task returns success, failure or a running status. Parent tasks use that result to choose the next step.
 
 ```
 Selector

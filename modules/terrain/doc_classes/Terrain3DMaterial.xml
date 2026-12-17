@@ -90,7 +90,7 @@
 			Enables selecting one texture ID that will have multiple scales applied based upon camera distance. Use it for something like a rock texture so up close it will be nicely detailed, and far away mountains can be covered in the same rock texture without looking tiled. The two blend together at a specified distance.
 		</member>
 		<member name="macro_variation_enabled" type="bool" setter="set_macro_variation_enabled" getter="get_macro_variation_enabled" default="false">
-			Allows you to add a couple of noise patterns at different scales and colors to add variation to your terrain to avoid tiled textures.
+			Combines two noise patterns at different scales and colours to break up repeated textures.
 		</member>
 		<member name="max_regions" type="int" setter="set_max_regions" getter="get_max_regions" enum="Terrain3DMaterial.RegionMaximum" default="1024">
 			This limits the material to rendering the first X number of regions that are loaded. Region order is not stable. It does not reduce VRAM. Regions loaded beyond this number are still present in memory, VRAM, and on disk, they just don't render. This is used to reduce uniform buffer consumption on mobile apps and web for mobile. Set to the minimum number of regions you need, keep your region count low (64-256), and test a variety of devices to ensure your target audience can render textures on the terrain.
@@ -128,13 +128,13 @@
 			Note that when a blank texture slot is created, a 1k checkerboard texture is generated and stored in the texture slot. That takes VRAM. The two patterns have a slightly different scale.
 		</member>
 		<member name="show_colormap" type="bool" setter="set_show_colormap" getter="get_show_colormap" default="false">
-			Shows the color map in the albedo channel.
+			Shows the colour map in the albedo channel.
 		</member>
 		<member name="show_contours" type="bool" setter="set_show_contours" getter="get_show_contours" default="false">
-			Overlays contour lines on the terrain. Customize the options in the material when enabled. With the mouse in the viewport you can press the hotkey to toggle visibility (default `3`).
+			Overlays contour lines on the terrain. Customise the options in the material when enabled. With the mouse in the viewport you can press the hotkey to toggle visibility (default `3`).
 		</member>
 		<member name="show_control_angle" type="bool" setter="set_show_control_angle" getter="get_show_control_angle" default="false">
-			Albedo shows the painted angle. Orange means 0°, Yellow 270°, Cyan 180°, Violet 90°. Or warm colors towards -Z, cool colors +Z, greens/yellows +X, reds/blues -X. Draw all angles coming from the center of a circle for a better understanding.
+			Albedo shows the painted angle. Orange means 0°, Yellow 270°, Cyan 180°, Violet 90°. Or warm colours towards -Z, cool colours +Z, greens/yellows +X, reds/blues -X. Draw all angles coming from the centre of a circle for a better understanding.
 		</member>
 		<member name="show_control_blend" type="bool" setter="set_show_control_blend" getter="get_show_control_blend" default="false">
 			Displays the values used to blend the textures. Blue shows the autoshader blending, red shows manually painted blending.
@@ -170,7 +170,7 @@
 			Albedo is set to the roughness modification map as grey scale. Middle grey, 0.5 means no roughness modification. Black would be high gloss while white is very rough.
 		</member>
 		<member name="show_slope" type="bool" setter="set_show_slope" getter="get_show_slope" default="false">
-			Overlays slope color on the terrain. Customize the options in the material when enabled. With the mouse in the viewport you can press the hotkey to toggle visibility (default `4`).
+			Overlays slope colour on the terrain. Customise the options in the material when enabled. With the mouse in the viewport you can press the hotkey to toggle visibility (default `4`).
 		</member>
 		<member name="show_texture_albedo" type="bool" setter="set_show_texture_albedo" getter="get_show_texture_albedo" default="false">
 			Albedo textures are shown only. Other channels are excluded.

@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Time named pieces of your game's heavy work with [method measure]. A frame that takes longer than [member long_frame_ms] prints what took its time, so "it's sometimes slow" names its cause:
-		[codeblock]
+		[codeblock lang=text]
 		Long frame: 63 ms (city 30.4 ms, traffic 12.1 ms; the rest drawing and the engine's own).
 		[/codeblock]
 		Work that can wait (building collision, loading the next part of a world) runs a slice at a time with [method spread], within a budget each frame, and with more of it while [member screen_hidden] says nobody sees a slow frame.

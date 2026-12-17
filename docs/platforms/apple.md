@@ -2,15 +2,25 @@
 
 ## Game Center
 
-Turn on Game Center in App Store Connect, create achievements and leaderboards there and enable Game Center in the export preset. Use Apple's identifiers directly.
+Enable Game Center in App Store Connect and under Entitlements > Game Center in the export preset. Use the same bundle ID and a provisioning profile that includes the entitlement. Create an achievement and a leaderboard in App Store Connect. Replace the examples below with their identifiers.
 
 ```gdscript
-var result = await GameCenter.authenticate()
-if result.ok:
-    await GameCenter.report_achievement("first_steps")
+func finish_level(score: int) -> void:
+    var login: Dictionary = await GameCenter.authenticate()
+    if not login.ok:
+        push_warning(login.error)
+        return
+    var achievement: Dictionary = await GameCenter.report_achievement("first_steps")
+    if not achievement.ok:
+        push_warning(achievement.error)
+    var result: Dictionary = await GameCenter.submit_score("high_scores", score)
+    if not result.ok:
+        push_warning(result.error)
 ```
 
-[GameCenter](../reference/GameCenter.md) also provides the system achievement and leaderboard screens. Use [GameCenterMultiplayerPeer](../reference/GameCenterMultiplayerPeer.md) for matchmaking, invites and party matches. Connect `GameCenter.match_invite_accepted` before authenticating so you can handle an invite that launched the game.
+Try `samples/game_center` in a signed build. If authentication fails, check the bundle ID, entitlement and account on the device. [GameCenter](../reference/GameCenter.md) also provides the system achievement and leaderboard screens.
+
+For real-time matches, [connect a Game Center peer](game-center.md) and register the invitation handler before authenticating.
 
 `GameCenter.load_friends()` lists the player's Game Center friends, once they agree to share them. Game Center asks with a reason the game gives: Purr's iOS, Apple TV and visionOS exports add one ("Shows your Game Center friends in the game, so you can invite them."). On macOS, a game that lists friends adds it to the export preset's Application > Additional Plist Content:
 

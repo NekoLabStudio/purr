@@ -1,10 +1,14 @@
 # VR
 
-Games use Godot's OpenXR and the usual XR nodes, the same code on every platform. On Windows and Linux, OpenXR uses the player's own runtime, such as SteamVR or Meta's. On a Mac, where headset makers ship none, Purr has its own runtime, which shows the game in whichever of these headsets turns up, with nothing for the player to choose:
+Build the game with Godot's OpenXR nodes. On Windows and Linux, the player supplies an OpenXR runtime such as SteamVR or Meta's. On macOS, Purr includes a runtime that selects an available headset.
 
-- PlayStation VR2 through Sony’s PC adapter (experimental). Connect it before starting the game.
-- Meta Quest and other headsets with Valve's Steam Link app, on the same network. The Mac encodes the game and streams it while the Steam desktop client is running.
-- Apple Vision Pro, on macOS 26 or later. macOS draws the game for the Vision Pro itself.
+To try a scene, run `purr --path samples/vr_streamer -openxr` from the repository. For setup, choose your headset below.
+
+- [PlayStation VR2](#playstation-vr2) through Sony’s PC adapter (experimental). Connect it before starting the game.
+- Meta Quest and other headsets with Valve's [Steam Link](#steam-link) app, on the same network. The Mac encodes the game and streams it while the Steam desktop client is running.
+- [Apple Vision Pro](#apple-vision-pro), on macOS 26 or later. macOS draws the game for the Vision Pro itself.
+
+## Set up the game
 
 Turn on `xr/openxr/enabled` and `xr/shaders/enabled` in Project Settings, then start XR as usual:
 
@@ -133,10 +137,16 @@ When a Vision Pro is on the same network while VR runs, the game asks macOS to s
 
 On a Mac, `VR` also holds the player's choices for the headset, saved with the game's other data and used when VR next starts: the size each eye is drawn at (`eye_scale`), and for Steam Link the refresh rate, the bitrate and whether the Mac goes quiet while the headset plays the sound. A Vision Pro always runs at 90 Hz. See [VR](../reference/VR.md).
 
-Drawing both eyes costs about the same as drawing them one at a time, with any anti-aliasing or upscaling (FSR, FSR 2, MetalFX), in Forward+ and Mobile.
+Measure frame times on your target headset when choosing anti-aliasing and upscaling settings for Forward+ or Mobile.
 
-## Limits
+## Tracking limits
 
-- The aim pose is the same as the grip pose for now, and the palm pose (`grip_surface`) isn't tracked.
+The aim pose matches the grip pose. Purr doesn't track the palm pose (`grip_surface`).
 
-The runtime's log is in the game's data folder, under `logs/vr.log`, and the Steam Link streamer's is `vr/streamer.log`. The streamer also writes its state to its standard output, one JSON object per line (`waiting`, `connected`, `stats`, `vision_pro` and the PIN events, listed in `streamer/src/status.rs`), for a program that starts it to show. The runtime and streamer must use the same shared frame layout (version 5). A program that starts the streamer itself sets `PURR_VR_STREAMER=external` for the game, so the runtime doesn't start another. The desktop client check still applies. Integrators opting out pass `--require-steam 0` directly to the streamer. A player settings file cannot disable it. External launchers read status from stdout themselves and can send `reconnect` on stdin to end a session before starting a fresh process. `samples/vr_streamer` starts XR in a small scene: run it with `-openxr`.
+## Runtime logs and external launchers
+
+Look in the game's data folder for `logs/vr.log` (runtime) and `vr/streamer.log` (Steam Link streamer).
+
+If your launcher starts the streamer, set `PURR_VR_STREAMER=external` for the game so the runtime doesn't start a second instance. Use the same shared frame layout in both processes (version 5). The desktop client check still applies. To opt out, pass `--require-steam 0` directly to the streamer. Player settings cannot disable this check.
+
+Read one JSON object per line from standard output. The events include `waiting`, `connected`, `stats`, `vision_pro` and PIN events. See `modules/vr_streamer/streamer/src/status.rs` for the full list. Send `reconnect` on standard input to end a session before starting a fresh process.

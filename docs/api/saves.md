@@ -1,11 +1,15 @@
 # Saves
 
+A save slot holds one player's progress. Each write replaces the local copy immediately. With cloud storage, wait for the first restore before deciding whether to create a new save.
+
 ```gdscript
-Saves.save("journey", {"position": position}, {"chapter": 4})
-var journey = Saves.load("journey")
+func save_journey(position: Vector3, chapter: int) -> bool:
+    return Saves.save("journey", {"position": position}, {"chapter": chapter})
 ```
 
-Each write replaces a local slot immediately. The result is true if the local write succeeded. The summary travels with the data. Use 1 to 64 lowercase letters, digits, hyphens or underscores for the slot name. Use values Godot can serialise without objects. An absent slot loads as `null`. Use `Saves.has()` to distinguish it from a stored `null`.
+A return value of `true` means the local write succeeded. The summary travels with the save. Use 1 to 64 lowercase letters, digits, hyphens or underscores for the slot name. Use values Godot can serialise without objects.
+
+Read a slot with `Saves.load("journey")`. An absent slot loads as `null`. Use `Saves.has("journey")` to distinguish it from a stored `null`.
 
 ## Where saves go
 
@@ -28,11 +32,45 @@ func open_saves() -> void:
     show_slots(Saves.get_slots())
 ```
 
-A failed attempt leaves cached saves available. If a guest’s progress arrives before the profile, the first restore stays incomplete until a retry finds the profile. A signed-out player has a separate cache. Wait for the intended platform identity before creating progress that should follow that account. Listen for `LocalPlayers.player_changed` and reacquire player references when the account changes.
+If the first restore fails, let the player retry by calling `open_saves()` again. Cached saves remain available offline. On [Apple TV](../platforms/apple-tv.md), the system can clear that cache. If a guest's progress arrives before their profile, a later sync must retrieve the profile before the restore can finish.
+
+## Switching accounts
+
+A signed-out player has a separate cache. Wait for the intended platform identity before creating progress that should follow that account. When `LocalPlayers.player_changed` fires, close the previous player's menus, discard references to their profiles and saves, then run the first-load check again.
 
 ## Two devices, two saves
 
-If both devices edited the same slot, Purr keeps the local copy and emits `Saves.conflict(slot, local_summary, remote_summary)`. Show both summaries. Call `Saves.resolve_conflict(slot, true)` to keep this device's progress or pass `false` to take the cloud copy. Each remembered player's [PlayerSaves](../reference/PlayerSaves.md) has the same signal and method.
+When two devices edit the same slot, Purr keeps the local copy until the player chooses. Show both summaries. For the [coin game](../start/first-game.md), add a `ConfirmationDialog` named `ChooseSave`. Add these lines at the start of the existing `_ready()` function.
+
+```gdscript
+    Saves.conflict.connect(_choose_save)
+    $ChooseSave.add_button("Use cloud", true, "cloud")
+    $ChooseSave.confirmed.connect(_resolve.bind(true))
+    $ChooseSave.custom_action.connect(func(action):
+        if action == &"cloud":
+            _resolve(false))
+```
+
+Add these functions to the same script. Cancel leaves the conflict unresolved. Only the two explicit choices replace a save.
+
+```gdscript
+func _choose_save(slot: String, local: Dictionary, remote: Dictionary) -> void:
+    if slot != "main":
+        return
+    $ChooseSave.ok_button_text = "Keep this device"
+    $ChooseSave.dialog_text = "Coins on this device: %d. In the cloud: %d." % [
+        local.get("coins", 0), remote.get("coins", 0)]
+    $ChooseSave.popup_centered()
+
+
+func _resolve(keep_local: bool) -> void:
+    $ChooseSave.hide()
+    Saves.resolve_conflict("main", keep_local)
+    coins = Saves.load("main").get("coins", 0)
+    $Label.text = "Coins: %d" % coins
+```
+
+For games with several slots, queue the conflicts and pass the selected slot name to `resolve_conflict()`. Each remembered player's [PlayerSaves](../reference/PlayerSaves.md) has the same signal and method.
 
 ## Preferences
 

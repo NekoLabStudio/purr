@@ -13,6 +13,7 @@
 			<return type="Texture2D" />
 			<param index="0" name="control" type="String" />
 			<description>
+				Returns the image assigned to [param control], for example [code]"xbox/a"[/code]. Returns [code]null[/code] if this set has no image for the control. [InputPrompt] can still display the built-in image.
 			</description>
 		</method>
 	</methods>

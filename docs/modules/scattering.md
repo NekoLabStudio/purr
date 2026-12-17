@@ -1,8 +1,8 @@
 # Scattering
 
-`Scatter3D` fills a box with copies of a mesh: rocks over a hillside, grass in a field, debris in a yard. Add one to a 3D scene, give it a `mesh`, and drag the box's handles over the ground. Each copy is dropped from the top of the box onto the first surface below it, so they sit on whatever is there: floors, rocks, a [terrain](/modules/terrain/).
+Add a `Scatter3D` node to a 3D scene, assign its `mesh` and drag the box handles over the area to cover. Each copy drops from the top of the box onto the first surface below it. You can scatter grass on [terrain](terrain.md) or debris on a floor.
 
-The copies are drawn as one `MultiMesh`, so thousands cost little. In the editor they're placed again as you change the settings or move the box, and they're saved with the scene, so the game doesn't place them again when it loads.
+Purr draws the copies as one `MultiMesh`. Moving the box or changing its settings updates the placement in the editor. The scene stores those positions so the game can load them directly.
 
 ## Settings
 
@@ -45,4 +45,3 @@ func _run() -> void:
 ```
 
 The distance is measured to the whole scatter, so give each copse or hillside its own scatter rather than one for the whole map. Impostors are baked by rendering, so in the editor or as the game loads, not headless.
-

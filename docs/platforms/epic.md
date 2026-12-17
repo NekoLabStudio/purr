@@ -16,13 +16,24 @@ For separate downloads, select each extracted package, its `SDK` folder or its `
 
 Editor Settings shows the detected SDK and the minimum version. A newer SDK is fine if it still supplies the required APIs. Each template checks against the version it was built with, including the hotfix number. Keep `eos_version.h` and the runtime from the same package. Purr checks the header before export and the loaded library's version and functions when the game starts.
 
+## Configure the game client
+
 In the portal, create a product and a game client with permission to use Connect, lobbies and P2P. In Project Settings under `epic_online_services`, enter `product_id`, `sandbox_id`, `deployment_id`, `client_id` and `client_secret`. These values ship in the game. Use an untrusted game client with only the permissions the game needs. Keep server credentials out of the project.
+
+## Export a game
 
 Enable `platforms/epic_online_services` on each export preset that needs the runtime. You can enable [Steam](steam.md) on the same desktop preset. Android needs Gradle Build, a 64-bit architecture, internet access and Purr's Android templates. The iOS export stages Epic's framework under the project's generated data directory for Xcode. Keep generated files out of source control. EOS is unavailable on tvOS and visionOS.
 
 ## Try a match
 
-Open `samples/eos` and configure it as above. Run on two devices in the same deployment. Sign in on each, create a public lobby on one, then join the first available lobby on the other. Send a greeting to test an RPC. To try invitations, copy the second player's Product User ID into the first player's invitation field and accept on the second device while outside a lobby.
+Open `samples/eos` and configure it as above. Use two devices on the same deployment.
+
+1. Sign in on each device. Create a public lobby on the first device.
+2. On the second device, join by lobby ID. Send a greeting and check the first device receives it.
+3. Leave the lobby on the second device. Copy its Product User ID into the first device's invitation field and send an invite.
+4. Accept the invitation on the second device and try another greeting.
+
+Here is the host side of a four-player public match.
 
 ```gdscript
 func host() -> void:
@@ -52,3 +63,8 @@ Await each request before starting another. Handle `authentication_expiring` by 
 - Invite with `invite_player(product_user_id)`. Show the player a choice when `invite_received` fires and pass its invitation ID to `accept_invite()`. This uses EOS Product User IDs. The game supplies the player list and invitation UI.
 - Create a peer after joining. The owner is peer 1. On `lobby_changed` check the owner. If it changes, recreate the peer on each device and restore game state. The sample demonstrates replacing the peer.
 - Call `leave_lobby()` before joining another lobby. A lost lobby closes its peer.
+
+
+## Troubleshooting
+
+If `is_available()` returns false, check the SDK path and minimum version, then check all five client settings. In an exported game, confirm that the preset includes EOS. If authentication works but a lobby is missing, check the deployment, visibility and available slots. Invite-only lobbies don't appear in public search results.

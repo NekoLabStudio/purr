@@ -90,7 +90,7 @@
 		<method name="reads_position" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] if the open wheel's position can be read on the force feedback thread, which [method set_steering_damping], [method set_column_lock] and [method set_steering_spring] need.
+				Returns [code]true[/code] if the open wheel's position can be read on the force feedback thread, which [member steering_damping], [method set_column_lock] and [method set_steering_spring] need.
 			</description>
 		</method>
 		<method name="set_column_lock">
@@ -99,7 +99,7 @@
 			<param index="1" name="play" type="float" />
 			<param index="2" name="stiffness" type="float" />
 			<description>
-				Locks the steering column, as when the car is switched off: free play of [param play] either side of [param at] (on the steering axis), then pushed back with [param stiffness], signed as [method set_steering_damping]'s damping (negative where the axis falls as a positive force turns the wheel). Pass [code]NAN[/code] as [param at] to free it. Only works where [method reads_position] is [code]true[/code]. [method set_spring] is the same spring without the sign to work out.
+				Locks the steering column, as when the car is switched off: free play of [param play] either side of [param at] (on the steering axis), then pushed back with [param stiffness], with the same sign as [member steering_damping] (negative where the axis falls as a positive force turns the wheel). Pass [code]NAN[/code] as [param at] to free it. Only works where [method reads_position] is [code]true[/code]. [method set_spring] is the same spring without the sign to work out.
 			</description>
 		</method>
 		<method name="set_rotation">

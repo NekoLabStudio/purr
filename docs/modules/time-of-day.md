@@ -44,7 +44,7 @@ For windows with rooms behind them, give a building's front an `InteriorMaterial
 
 It follows the `TimeOfDay`'s sun even below the horizon, so dusk and night look right; without one, it follows the scene's first light. At night the stars and the Milky Way come out and turn with the sky through the night, and the moon shows its phase, lit from the side the sun is on.
 
-### The sky as the air makes it
+### Atmospheric scattering
 
 For a sky that looks real, use `AtmosphereSkyMaterial` instead. It works the sky out from the air itself: blue overhead and hazier towards the horizon, reddening at dawn and dusk as sunlight crosses more air, with the sun's disc coloured by the air in front of it. Add an `AerialPerspectiveEffect` to the environment's `Compositor` and the same air lies between the camera and the scene, so far hills turn pale and blue and a low sun's haze goes golden, meeting the sky at the horizon. Use it in place of the environment's fog.
 
@@ -60,9 +60,15 @@ $Weather3D.lightning = 0.5    # with a storm
 $Weather3D.cloud_cover = 0.2  # and a clearing sky afterwards
 ```
 
-`cloud_cover`, `rain`, `snow` and `fog` are where the weather is heading: it eases there over `change_time` (30 seconds by default), with the sky clouding over before rain or snow falls and stopping before it clears. While the sky is overcast, the sun and moon dim and the sky turns grey. Rain falls round the camera, slanted by the `wind`, which also drifts the clouds, and splashes where it lands. Snow drifts down slowly, carried by the wind. Neither falls under roofs, bridges or trees: the weather keeps a height map of what's over the camera's surroundings, so a bus shelter keeps dry without any setting up.
+Set `cloud_cover`, `rain`, `snow` and `fog` to the target conditions. The transition takes `change_time` seconds (30 by default). Clouds gather before rain or snow starts and clear after it stops. Overcast skies dim the sun and moon.
 
-The ground's wetness follows the rain: it soaks in `wetting_time` and dries in `drying_time`, so streets stay wet a while after a shower. Snow settles over `settling_time` and melts over `melting_time`, on whatever faces up: every lit `StandardMaterial3D`, terrain and `FoliageMaterial` plants, but not under roofs. Your own shader materials can have it too: see below. If your game doesn't want snow on its materials, turn off `rendering/weather/snow_on_materials`. `get_wetness()` and `get_snow_cover()` give them, and `settle()` jumps straight to the weather asked for, for the start of a level or after loading a save.
+Wind moves the clouds, slants the rain and carries snowflakes. A height map around the camera shelters the ground under roofs, bridges and trees. Rain splashes where it lands.
+
+### Wet ground and snow cover
+
+Set `wetting_time` and `drying_time` to control how quickly the ground gets wet and dries. Snow accumulates over `settling_time` and melts over `melting_time`. Read the current amounts with `get_wetness()` and `get_snow_cover()`. Call `settle()` to skip the transition when loading a level or a save.
+
+Snow settles on exposed, upward-facing surfaces using lit `StandardMaterial3D`, terrain or `FoliageMaterial`. Turn off `rendering/weather/snow_on_materials` to disable it. You can also add weather to your own shaders.
 
 `fog` thickens the world's own fog: its volumetric fog if it has that on, otherwise its plain fog, given back as it was when the weather goes. Rain and snow bring a little haze of their own.
 
@@ -100,4 +106,3 @@ void fragment() {
 For snow in a shader of your own, `weather_snow()` is there in every lit standard material; in a shader material, declare the globals it reads and copy the function from a `StandardMaterial3D` converted to a `ShaderMaterial`. It takes a world position and normal and gives how much snow lies there, from 0 to 1, with the weather's map of what's overhead (`weather_shelter`) keeping it off sheltered ground.
 
 There are also `weather_cloud_cover`, `weather_overcast`, `weather_snow`, `weather_snow_cover`, `weather_lightning`, `weather_cloud_drift` and `weather_wind` (metres a second, x east and y south). From `TimeOfDay` there's `time_of_day_sun_direction` (towards the sun even when it's below the horizon), `time_of_day_moon_direction`, `time_of_day_star_rotation` and `time_of_day_night` (0 by day, 1 at night: for windows that glow after dark).
-

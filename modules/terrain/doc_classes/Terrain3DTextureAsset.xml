@@ -18,7 +18,7 @@
 		<method name="get_highlight_color" qualifiers="const">
 			<return type="Color" />
 			<description>
-				Returns the color of the current highlight, if any.
+				Returns the colour of the current highlight, if any.
 			</description>
 		</method>
 		<method name="get_thumbnail" qualifiers="const">
@@ -37,13 +37,13 @@
 			<return type="void" />
 			<param index="0" name="enabled" type="bool" />
 			<description>
-				Enables or disables adding a random highlight color to this texture wherever placed on the ground.
+				Enables or disables adding a random highlight colour to this texture wherever placed on the ground.
 			</description>
 		</method>
 	</methods>
 	<members>
 		<member name="albedo_color" type="Color" setter="set_albedo_color" getter="get_albedo_color" default="Color(1, 1, 1, 1)">
-			This color is multiplied by the albedo texture in the shader.
+			This colour is multiplied by the albedo texture in the shader.
 		</member>
 		<member name="albedo_texture" type="Texture2D" setter="set_albedo_texture" getter="get_albedo_texture">
 			The texture file with albedo on RGB and height on A.

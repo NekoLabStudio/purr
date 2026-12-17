@@ -1,10 +1,23 @@
 # Exporting
 
-Exporting works as in Godot, with Purr's export templates installed. Purr adds the files its modules need to each export.
+Install the [templates for your editor version](getting-started.md#install-export-templates). Choose Project > Export, add a preset for the target and select Export Project.
 
-[Steam](../platforms/steam.md) and [Epic Online Services](../platforms/epic.md) are optional. Select the SDK directories in Editor Settings under Platforms, then enable each runtime in the export presets that need it. Leave both off for a standalone game.
+| Target | What to configure |
+| --- | --- |
+| macOS | Use a signed build for [Game Center and iCloud](../platforms/apple.md). OpenXR games include the [Mac VR runtime](../modules/vr.md). |
+| Windows and Linux | Choose x86_64 for [Steam](../platforms/steam.md) or [Epic Online Services](../platforms/epic.md). |
+| iOS and iPadOS | Configure the bundle ID and signing in Xcode. Enable the [Apple services](../platforms/apple.md) the game uses. |
+| Apple TV | Use the [tvOS preset](../platforms/apple-tv.md) and test iCloud recovery. |
+| Apple Vision Pro | Export a visionOS project for Xcode. |
+| Android | Use Gradle for [Play Games or billing](../platforms/android.md). EOS also requires a 64-bit target. |
 
-On iOS and Apple TV, Purr adds the frameworks it uses to the Xcode project: StoreKit (purchases), GameKit (Game Center) and CloudKit (iCloud saves). On Android, with `play_games/app_id` set, it adds Play Games to Gradle builds. On macOS, in projects that use OpenXR, it adds Purr's VR runtime (see [VR](../modules/vr.md)).
+## Optional runtimes
+
+Select your SDK directories in Editor Settings under Platforms. Enable `platforms/steam` for Steam desktop exports or `platforms/epic_online_services` for desktop, Android and iOS exports. You can enable both on desktop. Leave them off for games that use neither.
+
+Purr checks the package against the target template before export. If the version is too old, install a newer package and select its folder. If the template lacks support, install matching templates built with the SDK.
+
+## Export warnings
 
 Purr warns at export time in these cases:
 

@@ -1,6 +1,6 @@
 # AI assistants
 
-AI coding assistants know Godot well, but not what Purr adds to it. Without help, they'll write their own save system or weather from scratch. Purr comes with a server for the Model Context Protocol (MCP), which assistants use to look things up and try things. With it, an assistant can:
+Purr includes a Model Context Protocol (MCP) server. Connect an assistant to look up Purr APIs, inspect your project or try a change in the running game. The server can:
 
 - search Purr's guides and the class reference of every class, Purr's and Godot's, for the version you're running
 - read your project: its settings, scenes and input actions
@@ -108,6 +108,6 @@ The server itself runs none of your game's code: it starts the project without i
 
 The `editor_` and `game_` tools work while the Purr editor has the project open. The editor listens for the server on your computer only, with a random token in the project's `.godot` folder. The `game_` tools reach the game the editor is running, through the editor's debugger, so play it from the editor (the assistant can, with `editor_play`).
 
-`game_eval` and `game_console` can do anything the game can. They're marked as tools that change things, so most assistants ask before using them.
+`game_eval` and `game_console` can do anything the game can. Review your assistant's permissions before allowing these tools. Purr marks them as tools that change state.
 
 When an assistant edits a scene that's open in the editor, the editor still has its own copy, and saving it would undo the assistant's change. `editor_rescan` with `reload_scene` has the editor read the file again.

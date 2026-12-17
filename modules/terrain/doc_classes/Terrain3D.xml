@@ -39,13 +39,13 @@
 		<method name="get_clipmap_target_position" qualifiers="const">
 			<return type="Vector3" />
 			<description>
-				Returns the position on which the terrain mesh is centered, which may be the camera or a target node. See [member clipmap_target].
+				Returns the position on which the terrain mesh is centred, which may be the camera or a target node. See [member clipmap_target].
 			</description>
 		</method>
 		<method name="get_collision_target_position" qualifiers="const">
 			<return type="Vector3" />
 			<description>
-				Returns the position on which the terrain collision is centered, which may be the camera or a target node. See [member collision_target].
+				Returns the position on which the terrain collision is centred, which may be the camera or a target node. See [member collision_target].
 			</description>
 		</method>
 		<method name="get_intersection">
@@ -111,8 +111,8 @@
 			<return type="void" />
 			<param index="0" name="camera" type="Camera3D" />
 			<description>
-				Specifies the camera on which the terrain centers. It attempts to aquire the camera from the active viewport.
-				If the camera is instanced in a sub scene or by code, Terrain3D might not be able to find it, will issue an error, and the terrain will center at (0,0,0) causing LODs to not update until a trackable node is set.
+				Specifies the camera on which the terrain centres. It attempts to aquire the camera from the active viewport.
+				If the camera is instanced in a sub scene or by code, Terrain3D might not be able to find it, will issue an error, and the terrain will centre at (0,0,0) causing LODs to not update until a trackable node is set.
 				Either specify the camera, or specify the clipmap and/or collision targets. It will use the targets first and fall back to the camera if they are null.
 				See [member clipmap_target] and [member collision_target].
 			</description>
@@ -138,7 +138,7 @@
 			Tells the renderer how to cast shadows from the terrain onto other objects. This sets [code skip-lint]GeometryInstance3D.ShadowCastingSetting[/code] in the engine.
 		</member>
 		<member name="clipmap_target" type="Node3D" setter="set_clipmap_target" getter="get_clipmap_target">
-			The terrain clipmap mesh and lods will center itself at the position of this node. If null, or if in the editor, it will fall back to the camera position. See [method set_camera].
+			The terrain clipmap mesh and lods will centre itself at the position of this node. If null, or if in the editor, it will fall back to the camera position. See [method set_camera].
 		</member>
 		<member name="collision" type="Terrain3DCollision" setter="" getter="get_collision">
 			The active [Terrain3DCollision] object.
@@ -170,14 +170,14 @@
 			Alias for [member Terrain3DCollision.shape_size].
 		</member>
 		<member name="collision_target" type="Node3D" setter="set_collision_target" getter="get_collision_target">
-			In dynamic mode, the terrain collision will center itself at the position of this node. If null, it will fall back to the [member clipmap_target] position and failing that will use the camera position. The camera is always used in the editor. See [method set_camera].
+			In dynamic mode, the terrain collision will centre itself at the position of this node. If null, it will fall back to the [member clipmap_target] position and failing that will use the camera position. The camera is always used in the editor. See [method set_camera].
 		</member>
 		<member name="color_compress_mode" type="int" setter="set_color_compress_mode" getter="get_color_compress_mode" enum="CompressMode" default="5" experimental="This feature is experimental.">
-			The selected [enum CompressMode] will be used to compress the color maps upon save, for use at runtime. Changing this will mark all of your regions as modified.
+			The selected [enum CompressMode] will be used to compress the colour maps upon save, for use at runtime. Changing this will mark all of your regions as modified.
 			Maps can be saved on disk, stored in RAM, and stored in VRAM. Using this option will save both compressed and uncompressed maps on disk, optionally store one or both in RAM, and only one will be used in VRAM.
-			In the editor, the compressed map is freed from RAM and the uncompressed map is used for editing. Upon saving, the color map is compressed and both compressed and uncompressed are stored in the region file.
-			At runtime, the compressed color map is used in RAM and VRAM, and the uncompressed color map will be freed from RAM unless kept.
-			Note that compressed images cannot use set_pixel() or get_pixel(). If you wish to edit or read the pixel value of color or wetness at runtime, you must keep the uncompressed map in RAM. See [member keep_uncompressed_color].
+			In the editor, the compressed map is freed from RAM and the uncompressed map is used for editing. Upon saving, the colour map is compressed and both compressed and uncompressed are stored in the region file.
+			At runtime, the compressed colour map is used in RAM and VRAM, and the uncompressed colour map will be freed from RAM unless kept.
+			Note that compressed images cannot use set_pixel() or get_pixel(). To edit or read the pixel value of colour or wetness at runtime, you must keep the uncompressed map in RAM. See [member keep_uncompressed_color].
 		</member>
 		<member name="cull_margin" type="float" setter="set_cull_margin" getter="get_cull_margin" default="0.0">
 			This margin is added to the vertical component of the terrain mesh bounding boxes (AABB). The terrain already sets its AABB from [method Terrain3DData.get_height_range], which is calculated while sculpting. This setting only needs to be used if the shader has expanded the terrain beyond the AABB and the terrain meshes are being culled at certain viewing angles. This might happen from using [member Terrain3DMaterial.world_background] with NOISE and a height value larger than the terrain heights. This setting is similar to [code skip-lint]GeometryInstance3D.extra_cull_margin[/code], but it only affects the Y axis.
@@ -211,7 +211,7 @@
 			Alias for [member Terrain3DInstancer.mode].
 		</member>
 		<member name="keep_uncompressed_color" type="bool" setter="set_keep_uncompressed_color" getter="get_keep_uncompressed_color" default="true">
-			This prevents the uncompressed color map from being freed from RAM at runtime. This is only applicable when [member color_compress_mode] is enabled. Compressed color maps cannot be read or written to with set_pixel() or get_pixel(), so you must enable this option if you wish to read or write color or wetness pixels on the uncompressed map.
+			This prevents the uncompressed colour map from being freed from RAM at runtime. This is only applicable when [member color_compress_mode] is enabled. Compressed colour maps cannot be read or written to with set_pixel() or get_pixel(), so you must enable this option if you wish to read or write colour or wetness pixels on the uncompressed map.
 			Maps cannot be compressed at runtime, so if you are running with a compressed map and wish to make changes you'll have to have had this option enabled at game start, write to the uncompressed map, run [method Terrain3DRegion.clear_compressed_color_map], and run [method Terrain3DData.update_maps] to change from using the compressed map to the uncompressed map in VRAM.
 		</member>
 		<member name="label_distance" type="float" setter="set_label_distance" getter="get_label_distance" default="0.0">
@@ -248,7 +248,7 @@
 			The sea's height, in meters.
 		</member>
 		<member name="ocean_material" type="Material" setter="set_ocean_material" getter="get_ocean_material">
-			What the sea is drawn with. Turning the ocean on without one gives it a [WaterMaterial] to change here: its waves, colors, clarity and foam.
+			What the sea is drawn with. Turning the ocean on without one gives it a [WaterMaterial] to change here: its waves, colours, clarity and foam.
 		</member>
 		<member name="physics_material" type="PhysicsMaterial" setter="set_physics_material" getter="get_physics_material">
 			Applies a [code skip-lint]PhysicsMaterial[/code] override to the entire terrain StaticBody.
@@ -278,15 +278,15 @@
 			Alias for [member Terrain3DMaterial.show_checkered].
 		</member>
 		<member name="show_colormap" type="bool" setter="set_show_colormap" getter="get_show_colormap" default="false">
-			Shows the color map in the albedo channel.
+			Shows the colour map in the albedo channel.
 			Alias for [member Terrain3DMaterial.show_colormap].
 		</member>
 		<member name="show_contours" type="bool" setter="set_show_contours" getter="get_show_contours" default="false">
-			Overlays contour lines on the terrain. Customize the options in the material when enabled. With the mouse in the viewport you can press the hotkey to toggle visibility (default `3`).
+			Overlays contour lines on the terrain. Customise the options in the material when enabled. With the mouse in the viewport you can press the hotkey to toggle visibility (default `3`).
 			Alias for [member Terrain3DMaterial.show_contours].
 		</member>
 		<member name="show_control_angle" type="bool" setter="set_show_control_angle" getter="get_show_control_angle" default="false">
-			Albedo shows the painted angle. Orange means 0°, Yellow 270°, Cyan 180°, Violet 90°. Or warm colors towards -Z, cool colors +Z, greens/yellows +X, reds/blues -X. Draw all angles coming from the center of a circle for a better understanding.
+			Albedo shows the painted angle. Orange means 0°, Yellow 270°, Cyan 180°, Violet 90°. Or warm colours towards -Z, cool colours +Z, greens/yellows +X, reds/blues -X. Draw all angles coming from the centre of a circle for a better understanding.
 			Alias for [member Terrain3DMaterial.show_control_angle].
 		</member>
 		<member name="show_control_blend" type="bool" setter="set_show_control_blend" getter="get_show_control_blend" default="false">
@@ -336,7 +336,7 @@
 			Alias for [member Terrain3DMaterial.show_roughmap].
 		</member>
 		<member name="show_slope" type="bool" setter="set_show_slope" getter="get_show_slope" default="false">
-			Overlays slope color on the terrain. Customize the options in the material when enabled. With the mouse in the viewport you can press the hotkey to toggle visibility (default `4`).
+			Overlays slope colour on the terrain. Customise the options in the material when enabled. With the mouse in the viewport you can press the hotkey to toggle visibility (default `4`).
 			Alias for [member Terrain3DMaterial.show_slope].
 		</member>
 		<member name="show_texture_albedo" type="bool" setter="set_show_texture_albedo" getter="get_show_texture_albedo" default="false">

@@ -1,6 +1,6 @@
 # Water
 
-`Water3D` is a body of water. Give it a `size` for a lake or a pond, or leave the size at zero for an endless sea round the camera that reaches the horizon. Its surface is at the node's height.
+Place a `Water3D` node at the height of the water surface. Set `size` for a lake or pond. Leave it at zero for an endless sea centred on the camera.
 
 ```
 Level

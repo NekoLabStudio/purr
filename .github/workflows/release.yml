@@ -63,7 +63,7 @@ jobs:
             echo
             if [ -f "$PAGE" ]; then
               awk 'NR==1 && /^# /{next} {print}' "$PAGE" \
-                | sed -E 's|\]\((/[A-Za-z0-9._/#-]*)\)|](https://oss.nekolab.studio/purr\1)|g'
+                | sed -E 's|\]\(\.\./([a-zA-Z0-9_/-]+)\.md(#[a-zA-Z0-9_-]+)?\)|](/\1/\2)|g; s|\]\((/[A-Za-z0-9._/#-]*)\)|](https://oss.nekolab.studio/purr\1)|g'
               echo
               echo "---"
               echo

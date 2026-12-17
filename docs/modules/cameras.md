@@ -1,6 +1,8 @@
 # Cameras
 
-`VirtualCamera3D` and `VirtualCamera2D` are places for the scene's camera to be. Put as many as you like in a scene beside an ordinary `Camera3D` or `Camera2D`. Each one works out every frame where it should be (following a target, orbiting it, sliding along a rail, framing a group), and the real camera takes the place of the one with the highest priority. Change priorities and the camera blends from one to the next.
+Add a `Camera3D` to the scene and make it current. Add two `VirtualCamera3D` nodes in the same viewport. Name them `PlayerCamera` and `BossCamera`, position them and set their priorities to 1 and 0 respectively.
+
+The real camera follows the virtual camera with the highest priority. Raise the boss camera's priority to switch views and lower it to return to the player.
 
 ```gdscript
 func _on_boss_appeared() -> void:
@@ -11,7 +13,7 @@ func _on_boss_defeated() -> void:
 	$BossCamera.priority = 0
 ```
 
-There's nothing else to set up: the real camera is the viewport's current camera, as usual.
+For a 2D game, use `Camera2D` and `VirtualCamera2D` in the same way.
 
 ## Choosing the live camera
 
@@ -68,4 +70,3 @@ func _on_photo_mode_pressed() -> void:
 The game stops, its HUD goes, and the player flies a camera round the scene from where yours was. A small panel sets the field of view, roll, focus distance, background blur and exposure, adds a vignette or film grain, and takes the photo, without the panel in it. Photos are saved as PNG files in `user://photos` (`photo_mode/photos_folder` in Project Settings), and `photo_taken` says where.
 
 The camera sees as yours did, with its environment and compositor effects, and stays within 20 m of where it started (`photo_mode/max_distance`), so players can't fly out of the level to see what isn't finished. It works with a mouse and keyboard (hold the right button to look, WASD to move, H hides the panel) and with a controller (the sticks to move and look, A takes a photo, B closes). `PhotoMode.close()`, or Escape, gives the game back as it was.
-

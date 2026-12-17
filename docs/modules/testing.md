@@ -1,6 +1,6 @@
 # Testing
 
-Purr runs your game's tests and checks your project for broken files, from the command line, so both can run in CI.
+Run these commands from the project directory to execute tests and check files for errors. You can use the same commands in CI.
 
 ```sh
 purr --headless --run-tests

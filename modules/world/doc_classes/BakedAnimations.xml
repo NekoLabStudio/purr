@@ -39,7 +39,7 @@
 			<param index="0" name="animation" type="StringName" />
 			<param index="1" name="time" type="float" />
 			<description>
-				A copy's custom data for [BakedAnimationMaterial]: [param animation] at [param time] seconds into it, looping if it loops and held at its end if it doesn't. Give it to the copy with [method InstanceGroup3D.set_custom_data].
+				A copy's custom data for [BakedAnimationMaterial]: [param animation] at [param time] seconds into it, looping if it loops and held at its end if it doesn't. Store the result at the copy's index in [member InstanceGroup3D.custom_data].
 			</description>
 		</method>
 		<method name="get_length" qualifiers="const">

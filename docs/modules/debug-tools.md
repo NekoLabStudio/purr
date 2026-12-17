@@ -1,6 +1,6 @@
 # Debug tools
 
-Two tools for seeing what a game is doing while it runs: `DebugDraw` draws shapes and values, and `Console` runs commands you add. Both are on in debug builds (running from the editor, or a debug export) and off in release exports unless you turn them on.
+Use `DebugDraw` to inspect values and shapes in a running game. Use `Console` to run commands you define. Both are available in the editor's game window and debug exports. Release exports leave them off by default.
 
 ## Drawing
 
@@ -68,7 +68,11 @@ func set_invincible(on: bool) -> void:
 	player.invincible = on
 ```
 
-Typed in, `teleport 10,0,-4` calls `teleport(Vector3(10, 0, -4))`. Arguments are converted to the types the method declares: numbers, `true` or `false` (or `on` and `off`), text (in quotes when it has spaces), vectors (including whole-number ones) as `x,y` or `x,y,z`, and anything else written as in GDScript, such as `Color(1, 0, 0)`. Arguments with defaults can be left out. The console can't see a lambda's argument types, so a lambda gets numbers, `true` and `false`, or text: use a method when a command takes vectors or `on` and `off`. If a command returns something, the console shows it.
+Enter `teleport 10,0,-4` to call `teleport(Vector3(10, 0, -4))`. The console displays the return value, if any. Omit arguments that have defaults.
+
+For a method, the console uses the declared parameter types. Write vectors as `x,y` or `x,y,z`, including integer vectors. Booleans accept `true`, `false`, `on` and `off`. Quote text containing spaces. For other values use GDScript syntax such as `Color(1, 0, 0)`.
+
+The console can't inspect a lambda's parameter types. With a lambda, use numbers, `true`, `false` or text.
 
 `help` lists every command with how to use it and what it does, `clear` empties the console, and `perf` shows or hides the [performance overlay](#performance-overlay). Up and Down go through earlier commands, and Tab completes a command's name.
 
