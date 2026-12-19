@@ -5,8 +5,11 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOCFPlugIn.h>
 #include <IOKit/usb/IOUSBLib.h>
+#include <dispatch/dispatch.h>
 
 #include <cstdio>
+#include <memory>
+#include <mutex>
 #include <string>
 
 namespace usb_device {
@@ -15,33 +18,12 @@ namespace {
 
 constexpr UInt32 kTimeoutMs = 1000;
 
-// The first USB device with these IDs, as a service; IO_OBJECT_NULL if none.
-io_service_t first_service(std::uint16_t vendor, std::uint16_t product) {
-    CFMutableDictionaryRef wanted = matching(vendor, product);
-    if (!wanted) {
-        return IO_OBJECT_NULL;
-    }
-    io_iterator_t services = IO_OBJECT_NULL;
-    if (IOServiceGetMatchingServices(MACH_PORT_NULL,  // the default port, on every macOS
-                                     wanted, &services) != KERN_SUCCESS) {
-        return IO_OBJECT_NULL;
-    }
-    const io_service_t service = IOIteratorNext(services);
-    IOObjectRelease(services);
-    return service;
-}
-
-// The first USB device with these IDs, as a device interface, unopened.
-IOUSBDeviceInterface500** find(std::uint16_t vendor, std::uint16_t product) {
-    const io_service_t service = first_service(vendor, product);
-    if (service == IO_OBJECT_NULL) {
-        return nullptr;
-    }
+// Use the matched service throughout. Another wheel can have exactly the same IDs.
+IOUSBDeviceInterface500** find(io_service_t service) {
     IOCFPlugInInterface** plugin = nullptr;
     SInt32 score = 0;
     const kern_return_t made =
         IOCreatePlugInInterfaceForService(service, kIOUSBDeviceUserClientTypeID, kIOCFPlugInInterfaceID, &plugin, &score);
-    IOObjectRelease(service);
     if (made != KERN_SUCCESS || !plugin) {
         return nullptr;
     }
@@ -85,6 +67,30 @@ IOUSBInterfaceInterface500** interface_of(io_service_t service) {
     return interface;
 }
 
+// WritePipeTO is bulk-only. Bound the interrupt write too, since the
+// plug-in notification runs on the main thread. The lock keeps AbortPipe
+// from racing the close and release of the interface.
+bool write_interrupt(IOUSBInterfaceInterface500** interface, UInt8 pipe, void* data, UInt32 length) {
+    struct Write {
+        std::mutex mutex;
+        bool pending = true;
+    };
+    auto write = std::make_shared<Write>();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kTimeoutMs * NSEC_PER_MSEC),
+                   dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        std::lock_guard<std::mutex> lock(write->mutex);
+        if (write->pending) {
+            write->pending = false;
+            (*interface)->AbortPipe(interface, pipe);
+        }
+    });
+    const IOReturn result = (*interface)->WritePipe(interface, pipe, data, length);
+    std::lock_guard<std::mutex> lock(write->mutex);
+    const bool sent = write->pending && went(result);
+    write->pending = false;
+    return sent;
+}
+
 // Writes `message` on the interface's OUT endpoint `endpoint`, if it has
 // one: nothing if it hasn't, else whether it went.
 std::optional<bool> write_on(IOUSBInterfaceInterface500** interface, std::uint8_t endpoint, const Bytes& message,
@@ -107,8 +113,12 @@ std::optional<bool> write_on(IOUSBInterfaceInterface500** interface, std::uint8_
             continue;
         }
         Bytes copy = message;
-        sent = went((*interface)->WritePipeTO(interface, pipe, copy.data(), static_cast<UInt32>(copy.size()),
-                                              kTimeoutMs, kTimeoutMs));
+        const auto length = static_cast<UInt32>(copy.size());
+        if (transfer == kUSBInterrupt) {
+            sent = write_interrupt(interface, pipe, copy.data(), length);
+        } else if (transfer == kUSBBulk) {
+            sent = went((*interface)->WritePipeTO(interface, pipe, copy.data(), length, kTimeoutMs, kTimeoutMs));
+        }
     }
     (*interface)->USBInterfaceClose(interface);
     return sent;
@@ -132,33 +142,30 @@ CFMutableDictionaryRef matching(std::uint16_t vendor, std::uint16_t product) {
     return wanted;
 }
 
-bool attached(std::uint16_t vendor, std::uint16_t product) {
-    const io_service_t service = first_service(vendor, product);
-    if (service == IO_OBJECT_NULL) {
-        return false;
+static long property_number(io_service_t service, CFStringRef key) {
+    long value = 0;
+    const CFTypeRef property = IORegistryEntryCreateCFProperty(service, key, kCFAllocatorDefault, 0);
+    if (property) {
+        if (CFGetTypeID(property) == CFNumberGetTypeID()) {
+            CFNumberGetValue(static_cast<CFNumberRef>(property), kCFNumberLongType, &value);
+        }
+        CFRelease(property);
     }
-    IOObjectRelease(service);
-    return true;
+    return value;
+}
+
+std::uint32_t location(io_service_t service) {
+    return static_cast<std::uint32_t>(property_number(service, CFSTR(kUSBDevicePropertyLocationID)));
 }
 
 std::pair<std::uint16_t, std::uint16_t> ids(io_service_t service) {
-    const auto read = [service](CFStringRef key) {
-        long value = 0;
-        const CFTypeRef property = IORegistryEntryCreateCFProperty(service, key, kCFAllocatorDefault, 0);
-        if (property) {
-            if (CFGetTypeID(property) == CFNumberGetTypeID()) {
-                CFNumberGetValue(static_cast<CFNumberRef>(property), kCFNumberLongType, &value);
-            }
-            CFRelease(property);
-        }
-        return static_cast<std::uint16_t>(value);
-    };
-    return {read(CFSTR(kUSBVendorID)), read(CFSTR(kUSBProductID))};
+    return {static_cast<std::uint16_t>(property_number(service, CFSTR(kUSBVendorID))),
+            static_cast<std::uint16_t>(property_number(service, CFSTR(kUSBProductID)))};
 }
 
-std::optional<Bytes> request_in(std::uint16_t vendor, std::uint16_t product, std::uint8_t request_type,
+std::optional<Bytes> request_in(io_service_t service, std::uint8_t request_type,
                                 std::uint8_t request, std::uint16_t length) {
-    IOUSBDeviceInterface500** device = find(vendor, product);
+    IOUSBDeviceInterface500** device = find(service);
     if (!device) {
         return std::nullopt;
     }
@@ -179,9 +186,9 @@ std::optional<Bytes> request_in(std::uint16_t vendor, std::uint16_t product, std
     return answer;
 }
 
-bool request_out(std::uint16_t vendor, std::uint16_t product, std::uint8_t request_type, std::uint8_t request,
+bool request_out(io_service_t service, std::uint8_t request_type, std::uint8_t request,
                  std::uint16_t value) {
-    IOUSBDeviceInterface500** device = find(vendor, product);
+    IOUSBDeviceInterface500** device = find(service);
     if (!device) {
         return false;
     }
@@ -193,12 +200,17 @@ bool request_out(std::uint16_t vendor, std::uint16_t product, std::uint8_t reque
     call.completionTimeout = kTimeoutMs;
     const IOReturn result = (*device)->DeviceRequestTO(device, &call);
     (*device)->Release(device);
-    return went(result);
+    if (!went(result)) {
+        wheel_log("USB mode switch request failed (" + code(result) + ")");
+        return false;
+    }
+    return true;
 }
 
-bool write_endpoint(std::uint16_t vendor, std::uint16_t product, std::uint8_t endpoint, const Bytes& message) {
+bool write_endpoint(io_service_t service, std::uint8_t endpoint, const Bytes& message) {
+    const auto [vendor, product] = ids(service);
     const std::string id = usb_id(vendor, product);
-    IOUSBDeviceInterface500** device = find(vendor, product);
+    IOUSBDeviceInterface500** device = find(service);
     if (!device) {
         wheel_log(id + ": its USB device couldn't be reached");
         return false;
@@ -222,9 +234,9 @@ bool write_endpoint(std::uint16_t vendor, std::uint16_t product, std::uint8_t en
     io_iterator_t interfaces = IO_OBJECT_NULL;
     std::optional<bool> sent;
     if ((*device)->CreateInterfaceIterator(device, &any, &interfaces) == kIOReturnSuccess) {
-        while (const io_service_t service = IOIteratorNext(interfaces)) {
-            IOUSBInterfaceInterface500** interface = sent ? nullptr : interface_of(service);
-            IOObjectRelease(service);
+        while (const io_service_t child = IOIteratorNext(interfaces)) {
+            IOUSBInterfaceInterface500** interface = sent ? nullptr : interface_of(child);
+            IOObjectRelease(child);
             if (interface) {
                 sent = write_on(interface, endpoint, message, id);
                 (*interface)->Release(interface);

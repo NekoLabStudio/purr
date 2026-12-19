@@ -1,5 +1,6 @@
 #include "descriptors/openffboard.h"
 #include "macos/wheel_registry.h"
+#include "recording_transport.h"
 #include "test.h"
 
 #include <algorithm>
@@ -67,6 +68,20 @@ TEST(registry_known_wheels) {
     CHECK(!wheel_registry::choose(device(0x0EB7, 0x0001, 0, 8, kOneOutput)).known->high_resolution);
 }
 
+TEST(registry_every_known_wheel_has_a_matching_driver) {
+    const auto matches = wheel_registry::products();
+    for (const auto& wheel : wheel_registry::known_wheels()) {
+        const auto ids = std::make_pair(wheel.vendor, wheel.product);
+        CHECK(std::count(matches.begin(), matches.end(), ids) == 1);
+        const auto& descriptor = wheel.family == Family::hidpp ? kHidpp
+                                 : wheel.family == Family::lg4ff ? kOneOutput
+                                                                : kStreamForces;
+        const auto choice = wheel_registry::choose(device(wheel.vendor, wheel.product, 0, 64, descriptor));
+        CHECK(choice.kind == Choice::Kind::drive);
+        CHECK(choice.family == wheel.family);
+    }
+}
+
 TEST(registry_starting_modes_are_switched) {
     const Choice boot = wheel_registry::choose(device(0x044F, 0xB65D));
     CHECK(boot.kind == Choice::Kind::switch_thrustmaster);
@@ -124,16 +139,35 @@ TEST(registry_xbox_mode_logitechs_are_switched_over_usb) {
     CHECK(wheel_registry::choose(device(0x046D, 0xC26E, 0, 64, kHidpp)).family == Family::hidpp);
     CHECK(!wheel_registry::usb_switch(0x046D, 0xC262).has_value());
     CHECK(!wheel_registry::usb_switch(0x044F, 0xC261).has_value());
-    CHECK_EQ(wheel_registry::usb_switch_products().size(), std::size_t{2});
+}
+
+TEST(registry_watches_usb_before_hid_is_available) {
+    const auto watched = wheel_registry::usb_switch_products();
+    const auto has = [&](std::uint16_t vendor, std::uint16_t product) {
+        return std::count(watched.begin(), watched.end(), std::make_pair(vendor, product)) == 1;
+    };
+    CHECK(has(0x046D, 0xC261));
+    CHECK(has(0x046D, 0xC26D));
+    for (const std::uint16_t product : {0xB664, 0xB67E, 0xB691, 0xB65D}) {
+        CHECK(has(0x044F, product));
+        CHECK(wheel_registry::choose(device(0x044F, product)).kind == Choice::Kind::switch_thrustmaster);
+        CHECK(!wheel_registry::usb_switch(0x044F, product));  // never a Logitech endpoint write
+    }
+    for (const auto& wheel : wheel_registry::known_wheels()) {
+        CHECK(!has(wheel.vendor, wheel.product));
+    }
+    for (const std::uint16_t product : {0xB669, 0xB67F, 0xB692}) {
+        CHECK(wheel_registry::choose(device(0x044F, product, 0, 64)).kind == Choice::Kind::drive);
+    }
 }
 
 TEST(registry_simagic_by_firmware) {
     // Firmware after v159 has no PID descriptor: Simagic's own reports.
-    const Choice alpha = wheel_registry::choose(device(0x0483, 0x0522, 0x0171, 64, kOneOutput));
+    const Choice alpha = wheel_registry::choose(device(0x0483, 0x0522, 0x0171, 64, kStreamForces));
     CHECK(alpha.kind == Choice::Kind::drive);
     CHECK(alpha.family == Family::simagic);
     CHECK(!alpha.verified);
-    CHECK(wheel_registry::choose(device(0x3670, 0x0501, 0, 64, kOneOutput)).family == Family::simagic);
+    CHECK(wheel_registry::choose(device(0x3670, 0x0501, 0, 64, kStreamForces)).family == Family::simagic);
     // Up to v159 it still speaks PID.
     const Bytes openffboard(std::begin(kOpenFfboardDescriptor), std::end(kOpenFfboardDescriptor));
     CHECK(wheel_registry::choose(device(0x0483, 0x0522, 0x0159, 64, openffboard)).family == Family::pid);
@@ -151,11 +185,45 @@ TEST(registry_direct_drive_logitechs) {
         CHECK(wheel_registry::choose(device(0x046D, product, 0, 64, kHidpp)).kind == Choice::Kind::none);
         CHECK(wheel_registry::choose(device(0x046D, product, 0, 0, kJoystickOnly)).kind == Choice::Kind::none);
     }
-    CHECK(wheel_registry::needs_siblings(Family::logitech_stream));
-    CHECK(!wheel_registry::needs_siblings(Family::lg4ff));
+    CHECK(wheel_registry::needs_siblings(Family::logitech_stream, false));
+    CHECK(wheel_registry::needs_siblings(Family::hidpp, false));
+    CHECK(!wheel_registry::needs_siblings(Family::hidpp, true));
+    CHECK(!wheel_registry::needs_siblings(Family::lg4ff, false));
     CHECK(wheel_registry::sibling(device(0x046D, 0xC276, 0, 64, kHidpp)) == wheel_registry::Sibling::hidpp);
     CHECK(wheel_registry::sibling(device(0x046D, 0xC276, 0, 0, kJoystickOnly)) == wheel_registry::Sibling::input);
     CHECK(wheel_registry::sibling(device(0x046D, 0xC276, 0, 64, kStreamForces)) == wheel_registry::Sibling::none);
+}
+
+TEST(registry_rejects_interfaces_that_cannot_fit_the_drivers_packets) {
+    CHECK(wheel_registry::choose(device(0x0483, 0x0522, 0, 8, kOneOutput)).kind == Choice::Kind::none);
+    CHECK(wheel_registry::choose(device(0x044F, 0xB669, 0, 8, kOneOutput)).kind == Choice::Kind::none);
+    CHECK(wheel_registry::choose(device(0x046D, 0xC268, 0, 8, kOneOutput)).kind == Choice::Kind::none);
+    Bytes tiny = kOneOutput;
+    tiny[16] = 3;  // three data bytes
+    CHECK(wheel_registry::choose(device(0x0EB7, 0x0020, 0, 4, tiny)).kind == Choice::Kind::none);
+    tiny[7] = 0x11;
+    CHECK(wheel_registry::choose(device(0x046D, 0xC262, 0, 4, tiny)).kind == Choice::Kind::none);
+}
+
+TEST(registry_logitech_switch_uses_the_right_interface) {
+    CHECK(wheel_registry::choose(device(0x046D, 0xC294, 0x1350, 64, kStreamForces)).kind == Choice::Kind::none);
+    CHECK(wheel_registry::choose(device(0x046D, 0xC267, 0x3800, 64, kHidpp)).kind == Choice::Kind::none);
+    Bytes playstation = kOneOutput;
+    playstation[7] = 0x30;
+    const auto choice = wheel_registry::choose(device(0x046D, 0xC267, 0x3800, 8, playstation));
+    CHECK(choice.kind == Choice::Kind::switch_logitech);
+    CHECK(choice.family == Family::lg4ff);
+    Bytes buttons = kJoystickOnly;
+    buttons[7] = 0x39;  // a hat, no steering
+    CHECK(wheel_registry::sibling(device(0x046D, 0xC276, 0, 0, buttons)) == wheel_registry::Sibling::none);
+}
+
+TEST(registry_a_starting_wheel_does_not_hide_a_ready_one) {
+    const std::vector<wheel_registry::Device> devices = {
+        device(0x044F, 0xB65D), device(0x046D, 0xC266, 0x3800, 7),
+    };
+    CHECK_EQ(wheel_registry::preferred_order(devices, 0, 0), (std::vector<std::size_t>{1, 0}));
+    CHECK_EQ(wheel_registry::preferred_order(devices, 0x044F, 0xB65D), (std::vector<std::size_t>{0, 1}));
 }
 
 TEST(registry_prefers_the_wheel_that_steers) {
@@ -208,3 +276,48 @@ TEST(registry_lg4ff_drives_the_wheels_own_interface_not_a_vendor_one) {
     CHECK(vendor.kind == Choice::Kind::none);
 }
 
+
+TEST(advanced_mode_racers_share_an_id_but_keep_their_own_rotation) {
+    auto racer = device(0x044F, 0xB696, 0, 64);
+    // Model replies after the switch, hid-tmff2#65 and #161.
+    racer.wheel_type = thrustmaster::wheel_type({0x49, 0, 3, 5, 1, 0, 9, 6, 0xF9, 5, 0, 0, 9, 11, 0, 0});
+    auto choice = wheel_registry::choose(racer);
+    CHECK_EQ(choice.name, std::string("Thrustmaster TS-PC Racer"));
+    CHECK_EQ(choice.known->range, 1080);
+    CHECK_EQ(choice.known->range_least, 140);
+    racer.wheel_type = thrustmaster::wheel_type({0x49, 0, 3, 7, 1, 0, 10, 2, 0x17, 4, 0, 0, 5, 11, 0, 0});
+    choice = wheel_registry::choose(racer);
+    CHECK_EQ(choice.name, std::string("Thrustmaster T300RS"));
+    CHECK_EQ(choice.known->range, 1080);
+    CHECK_EQ(choice.known->range_least, 40);
+    racer.wheel_type = 0x0A00;
+    CHECK_EQ(wheel_registry::choose(racer).name, std::string("Thrustmaster T248"));
+    racer.wheel_type = 0x1000;
+    CHECK_EQ(wheel_registry::choose(racer).name, std::string("Thrustmaster T248R"));
+    racer.wheel_type = 0;
+    CHECK_EQ(wheel_registry::choose(racer).name, std::string("Thrustmaster Advanced Mode Racer"));
+    CHECK_EQ(wheel_registry::choose(racer).known->range, 900);
+}
+
+TEST(drivers_retry_a_failed_force_report) {
+    for (const auto& facts : {device(0x046D, 0xC266, 0, 7), device(0x044F, 0xB677, 0, 15),
+                              device(0x044F, 0xB669, 0, 64), device(0x0EB7, 0x0020, 0, 8, kOneOutput),
+                              device(0x3670, 0x0500, 0, 64, kStreamForces)}) {
+        RecordingTransport wheel;
+        auto driver = wheel_registry::make_driver(wheel_registry::choose(facts), facts, wheel);
+        CHECK(driver && driver->open());
+        if (!driver) {
+            continue;
+        }
+        for (double level : {0.5, 0.0}) {
+            wheel.writes_fail = true;
+            CHECK(!driver->set_force(level));
+            const auto failed = wheel.sent.back().report;
+            const auto from = wheel.sent.size();
+            wheel.writes_fail = false;
+            CHECK(driver->set_force(level));
+            CHECK(driver->set_force(level));
+            CHECK_EQ(wheel.reports(from), (std::vector<Bytes>{failed}));
+        }
+    }
+}

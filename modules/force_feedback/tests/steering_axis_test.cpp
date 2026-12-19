@@ -38,3 +38,14 @@ TEST(steering_read_over_its_logical_range) {
     CHECK(!read_steering(axis, {0x02, 0x00, 0x00, 0x80}).has_value());  // another report
     CHECK(!read_steering(axis, {0x01, 0x00}).has_value());              // too short
 }
+
+TEST(steering_prefers_the_simulation_steering_usage_over_an_unrelated_x) {
+    const Bytes car = {
+        0x05, 0x02, 0x09, 0x02, 0xA1, 0x01,              // Automobile Simulation Device
+        0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x01,
+        0x05, 0x01, 0x09, 0x30, 0x81, 0x02,              // X
+        0x05, 0x02, 0x09, 0xC8, 0x81, 0x02, 0xC0,        // Steering
+    };
+    const auto axis = steering_axis(ReportDescriptor::parse(car));
+    CHECK(axis && read_steering(*axis, {0x00, 0xFF}) == 1.0);
+}

@@ -178,8 +178,11 @@ bool T150Driver::set_force(double force) {
     if (level == sent_force_) {
         return true;
     }
+    if (!send(t150::constant_update(t150::kConstantSlot, level))) {
+        return false;
+    }
     sent_force_ = level;
-    return send(t150::constant_update(t150::kConstantSlot, level));
+    return true;
 }
 
 bool T150Driver::send_resistance() {
@@ -187,8 +190,11 @@ bool T150Driver::send_resistance() {
     if (coefficient == sent_damper_) {
         return true;
     }
+    if (!send(t150::damper_update(t150::kDamperSlot, coefficient))) {
+        return false;
+    }
     sent_damper_ = coefficient;
-    return send(t150::damper_update(t150::kDamperSlot, coefficient));
+    return true;
 }
 
 bool T150Driver::set_damper(double damper) {
@@ -223,8 +229,8 @@ int T150Driver::set_rotation(int degrees) {
 
 void T150Driver::stop() {
     set_force(0.0);
-    set_damper(0.0);
-    set_friction(0.0);
+    damper_ = friction_ = 0.0;
+    send_resistance();
 }
 
 void T150Driver::close() {

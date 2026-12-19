@@ -15,8 +15,8 @@ TEST(thrustmaster_boot_switch_values) {
     const Bytes t150 = {0x49, 0x00, 0x21, 0x00, 0x00, 0x00, 0x06, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
     CHECK_EQ(thrustmaster::wheel_type(t150), std::uint16_t{0x0306});
     CHECK_EQ(thrustmaster::switch_at_boot(t150, 0).value_or(0), std::uint16_t{0x0006});
-    // hid-thrustmaster.c's T300RS rows all switch with 5.
-    for (const std::uint8_t attachment : {0x00, 0x06, 0x09, 0x0A, 0x04}) {
+    // Ordinary T300 replies, including the F1 and a Sparco, switch with 5.
+    for (const std::uint8_t attachment : {0x00, 0x03, 0x06, 0x09, 0x0A, 0x04, 0x0B}) {
         const Bytes t300 = {0x49, 0x00, 0x00, 0x00, 0x00, 0x00, attachment, 0x02};
         CHECK_EQ(thrustmaster::switch_at_boot(t300, 0).value_or(0), std::uint16_t{0x0005});
     }
@@ -34,6 +34,35 @@ TEST(thrustmaster_boot_switch_values) {
     CHECK(!thrustmaster::switch_at_boot({0x49, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00}, 0).has_value());
     CHECK(thrustmaster::is_boot(0xB65D));
     CHECK(!thrustmaster::is_boot(0xB677));
+}
+
+TEST(thrustmaster_ts_pc_starts_in_standard_mode) {
+    // Model reply at B65D from Kimplul/hid-tmff2#65 (tspc-init.pcapng, packet 14).
+    Bytes reply = {0x49, 0x00, 0x03, 0x05, 0x01, 0x00, 0x09, 0x06, 0xF9, 0x05, 0x00, 0x00, 0x09, 0x01, 0x00, 0x00};
+    CHECK_EQ(thrustmaster::switch_at_boot(reply, 0).value_or(0), 0x0009);
+    reply[6] = 0x00;  // Same base with no rim reported.
+    CHECK_EQ(thrustmaster::switch_at_boot(reply, 0).value_or(0), 0x0009);
+    CHECK(!thrustmaster::is_boot(0xB688));  // Firmware recovery.
+    CHECK(!thrustmaster::is_boot(0xB689));  // Standard mode.
+    CHECK(!thrustmaster::is_boot(0xB696));  // Advanced mode.
+}
+
+TEST(thrustmaster_boot_steps_follow_the_port) {
+    using namespace thrustmaster;
+    BootSteps steps;
+    const auto now = BootSteps::Clock::now();
+    steps.sent(1, kTxBoot, now);
+    steps.sent(2, kTmxBoot, now);
+    steps.sent(3, kTsxwBoot, now);
+    CHECK_EQ(steps.resolve(1, 101, {}, now).value_or(0), 4);
+    CHECK_EQ(steps.resolve(2, 102, {}, now).value_or(0), 7);
+    CHECK(!steps.resolve(3, 103, {}, now));
+    CHECK(!steps.resolve(4, 104, {}, now));
+    CHECK_EQ(steps.resolve(1, 101, {}, now + std::chrono::seconds(2)).value_or(0), 4);
+    CHECK(!steps.resolve(1, 105, {}, now));  // another device at that port
+    CHECK(!steps.resolve(2, 102, {}, now + std::chrono::seconds(30)));
+    steps.sent(0, kTxBoot, now);
+    CHECK(!steps.resolve(0, 100, {}, now));
 }
 
 TEST(t150_open) {
@@ -147,8 +176,16 @@ TEST(t300_two_step_models_open_and_close_their_way) {
     RecordingTransport wheel;
     T300Driver driver(wheel, t300::kBuffer, t300::Opening::two_step, 64);
     CHECK(driver.open());
-    CHECK_EQ(wheel.reports()[0], padded({0x60, 0x01, 0x04}, 64));
-    CHECK_EQ(wheel.reports()[1], padded({0x60, 0x01, 0x05}, 64));
+    const std::vector<Bytes> setup = {
+        {0x42, 0x01}, {0x0A, 0x04, 0x90, 0x03}, {0x0A, 0x04, 0x00, 0x0C}, {0x0A, 0x04, 0x12, 0x10},
+        {0x0A, 0x04, 0x00, 0x06}, {0x0A, 0x04, 0x00, 0x0E}, {0x0A, 0x04, 0x00, 0x0E, 0x01},
+        {0x60, 0x01, 0x04}, {0x60, 0x01, 0x05}};
+    CHECK_EQ(wheel.sent.size(), std::size_t{16});
+    for (std::size_t i = 0; i < setup.size() && i < wheel.sent.size(); ++i) {
+        CHECK_EQ(wheel.sent[i].report, padded(setup[i], 64));
+        CHECK_EQ(wheel.sent[i].id, setup[i].front());
+        CHECK(wheel.sent[i].type == ReportType::output);
+    }
     const std::size_t from = wheel.sent.size();
     driver.close();
     const std::vector<Bytes> closing = wheel.reports(from);
@@ -289,4 +326,70 @@ TEST(t150_friction_is_added_to_the_damper) {
                                       {0x05, 0x2A, 0x00, 0x1E, 0x1E, 0x00, 0x00, 0x00, 0x00, 0x64, 0x64},
                                       {0x05, 0x2A, 0x00, 0x50, 0x50, 0x00, 0x00, 0x00, 0x00, 0x64, 0x64},
                                   }));
+}
+
+TEST(thrustmaster_only_uses_the_port_when_the_model_is_missing) {
+    using namespace thrustmaster;
+    // hid-tmff2#48, two TX models observed at B65D.
+    CHECK_EQ(switch_at_boot({0x49, 0, 0, 0, 0, 0, 4, 1}, 0).value_or(0), 4);
+    CHECK_EQ(switch_at_boot({0x47, 0, 0, 0, 0, 0, 1, 0}, kTxBoot).value_or(0), 4);
+    for (const auto from : {kTxBoot, kTmxBoot}) {
+        CHECK(!switch_at_boot({0x49, 0, 0, 0, 0, 0, 2, 0}, from));  // T500RS
+        CHECK(!switch_at_boot({0x49, 0, 0, 0, 0, 0, 9, 9}, from));
+        CHECK(!switch_at_boot({0x49, 0, 0}, from));
+        CHECK(!switch_at_boot({0x50, 0, 0, 0, 0, 0, 6, 2}, from));
+    }
+    BootSteps steps;
+    const auto now = BootSteps::Clock::now();
+    steps.sent(1, kTxBoot, now);
+    CHECK(!steps.resolve(1, 0, {}, now));
+    CHECK(!steps.resolve(1, 12, {0x49, 0, 0, 0, 0, 0, 2, 0}, now));
+    CHECK(!steps.resolve(1, 12, {}, now + std::chrono::seconds(2)));
+}
+
+TEST(t300_ferrari_488_gt3_capture) {
+    Bytes reply = {0x49, 0, 3, 7, 1, 0, 0x0A, 2, 0x17, 4, 0, 0, 5, 1, 0, 0};
+    CHECK_EQ(thrustmaster::switch_at_boot(reply, 0).value_or(0), 0x0B);
+    reply[8] = 0;
+    CHECK_EQ(thrustmaster::switch_at_boot(reply, 0).value_or(0), 5);
+}
+
+TEST(t300_ps4_damper_ends_at_the_duration) {
+    const auto report = t300::damper_upload(t300::kPs4Buffer, 1, 0);
+    CHECK_EQ(report, (Bytes{0x60, 0, 2, 0x64, 0, 0, 0, 0, 0, 0, 0, 0, 0xFC, 0x7F, 0xFC, 0x7F,
+                            0xFE, 0xFF, 0xFE, 0xFF, 0xFE, 0xFF, 0xFE, 0xFF, 0xFC, 0x7F, 0xFC, 0x7F,
+                            7, 0x4F, 0xFF, 0xFF}));
+    CHECK(t300::packet(2, {1, 2, 3}).empty());
+}
+
+TEST(t300_stop_retries_zero_after_a_failed_write) {
+    RecordingTransport wheel;
+    T300Driver driver(wheel, 63, t300::Opening::t300rs, 64);
+    CHECK(driver.open());
+    CHECK(driver.play(0.5, 0.5, 0.0));
+    wheel.writes_fail = true;
+    CHECK(!driver.set_force(0.0));
+    CHECK(!driver.set_damper(0.0));
+    const auto from = wheel.sent.size();
+    wheel.writes_fail = false;
+    driver.stop();
+    CHECK_EQ(wheel.reports(from), (std::vector<Bytes>{t300::constant_update(63, 0, 0),
+                                                       t300::damper_update(63, 1, 0)}));
+}
+
+TEST(t300_setup_rejection_still_allows_normal_open_and_partial_open_is_unwound) {
+    RecordingTransport wheel;
+    T300Driver driver(wheel, 63, t300::Opening::two_step, 64);
+    wheel.answer = [&](const Bytes& report) {
+        wheel.writes_fail = report.front() != 0x60;
+        return std::vector<Bytes>{};
+    };
+    CHECK(driver.open());
+    driver.close();
+    wheel.answer = [&](const Bytes& report) {
+        wheel.writes_fail = report == t300::damper_upload(63, 1, 0);
+        return std::vector<Bytes>{};
+    };
+    CHECK(!driver.open());
+    CHECK_EQ(wheel.sent.back().report, padded({0x60, 1, 0}, 64));
 }

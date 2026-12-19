@@ -250,3 +250,17 @@ TEST(hidpp_failed_start_gives_the_wheel_back) {
     CHECK(!driver.open());
     CHECK_EQ(wheel.reports().back(), padded({0x11, 0xFF, kFeature, 0x11}, 20));
 }
+
+TEST(hidpp_retries_a_failed_update_in_its_slot) {
+    AnsweringWheel wheel;
+    HidppDriver driver(wheel, kVeryLong, kRelease);
+    CHECK(driver.open());
+    CHECK(driver.play(0.5, 0, 0));
+    wheel.writes_fail = true;
+    CHECK(!driver.play(0, 0, 0));
+    const auto failed = wheel.sent.back().report;
+    const auto from = wheel.sent.size();
+    wheel.writes_fail = false;
+    driver.stop();
+    CHECK_EQ(wheel.reports(from), (std::vector<Bytes>{failed}));
+}

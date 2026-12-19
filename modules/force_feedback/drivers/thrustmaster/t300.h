@@ -1,9 +1,9 @@
 #pragma once
 
 // Thrustmaster's T300 family: the T300RS (and GT) in PS3 normal and
-// advanced modes and in PS4 mode, the TX, T248, TS-XW and TS-PC. Every
-// packet is output report 0x60, padded to the wheel's buffer: 63 bytes, or
-// 31 in the T300RS's PS4 mode.
+// advanced modes and in PS4 mode, the TX, T248, TS-XW and TS-PC. After
+// setup, each effect packet is output report 0x60, padded to the wheel's
+// buffer: 63 bytes, or 31 in the T300RS's PS4 mode.
 //
 // Facts from Kimplul/hid-tmff2 (src/tmt300rs and each model's file) and
 // Akellacom/thrustmaster_t300rs_gt_macos_driver (tested on one T300RS).
@@ -32,6 +32,7 @@ constexpr std::uint8_t kConstantEffect = 0;
 constexpr std::uint8_t kDamperEffect = 1;
 constexpr int kUpdateHz = 125;
 
+// After switching, two_step wheels take seven setup reports (0x42 and 0x0A).
 // How a model opens and closes: the T300RS sends 01 05 and 01 00; the
 // T248, TX, TS-XW and TS-PC send 01 04 then 01 05, and 01 05 then 01 00.
 enum class Opening { t300rs, two_step };

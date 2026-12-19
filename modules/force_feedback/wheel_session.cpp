@@ -30,7 +30,7 @@ WheelSession::~WheelSession() {
 
 std::optional<FoundWheel> WheelSession::find_wheel(std::uint16_t vendor, std::uint16_t product) {
     std::lock_guard<std::mutex> wheel(output_mutex_);
-    return playing_ ? output_->wheel() : output_->find(vendor, product);
+    return is_open() ? output_->wheel() : output_->find(vendor, product);
 }
 
 bool WheelSession::open(std::uintptr_t window, std::uint16_t vendor, std::uint16_t product) {
@@ -68,8 +68,10 @@ void WheelSession::close() {
     wake_.notify_all();
     thread_.join();
     std::lock_guard<std::mutex> wheel(output_mutex_);
-    output_->close();
-    answering_ = false;
+    if (answering_) {
+        output_->close();
+        answering_ = false;
+    }
 }
 
 bool WheelSession::is_open() const {
@@ -173,7 +175,7 @@ double WheelSession::thread_spring() {
 
 int WheelSession::set_rotation(int degrees) {
     std::lock_guard<std::mutex> wheel(output_mutex_);
-    if (!playing_) {
+    if (!is_open()) {
         return 0;
     }
     return output_->set_rotation(std::clamp(degrees, 0, 10000));
@@ -181,7 +183,7 @@ int WheelSession::set_rotation(int degrees) {
 
 int WheelSession::rotation() {
     std::lock_guard<std::mutex> wheel(output_mutex_);
-    return playing_ ? output_->rotation() : 0;
+    return is_open() ? output_->rotation() : 0;
 }
 
 void WheelSession::prepare() {
@@ -238,6 +240,12 @@ void WheelSession::play() {
             if (ok && leds) {
                 ok = output_->set_leds(*leds);
             }
+            if (!ok) {
+                // A failed write (even a light) can leave an endless force running.
+                // Close now, while we still own the output, even if nobody polls us.
+                output_->close();
+                answering_ = false;
+            }
         }
         ++ticks;
         if (!reported && now - opened >= kMeasureFor) {
@@ -249,7 +257,6 @@ void WheelSession::play() {
             sent_leds_ = leds;
         }
         if (!ok) {
-            answering_ = false;  // unplugged: the caller opens it again when it's back
             break;
         }
         // Behind (a stall, a slow write): carry on from now, never in a burst.

@@ -74,6 +74,9 @@ public:
     // feedback with reports of another ID doesn't hide its steering.
     std::optional<Bytes> latest_input(std::uint8_t report_id);
 
+    // An idle wheel can go away without a single failed write.
+    bool removed() const { return removed_; }
+
     // Reports sent since it opened.
     std::uint64_t sent() const { return sent_; }
 
@@ -91,5 +94,6 @@ private:
     std::condition_variable input_arrived_;
     std::deque<Bytes> inputs_;
     std::map<std::uint32_t, Bytes> latest_;
+    std::atomic<bool> removed_{false};
     std::atomic<std::uint64_t> sent_{0};
 };
