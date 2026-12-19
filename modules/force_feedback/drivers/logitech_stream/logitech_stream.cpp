@@ -54,14 +54,6 @@ Bytes request(std::uint8_t feature_index, std::uint8_t function, const Bytes& pa
     return report;
 }
 
-std::optional<double> position(const Bytes& report) {
-    if (report.size() < 6) {
-        return std::nullopt;
-    }
-    const int raw = report[4] | (report[5] << 8);
-    return (raw - 0x8000) / 32768.0;
-}
-
 }  // namespace logitech_stream
 
 using namespace logitech_stream;
@@ -122,7 +114,7 @@ bool LogitechStreamDriver::open() {
     } else {
         wheel_log("direct drive: no HID++ rotation (0x8138), so its rotation stays as set on the wheel");
     }
-    if (!input_) {
+    if (!input_ || !axis_) {
         wheel_log("direct drive: the wheel's position isn't readable, so no damper or friction");
     }
     if (!send_force(0.0)) {
@@ -152,12 +144,12 @@ bool LogitechStreamDriver::set_friction(double friction) {
 }
 
 void LogitechStreamDriver::follow_wheel() {
-    if (!input_) {
+    if (!input_ || !axis_) {
         return;
     }
     std::optional<double> latest;
     while (const std::optional<Bytes> report = input_->next_input(std::chrono::milliseconds(0))) {
-        if (const std::optional<double> at = position(*report)) {
+        if (const std::optional<double> at = read_steering(*axis_, *report)) {
             latest = at;
         }
     }

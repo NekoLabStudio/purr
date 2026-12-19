@@ -193,3 +193,28 @@ TEST(pid_endless_duration) {
     wide.logical_max = 1000;
     CHECK_EQ(PidDriver::endless(wide), std::int64_t{0xFFFF});
 }
+
+TEST(pid_retries_a_failed_stop) {
+    RecordingTransport board;
+    answers(board);
+    PidDriver driver(board, openffboard());
+    CHECK(driver.open());
+    CHECK(driver.play(0.5, 0.5, 0.5));
+    const auto from = board.sent.size();
+    board.writes_fail = true;
+    driver.stop();
+    const auto failed = board.reports(from);
+    CHECK_EQ(failed.size(), std::size_t{3});
+    const auto retry = board.sent.size();
+    board.writes_fail = false;
+    driver.stop();
+    // On failure each condition stopped at its first axis. A successful
+    // retry writes both axes, clearing the unused one too.
+    CHECK_EQ(board.reports(retry), (std::vector<Bytes>{
+        {0x05, 1, 0, 0},
+        padded({3, 2, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0x7F, 0xFF, 0x7F}, 15),
+        padded({3, 2, 1}, 15),
+        padded({3, 3, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0x7F, 0xFF, 0x7F}, 15),
+        padded({3, 3, 1}, 15),
+    }));
+}

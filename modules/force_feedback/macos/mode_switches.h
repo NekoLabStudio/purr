@@ -10,6 +10,7 @@
 // Also whenever the game asks (prepare) and as the output looks for a wheel
 // to open. Process-wide, so a wheel is switched once, not by each looker.
 
+#include "../drivers/thrustmaster/boot_switch.h"
 #include "hid_device.h"
 
 #include <chrono>
@@ -29,21 +30,23 @@ public:
     // From now on, each wheel as it's plugged in (and those there already),
     // on the main run loop. Once a process; it's never undone.
     void watch();
+    // Recover USB-only wheels that are still invisible to HID after startup.
+    void poll_usb();
 
 private:
     using Clock = std::chrono::steady_clock;
 
-    // Whether a switch went to this product lately; if not, it's now.
-    bool switched_lately(std::uint16_t vendor, std::uint16_t product);
+    bool switched_lately(std::uint64_t entry);
     void switch_logitech(FoundDevice& found);
-    void switch_thrustmaster(std::uint16_t product);
-    void switch_usb(std::uint16_t vendor, std::uint16_t product);
+    void switch_thrustmaster(io_service_t service, std::uint16_t product);
+    void scan_usb(std::uint16_t vendor, std::uint16_t product);
+    void switch_usb(io_service_t service, bool retry = false);
     static void on_usb_matched(void* context, io_iterator_t services);
 
     std::recursive_mutex mutex_;
-    std::map<std::uint32_t, Clock::time_point> switched_;
-    std::uint16_t first_step_from_ = 0;
-    Clock::time_point first_step_at_{};
+    std::map<std::uint64_t, Clock::time_point> switched_;
+    thrustmaster::BootSteps steps_;
     std::unique_ptr<HidManager> watching_;
     bool watched_ = false;
+    Clock::time_point next_poll_{};
 };
