@@ -199,6 +199,19 @@ String android_content(const Ref<EditorExportPreset> &p_preset, Dictionary &r_co
 	if (p_preset.is_null()) {
 		return String();
 	}
+	if (bool(p_preset->get(EOS))) {
+		const String client = String(GLOBAL_GET("epic_online_services/client_id")).strip_edges().to_lower();
+		if (client.is_empty()) {
+			return "Set epic_online_services/client_id for the Android EOS login scheme.";
+		}
+		for (int i = 0; i < client.length(); i++) {
+			const char32_t c = client[i];
+			if (!is_ascii_alphanumeric_char(c) && c != '-' && c != '.' && c != '+') {
+				return "Invalid epic_online_services/client_id for the Android EOS login scheme.";
+			}
+		}
+		r_config["eos_scheme"] = "eos." + client;
+	}
 	const bool tv = p_preset->get("package/show_in_android_tv");
 	const String banner = p_preset->get("package/tv_banner");
 	if (tv && !banner.is_empty()) {
@@ -291,13 +304,13 @@ String validate_android_export(const Ref<EditorExportPreset> &p_preset) {
 			return "Could not write Android export configuration at " + path;
 		}
 		if (!config.is_empty() && !FileAccess::exists(directory.path_join("purr-pack.gradle"))) {
-			return "Reinstall the Android build template for TV banners and asset packs.";
+			return "Reinstall the Android build template for TV banners, asset packs and EOS.";
 		}
 	} else if (!config.is_empty()) {
 		Ref<ZIPReader> source;
 		source.instantiate();
 		if (source->open(ExportTemplateManager::get_android_source_zip(p_preset)) != OK || !source->file_exists("purr-pack.gradle", true)) {
-			return "Install the matching Purr Android source template for TV banners and asset packs.";
+			return "Install the matching Purr Android source template for TV banners, asset packs and EOS.";
 		}
 	}
 	return String();
@@ -542,6 +555,8 @@ Dictionary PurrExportPlugin::_get_export_options_overrides(const Ref<EditorExpor
 }
 
 void PurrExportPlugin::_export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) {
+	_export_sdks();
+
 	const bool apple = p_features.has("macos") || p_features.has("ios") || p_features.has("tvos") || p_features.has("visionos");
 	const String icloud_container = apple ? save_container(get_export_preset()) : String();
 

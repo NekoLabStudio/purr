@@ -2,6 +2,7 @@
 
 Set ANDROID_HOME and JAVA_HOME. Pass the locally built editor and one of
 plain, games, billing, enabled, release, bundle. No account or signing needed.
+Use --eos with the Android SDK under sdk/eos/android to inspect Epic packaging too.
 """
 import argparse
 import io
@@ -52,7 +53,8 @@ def template_version():
     numbers = [version["major"], version["minor"]]
     if version["patch"]:
         numbers.append(version["patch"])
-    engine = ".".join(map(str, numbers)) + "." + version["status"]
+    status = re.search(r"^status: (\S+)", (ROOT / "UPSTREAM.txt").read_text(), re.M).group(1)
+    engine = ".".join(map(str, numbers)) + "." + status
     return engine + ".purr-" + (ROOT / "VERSION.txt").read_text().strip()
 
 
@@ -81,7 +83,7 @@ def check_alignment(data, name):
     assert loads and min(loads) >= 16384, (name, loads)
 
 
-def check(folder, executable, mode, pc, bundletool, all_abis=False, repeat=False):
+def check(folder, executable, mode, pc, bundletool, all_abis=False, repeat=False, eos=False):
     pc = pc or all_abis
     abis = ["arm64-v8a"]
     if pc:
@@ -115,6 +117,13 @@ def check(folder, executable, mode, pc, bundletool, all_abis=False, repeat=False
         active.discard("pc_input")
     config = project / "project.godot"
     text = config.read_text().replace("[application]", '[application]\nconfig/icon="res://icon.png"')
+    if eos:
+        versions = runpy.run_path(str(ROOT / "modules/purr/sdk_versions.py"))["versions"]
+        minimum = versions(ROOT / "sdk", "android")[1]
+        assert minimum and not all_abis, "EOS needs sdk/eos/android and 64-bit architectures"
+        os.environ["EOS_ANDROID_SDK_PATH"] = str(ROOT / "sdk/eos/android")
+        (templates / "purr_sdks_android.cfg").write_text(f'[minimum]\neos="{minimum}"\n')
+        text += '\n[epic_online_services]\nclient_id="SampleClient123"\n'
     if "games" in active:
         text += '\n[play_games]\napp_id="123456789012"\n'
     text += "\n[google_play]\n"
@@ -132,6 +141,7 @@ include_filter=""
 exclude_filter="*.pck"
 export_path=""
 [preset.0.options]
+platforms/epic_online_services={str(eos).lower()}
 gradle_build/use_gradle_build=true
 gradle_build/export_format={int(bundle)}
 gradle_build/minification={str(release).lower()}
@@ -204,6 +214,10 @@ google_play/asset_packs=PackedStringArray({entries})
             if path.endswith(".so") and ("/arm64-v8a/" in path or "/x86_64/" in path):
                 check_alignment(archive.read(path), path)
         dex = b"".join(archive.read(n) for n in files if n.endswith(".dex"))
+        eos_abis = {path.split("/")[-2] for path in files if path.endswith("/libEOSSDK.so")}
+        assert eos_abis == (set(abis) if eos else set()), eos_abis
+        if not release:
+            assert (b"studio/nekolab/purr/eos/EOSPlugin" in dex) == eos
         for feature, plugin in PLUGINS.items():
             assert (plugin.encode() in dex) == (feature in active and mode != "plain"), feature
         assert b"AndroidDeviceInfo" in dex
@@ -277,9 +291,10 @@ if __name__ == "__main__":
     parser.add_argument("editor", type=Path)
     parser.add_argument("mode", choices=["plain", "games", "billing", "enabled", "release", "bundle"])
     parser.add_argument("--pc", action="store_true", help="Also require x86_64 and the Input SDK")
+    parser.add_argument("--eos", action="store_true", help="Include the local Epic Online Services SDK")
     parser.add_argument("--all-abis", action="store_true", help="Require all four architectures and the Input SDK")
     parser.add_argument("--bundletool", help="Validate the AAB, measure downloads and check texture splits")
     parser.add_argument("--repeat", action="store_true", help="Re-export the same bundle after removing texture variants")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="purr-android-") as tmp:
-        check(Path(tmp), args.editor, args.mode, args.pc, args.bundletool, args.all_abis, args.repeat)
+        check(Path(tmp), args.editor, args.mode, args.pc, args.bundletool, args.all_abis, args.repeat, args.eos)

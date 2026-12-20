@@ -79,6 +79,12 @@ if (project.hasProperty('plugins_local_binaries')) {
 }
 if (purrConfigFile.exists()) {
     def config = new groovy.json.JsonSlurper().parse(purrConfigFile)
+    if (config.eos_scheme) {
+        // The EOS SDK AAR requires desugaring and references this string from its manifest.
+        android.compileOptions.coreLibraryDesugaringEnabled = true
+        dependencies.add('coreLibraryDesugaring', 'com.android.tools:desugar_jdk_libs:2.0.3')
+        android.defaultConfig.resValue('string', 'eos_login_protocol_scheme', config.eos_scheme)
+    }
     if (config.packs) {
         if (config.packs.any { it.textures }) {
             android.bundle.texture.enableSplit = true

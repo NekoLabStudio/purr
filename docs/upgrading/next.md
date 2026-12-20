@@ -7,6 +7,7 @@ together when the version is tagged.
 
 ## What's new
 
+- Re-export games with the updated editor if Steamworks or Epic Online Services libraries were missing. The editor now packages the selected desktop libraries and embeds Epic's iOS framework. For EOS on Android, install the updated Android templates and regenerate the Gradle project after backing up customisations. Set `epic_online_services/client_id` for the login URL scheme.
 - [Android exports](../platforms/android.md) now select Play Games, Billing and Google Play distribution services independently. Reinstall the matching Android templates and regenerate custom Gradle projects after backing up local changes. The editor rejects missing plugins and Billing archives that predate catalogue-scoped ownership updates. Use Google Play > Exclude for alternative stores. Asset pack exports recognise neighbouring `.astc.pck`, `.etc2.pck` and `.s3tc.pck` files as texture variants. Move unrelated files with these suffixes or rename them.
 - During a temporary Play services outage, Saves keeps the current player's cache for the rest of the session and queues edits for that account.
 - Save and removal calls made by preference or profile callbacks during an account switch return `false` until `LocalPlayers.player_changed` fires. Play Games switches profiles before sign-in completes.

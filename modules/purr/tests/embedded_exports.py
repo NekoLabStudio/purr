@@ -1,4 +1,5 @@
 """Inspect generated Apple projects. No template executable, signing or Apple account required."""
+import os
 from pathlib import Path
 import plistlib
 import shutil
@@ -14,7 +15,7 @@ source = Path("godot/misc/dist/apple_embedded_xcode")
 
 def check(folder, platform, family, device, minimum, mode, invalid=None, disabled=False):
     suffix = platform.lower()
-    name = "Default" if disabled else invalid or f"Check{device}{mode}"
+    name = f"Default{platform}" if disabled else invalid or f"Check{device}{mode}"
     directory = folder / name
     directory.mkdir()
     archive = directory / "template.zip"
@@ -66,8 +67,25 @@ entitlements/associated_domains=PackedStringArray("applinks:example.org")
             options.write_text(original.replace("org.example.check.processing", "org.example.check.refresh"))
         if invalid == "bonjour":
             options.write_text(original + 'application/additional_plist_content="<key>NSBonjourServices</key><array><string>_other._tcp</string></array>"\n')
+    env = os.environ.copy()
+    if platform == "iOS" and mode == "release":
+        # Exercise the framework copy and Xcode embedding without a private SDK.
+        sdk = folder / "eos"
+        framework = sdk / "Bin/IOS/EOSSDK.xcframework"
+        binary = framework / "ios-arm64/EOSSDK.framework/EOSSDK"
+        headers = binary.parent / "Headers"
+        headers.mkdir(parents=True)
+        binary.write_bytes(b"test EOS framework")
+        (headers / "eos_version.h").write_text("".join(
+            f"#define EOS_{key}_VERSION {value}\n" for key, value in zip(("MAJOR", "MINOR", "PATCH", "HOTFIX"), (1, 20, 1, 2))))
+        (framework / "Info.plist").write_bytes(plistlib.dumps({"AvailableLibraries": [
+            {"LibraryIdentifier": "ios-arm64", "LibraryPath": "EOSSDK.framework", "BinaryPath": "EOSSDK.framework/EOSSDK"}]}))
+        (directory / "purr_sdks_ios.cfg").write_text('[minimum]\neos="1.20.1.2"\n')
+        env["EOS_IOS_SDK_PATH"] = str(sdk)
+        with (project / "export_presets.cfg").open("a") as options:
+            options.write("platforms/epic_online_services=true\n")
     run = subprocess.run([editor, "--headless", "--path", project, "--export-" + mode, "Check", directory / "Check.ipa"],
-                         text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+                         text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120, env=env)
     if invalid:
         error = {"group": "Set Widget Group", "tasks": "once, for either", "bonjour": "_purr-game._tcp"}[invalid]
         assert run.returncode and error in run.stdout, run.stdout
@@ -75,6 +93,13 @@ entitlements/associated_domains=PackedStringArray("applinks:example.org")
         return
     assert run.returncode == 0, run.stdout
     app = directory / "Check"
+    pbx = (directory / "Check.xcodeproj/project.pbxproj").read_text()
+    if platform == "iOS" and mode == "release":
+        copies = list(directory.rglob("EOSSDK.xcframework/ios-arm64/EOSSDK.framework/EOSSDK"))
+        assert len(copies) == 1 and copies[0].read_bytes() == binary.read_bytes(), run.stdout
+        assert "EOSSDK.xcframework" in pbx and "SafariServices.framework" in pbx, run.stdout
+    else:
+        assert "EOSSDK.xcframework" not in pbx
     info = plistlib.loads((app / "Check-Info.plist").read_bytes())
     if disabled:
         grants = plistlib.loads((app / "Check.entitlements").read_bytes())
@@ -82,9 +107,11 @@ entitlements/associated_domains=PackedStringArray("applinks:example.org")
                     "NSHealthShareUsageDescription", "NSLocationWhenInUseUsageDescription", "NSBonjourServices",
                     "NSUserActivityTypes", "NSSupportsLiveActivities", "BGTaskSchedulerPermittedIdentifiers"]:
             assert key not in info, key
+        if platform == "tvOS":
+            assert grants.pop("com.apple.developer.user-management") == ["runs-as-current-user-with-user-independent-keychain"]
         assert not any(key.startswith(("com.apple.developer.", "aps-environment", "com.apple.security.application-groups")) for key in grants), grants
         assert not (directory / "Local.storekit").exists()
-        print("PASS default iOS export without optional permissions")
+        print("PASS default", platform, "export without optional permissions")
         return
     assert info["NSGKFriendListUsageDescription"] and info["PurrGameCenter"]
     assert info["CKSharingSupported"]
@@ -123,7 +150,6 @@ entitlements/associated_domains=PackedStringArray("applinks:example.org")
     assert grants["com.apple.developer.icloud-container-identifiers"] == info["PurrCloudContainers"], grants
     assert grants["com.apple.security.application-groups"] == ["group.org.example.check"], grants
     assert grants["com.apple.developer.associated-domains"] == ["applinks:example.org"], grants
-    pbx = (directory / "Check.xcodeproj/project.pbxproj").read_text()
     if device == 1:
         assert info["NSSupportsLiveActivities"] and info["PurrWidgetGroup"] == "group.org.example.check"
         assert "GameWidgets.appex" in pbx, run.stdout
@@ -182,3 +208,4 @@ background_description="Track routes during a walk."
     path = project / "project.godot"
     path.write_text(path.read_text().split("[apple]")[0])
     check(folder, "iOS", 0, 1, "15.0", "debug", disabled=True)
+    check(folder, "tvOS", 0, 3, "26.0", "release", disabled=True)
