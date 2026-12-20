@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://sharing.gd" id="1"]
+
+[node name="Sharing" type="VBoxContainer"]
+script = ExtResource("1")
+
+[node name="Status" type="Label" parent="."]
+text = "Checking iCloud…"
+
+[node name="Create" type="Button" parent="."]
+disabled = true
+text = "Create and share a new empty zone"
+
+[node name="Accept" type="Button" parent="."]
+disabled = true
+text = "Accept invitation"

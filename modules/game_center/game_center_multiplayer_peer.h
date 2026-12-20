@@ -13,6 +13,8 @@
 #include "core/templates/list.h"
 #include "scene/main/multiplayer_peer.h"
 
+#include "game_center.h"
+
 class GameCenterMultiplayerPeer : public MultiplayerPeer {
 	GDCLASS(GameCenterMultiplayerPeer, MultiplayerPeer);
 
@@ -38,15 +40,23 @@ private:
 	List<Packet> arriving; // From GameKit's threads.
 	List<Packet> packets; // Ready for the game.
 	Packet current;
-	HashMap<String, uint32_t> latest_sequence; // "<player> <channel>": unreliable ordered packets.
+	HashMap<String, HashMap<int, uint32_t>> latest_sequence; // Player, then channel.
 	uint32_t next_sequence = 0;
 
 	int target_peer = 0;
+	uint64_t request_serial = 0;
+	String session_player;
+	uint64_t session_generation = 0;
 	bool closed = false;
 	bool host_left = false; // Until another host is set, the game has ended for this player.
 
+	Error check_request(bool p_add_players) const;
+	uint64_t begin_request();
+	void authentication_changed();
+	bool owns_session() const;
 	void take_match(void *p_match);
 	void forget_match();
+	void discard_packets(const String &p_player_id);
 	Vector<String> targets() const;
 
 protected:
@@ -61,15 +71,21 @@ public:
 	void player_connected(const String &p_player_id);
 	void player_disconnected(const String &p_player_id);
 	void message_arrived(const String &p_player_id, const String &p_message);
-	// From any thread.
 	void packet_arrived(const Packet &p_packet);
 
 	Error find_match(int p_min_players, int p_max_players, int64_t p_player_group);
+	Error show_matchmaker(int p_min_players, int p_max_players, GameCenter::MatchmakingMode p_mode, int64_t p_group, int64_t p_attributes, bool p_start_early);
+	Error find_activity_match();
 	Error find_party_match(const String &p_activity_id, const String &p_party_code);
 	Error accept_invite();
 	Error invite(int p_max_players);
 	Error invite_player(const String &p_player_id, int p_max_players);
 	void cancel_matchmaking();
+	bool accepts_request(uint64_t p_request);
+	bool owns_match(void *p_match) const { return match != nullptr && match == p_match && owns_session(); }
+	Error choose_best_host();
+	void set_reinvite_disconnected_player(bool p_enabled);
+	bool is_reinvite_disconnected_player() const;
 	bool has_match() const { return match != nullptr; }
 
 	void set_host(const String &p_player_id);
@@ -78,7 +94,7 @@ public:
 	PackedStringArray get_player_ids() const;
 	int get_peer_id_for_player(const String &p_player_id) const;
 	String get_player_for_peer_id(int p_peer_id) const;
-	Error send_message(const String &p_message);
+	Error send_message(const String &p_message, const String &p_player_id = String(), bool p_reliable = true);
 	static int peer_id_of(const String &p_player_id);
 
 	// MultiplayerPeer.

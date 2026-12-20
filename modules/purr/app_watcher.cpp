@@ -1,6 +1,7 @@
 #include "app_watcher.h"
 
 #include "purr.h"
+#include "playfab.h"
 #include "epic_online_services.h"
 
 #include "scene/main/scene_tree.h"
@@ -24,8 +25,9 @@ void PurrAppWatcher::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_INTERNAL_PROCESS:
 			EpicOnlineServices::get_singleton()->tick();
+			PlayFab::get_singleton()->tick();
 			elapsed += get_process_delta_time();
-			if (elapsed < 30.0) {
+			if (elapsed < 30.0 && !Purr::get_singleton()->retry_due()) {
 				break;
 			}
 			[[fallthrough]];

@@ -13,7 +13,7 @@ Read a slot with `Saves.load("journey")`. An absent slot loads as `null`. Use `S
 
 ## Where saves go
 
-In Project Settings, `saves/backend` defaults to `automatic`. An initialised [Steam](../platforms/steam.md) client takes priority, followed by a configured [iCloud](../platforms/apple.md#icloud-saves) container or [Play Games](../platforms/android.md#saved-games) saved games. Otherwise the game uses local storage. Choose `steam`, `icloud`, `play_games` or `local` to restrict the choice. Changing backend or account selects a separate cache.
+In Project Settings, `saves/backend` defaults to `automatic`. An initialised [Steam](../platforms/steam.md) client takes priority, followed by a configured [iCloud](../platforms/apple.md#icloud-saves) container or [Play Games](../platforms/android.md#saved-games) saved games. Otherwise the game uses local storage. Choose `steam`, `icloud`, `play_games` or `local` to restrict the choice. Choose [PlayFab](../platforms/playfab.md#cloud-saves) explicitly with `playfab` and sign in before saving. Changing backend or account selects a separate cache.
 
 Purr syncs on startup, after writes, on returning to the game and periodically while it runs. If a transfer fails, changes stay pending for retry. `Saves.has_pending_uploads()` covers profiles and their saves too. On Steam, acknowledgement means Steam accepted the file locally. Steam handles the network transfer.
 
@@ -37,6 +37,8 @@ If the first restore fails, let the player retry by calling `open_saves()` again
 ## Switching accounts
 
 A signed-out player has a separate cache. Wait for the intended platform identity before creating progress that should follow that account. When `LocalPlayers.player_changed` fires, close the previous player's menus, discard references to their profiles and saves, then run the first-load check again.
+
+Restoring the new player's settings can emit option, binding and profile signals before `player_changed`. During that switch, save and removal calls return `false`. Discard any autosave from the previous session. Resume autosaving with the new player's progress after the first restore.
 
 ## Two devices, two saves
 
@@ -75,3 +77,13 @@ For games with several slots, queue the conflicts and pass the selected slot nam
 ## Preferences
 
 List portable [Options](../modules/options.md) keys in `saves/synced_options`, for example `game/subtitles`. Display options stay local. With cloud saves, `saves/sync_controls` also keeps the default bindings and [profile bindings](local-players.md) in sync. Controller assignments stay on the device. Reserve the slots `purr_options` and `purr_controls` for these preferences.
+
+## Deletion and recovery
+
+Use `Saves.remove("campaign")` to remove an existing slot. A deletion retains a small revision record, so a second device can distinguish it from an unavailable file. The slot disappears from get_slots() and has() immediately. A simultaneous edit causes a conflict. The deleted side has `purr_deleted` in its summary. Reserve that field for Purr. Update every build that shares these saves before enabling deletion. Older versions can display an empty slot for the deletion record.
+
+Inspect `Saves.get_slot_info("campaign")` for the revision, pending changes, conflict, deletion and corruption flags. A damaged record blocks a normal write. During recovery Purr preserves the damaged disk file beside the original with a .corrupt suffix before replacing it with a validated cloud copy. Local-only damage and an unsuccessful backup require explicit recovery. Never rely on Apple TV keeping a backup.
+
+Use `Saves.get_sync_status()` for readiness, errors, conflict count, available local bytes and retry delay. iCloud retries transient failures on later sync passes with increasing delays, respecting longer server delays. A quota failure needs free space in the player's iCloud account. Disk space does not measure the iCloud quota or the TV preferences budget.
+
+Try `samples/cloud_saves` locally, then sign two exports with the same iCloud container. Advance once and wait for upload. Disconnect each device, advance to different levels, reconnect and compare the two summaries. Try both resolutions and an account change. The sample allows cached offline play and waits for restore when there is no cache.

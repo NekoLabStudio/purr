@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GameWidgets" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Publishes game destinations to widgets and Shortcuts and manages Live Activities.
+	</brief_description>
+	<description>
+		Available on the main thread in generated iOS and iPadOS exports with Application &gt; Widget Group set to an App Group shared with the GameWidgets extension. Use [AppLinks] for incoming destinations. Widget updates are discretionary. Never publish secrets or account data. Clear the list on sign-out. Live Activity operations return a signal with an [code]ok[/code] flag and an [code]id[/code] on success or [code]error[/code] and [code]message[/code] on failure.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="are_activities_enabled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Whether the system allows Live Activities. Requires iOS 16.2 or later and a supported device.
+			</description>
+		</method>
+		<method name="get_activities" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns current activities with id, title, link, detail, progress, state and push_token bytes. Recheck after resuming. Tokens may be empty or change. Send current tokens only to a trusted push provider.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Whether this export can access its widget container.
+			</description>
+		</method>
+		<method name="publish">
+			<return type="int" enum="Error" />
+			<param index="0" name="entries" type="Array" />
+			<description>
+				Atomically replaces up to 32 destinations and requests widget refresh. Each dictionary contains a title up to 128 characters, detail up to 512 characters and unique link up to 1024 characters. Pass an empty array to clear. Returns [constant ERR_UNAVAILABLE] without a configured group. Shortcuts can read the last published details offline on iOS 16 and later.
+			</description>
+		</method>
+		<method name="start_activity">
+			<return type="Signal" />
+			<param index="0" name="title" type="String" />
+			<param index="1" name="detail" type="String" />
+			<param index="2" name="progress" type="float" />
+			<param index="3" name="link" type="String" />
+			<param index="4" name="remote" type="bool" default="false" />
+			<description>
+				Requests an activity with progress from zero to one while the game is in the foreground. Enable push notifications and set [param remote] to request a per-activity APNs token.
+			</description>
+		</method>
+		<method name="update_activity">
+			<return type="Signal" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="detail" type="String" />
+			<param index="2" name="progress" type="float" />
+			<param index="3" name="end" type="bool" default="false" />
+			<description>
+				Updates the current detail and progress or ends the activity with its final state. The system decides when to dismiss it. An unknown ID returns [code]missing[/code].
+			</description>
+		</method>
+	</methods>
+</class>

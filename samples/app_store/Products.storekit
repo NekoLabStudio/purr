@@ -1,0 +1,92 @@
+{
+  "identifier": "DA149D68",
+  "nonRenewingSubscriptions": [
+    {
+      "displayPrice": "2.99",
+      "familyShareable": false,
+      "internalID": "100000004",
+      "localizations": [
+        {
+          "description": "Event pass",
+          "displayName": "Event pass",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "pass",
+      "referenceName": "Event pass",
+      "type": "NonRenewingSubscription"
+    }
+  ],
+  "products": [
+    {
+      "displayPrice": "4.99",
+      "familyShareable": false,
+      "internalID": "100000001",
+      "localizations": [
+        {
+          "description": "Permanent unlock",
+          "displayName": "Permanent unlock",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "unlock",
+      "referenceName": "Permanent unlock",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "100000003",
+      "localizations": [
+        {
+          "description": "Test coins",
+          "displayName": "Test coins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "coins",
+      "referenceName": "Test coins",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_failTransactionsEnabled": false
+  },
+  "subscriptionGroups": [
+    {
+      "id": "100000005",
+      "localizations": [],
+      "name": "Membership",
+      "subscriptions": [
+        {
+          "displayPrice": "1.99",
+          "familyShareable": false,
+          "internalID": "100000002",
+          "localizations": [
+            {
+              "description": "Monthly membership",
+              "displayName": "Monthly membership",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "monthly",
+          "referenceName": "Monthly membership",
+          "adHocOffers": [],
+          "codeOffers": [],
+          "groupNumber": 1,
+          "introductoryOffer": null,
+          "recurringSubscriptionPeriod": "P1M",
+          "subscriptionGroupID": "100000005",
+          "type": "RecurringSubscription",
+          "winBackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

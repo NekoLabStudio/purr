@@ -6,11 +6,12 @@
 class PurrExportPlugin : public EditorExportPlugin {
 	GDSOFTCLASS(PurrExportPlugin, EditorExportPlugin);
 
-	void _export_sdks();
+	void _export_sdks(bool p_debug);
 	bool _play_games_export(const Ref<EditorExportPlatform> &p_platform) const;
 	bool _google_play_export(const Ref<EditorExportPlatform> &p_platform) const;
 
 protected:
+	virtual void _end_generate_apple_embedded_project(const String &p_path, bool p_will_build_archive) override;
 	virtual void _export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) override;
 
 public:
@@ -26,5 +27,6 @@ public:
 	// when play_games/app_id is set.
 	virtual PackedStringArray get_android_libraries(const Ref<EditorExportPlatform> &p_platform, bool p_debug) const override;
 	virtual PackedStringArray get_android_dependencies(const Ref<EditorExportPlatform> &p_platform, bool p_debug) const override;
+	virtual String get_android_manifest_element_contents(const Ref<EditorExportPlatform> &p_platform, bool p_debug) const override;
 	virtual String get_android_manifest_application_element_contents(const Ref<EditorExportPlatform> &p_platform, bool p_debug) const override;
 };

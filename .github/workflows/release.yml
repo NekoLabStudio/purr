@@ -376,6 +376,9 @@ jobs:
           mkdir -p dist/editor
           bin=godot/bin
           cp $bin/godot.windows.editor.x86_64.exe dist/editor/Purr.exe
+          python modules/purr/party/build.py dist/editor --compiler g++
+          test -s dist/editor/purr_party.dll
+          test ! -e dist/editor/PartyWin.dll
           cp $bin/godot.windows.editor.x86_64.console.exe dist/editor/Purr_console.exe
           d3d12="$(find $bin -name D3D12Core.dll | head -n 1)"
           if [ -n "$d3d12" ]; then cp "$d3d12" dist/editor/D3D12Core.dll; fi
@@ -427,6 +430,9 @@ jobs:
         run: |
           mkdir -p dist/templates
           bin=godot/bin
+          python modules/purr/party/build.py dist/templates --compiler g++
+          test -s dist/templates/purr_party.dll
+          test ! -e dist/templates/PartyWin.dll
           for target in debug release; do
             cp $bin/godot.windows.template_$target.x86_64.exe dist/templates/windows_${target}_x86_64.exe
             cp $bin/godot.windows.template_$target.x86_64.console.exe dist/templates/windows_${target}_x86_64_console.exe
@@ -538,8 +544,9 @@ jobs:
       - name: Upload to the release
         run: |
           mkdir -p dist/templates
+          python modules/play_games/android/package_template.py godot/bin/android_source.zip
           cp godot/bin/android_debug.apk godot/bin/android_release.apk godot/bin/android_source.zip dist/templates/
-          cp modules/play_games/android/build/purr/{purr_play_games,purr_eos}.aar dist/templates/
+          cp modules/play_games/android/build/purr/purr_*.aar dist/templates/
           python modules/purr/sdk_versions.py android dist/templates
           (cd dist/templates && zip -q -r "../purr-$VERSION-android-templates.zip" .)
           gh release upload "v$VERSION" "dist/purr-$VERSION-android-templates.zip"
@@ -562,6 +569,8 @@ jobs:
           for zip in dist/*-templates.zip; do
             unzip -q -o "$zip" -d dist/templates
           done
+          test -s dist/templates/purr_party.dll
+          test ! -e dist/templates/PartyWin.dll
           godot_version="$(cd godot && python3 -c 'import version as v; print(f"{v.major}.{v.minor}" + (f".{v.patch}" if v.patch else ""))')"
           status="$(sed -n 's/^status: //p' UPSTREAM.txt)"
           echo "$godot_version.$status.purr-$VERSION" > dist/templates/version.txt

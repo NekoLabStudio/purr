@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="GooglePlayStore" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
 	<brief_description>
-		One-time purchases through Google Play Billing.
+		One-time purchases and subscriptions through Google Play Billing.
 	</brief_description>
 	<description>
 		Enable [code]google_play/billing[/code] and Gradle Build in the Android export preset. Use identifiers from the Play Console. Connect [signal changed] before calling [method load_products]. Await purchases and restores for a dictionary with [code]ok[/code], and on failure [code]error[/code] and [code]message[/code].
@@ -9,11 +9,44 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="are_entitlements_ready" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns true after a successful ownership refresh.
+			</description>
+		</method>
+		<method name="consume">
+			<return type="Signal" />
+			<param index="0" name="token" type="String" />
+			<description>
+				Consumes a purchased consumable after durable delivery. Refresh ownership after interruptions.
+			</description>
+		</method>
+		<method name="get_entitlement_state" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="product_id" type="String" />
+			<description>
+				Returns loading, unavailable, failed, pending, owned or unowned. A consumable is never a lasting entitlement.
+			</description>
+		</method>
 		<method name="get_price" qualifiers="const">
 			<return type="String" />
 			<param index="0" name="product_id" type="String" />
 			<description>
 				Returns the formatted price in the player’s currency or an empty string while unknown.
+			</description>
+		</method>
+		<method name="get_product_details" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="product_id" type="String" />
+			<description>
+				Returns an empty dictionary before a result, or [code]available[/code] and the product type. Unavailable products include the SDK [code]status_code[/code]. Available products include name, description and eligible offers with tokens, tags and subscription pricing phases.
+			</description>
+		</method>
+		<method name="get_transactions" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns transactions by sensitive purchase token. Never log these. When supplied by Play, [code]account_id[/code] contains the obfuscated account identifier. Transactions marked [code]pending[/code] or [code]suspended[/code] grant no access. An active purchase of the same product may still grant access. Grant consumables once per verified token before consuming.
 			</description>
 		</method>
 		<method name="is_available" qualifiers="const">
@@ -22,11 +55,28 @@
 				Returns whether this platform can offer purchases.
 			</description>
 		</method>
+		<method name="load_catalogue">
+			<return type="void" />
+			<param index="0" name="items" type="PackedStringArray" />
+			<param index="1" name="consumables" type="PackedStringArray" />
+			<param index="2" name="subscriptions" type="PackedStringArray" />
+			<param index="3" name="server_acknowledges" type="bool" />
+			<description>
+				Replaces the catalogue. Use disjoint identifiers. When server_acknowledges is true, your backend must verify and acknowledge purchases.
+			</description>
+		</method>
 		<method name="load_products">
 			<return type="void" />
 			<param index="0" name="product_ids" type="PackedStringArray" />
 			<description>
 				Requests prices and ownership for the supplied non-consumables. Listen for [signal changed].
+			</description>
+		</method>
+		<method name="manage_subscription">
+			<return type="Signal" />
+			<param index="0" name="product_id" type="String" />
+			<description>
+				Opens subscription management for [param product_id], or all subscriptions for an empty string. Refresh on return.
 			</description>
 		</method>
 		<method name="owns" qualifiers="const">
@@ -41,6 +91,17 @@
 			<param index="0" name="product_id" type="String" />
 			<description>
 				Opens the purchase flow for [param product_id]. Errors include [code]cancelled[/code], [code]pending[/code], [code]unavailable[/code] and [code]failed[/code]. Check [method owns] before granting access.
+			</description>
+		</method>
+		<method name="purchase_offer">
+			<return type="Signal" />
+			<param index="0" name="product_id" type="String" />
+			<param index="1" name="offer_token" type="String" />
+			<param index="2" name="old_token" type="String" />
+			<param index="3" name="replacement_mode" type="int" />
+			<param index="4" name="account_id" type="String" />
+			<description>
+				Launches an eligible offer. Use an empty old token and zero mode for new purchases. Supply an opaque account ID or an empty string.
 			</description>
 		</method>
 		<method name="restore">

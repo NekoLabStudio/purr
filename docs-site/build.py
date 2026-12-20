@@ -572,6 +572,7 @@ def docs_nav_groups() -> list[tuple[str, list[tuple[str, str]]]]:
             [
                 ("platforms/steam", "platforms/steam.md"),
                 ("platforms/epic", "platforms/epic.md"),
+                ("platforms/playfab", "platforms/playfab.md"),
                 ("platforms/apple", "platforms/apple.md"),
                 ("platforms/game-center", "platforms/game-center.md"),
                 ("platforms/apple-tv", "platforms/apple-tv.md"),

@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CoreLocation" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Apple device location and heading.
+	</brief_description>
+	<description>
+		Enable [code]location/enabled[/code] and set [code]location/usage_description[/code] before export. Request consent only in response to a user action. Use on the main thread. Check [method get_authorization] before starting. Apple TV supports individual readings only. Avoid logging or retaining location data.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_authorization" qualifiers="const">
+			<return type="int" enum="CoreLocation.Authorization" />
+			<description>
+				Returns the current authorisation without prompting.
+			</description>
+		</method>
+		<method name="is_accuracy_reduced" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the system has restricted location accuracy. Check authorisation separately.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks the opt-in and usage description. This does not imply consent, connectivity or an available fix.
+			</description>
+		</method>
+		<method name="monitor_region">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="latitude" type="float" />
+			<param index="2" name="longitude" type="float" />
+			<param index="3" name="radius" type="float" />
+			<description>
+				Requests monitoring of a circular region in degrees and metres. Requires precise location. Registration can fail asynchronously. The system can retain registrations across launches. Remove them explicitly.
+			</description>
+		</method>
+		<method name="remove_region">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="String" />
+			<description>
+				Stops a registered circular region by identifier.
+			</description>
+		</method>
+		<method name="request_authorization">
+			<return type="int" enum="Error" />
+			<param index="0" name="always" type="bool" default="false" />
+			<description>
+				Requests access. [constant OK] means the request was submitted. Check [method get_authorization] and [signal authorization_changed]. Always access requires [code]location/background_enabled[/code] and the corresponding [code]location/background_description[/code]. It is unavailable on tvOS and visionOS.
+			</description>
+		</method>
+		<method name="request_location">
+			<return type="Signal" />
+			<param index="0" name="accuracy" type="float" default="100.0" />
+			<description>
+				Await one reading with desired accuracy in metres. Returns [code]ok[/code] and fields from [signal location_updated], or [code]error[/code] and [code]message[/code]. Fails with [code]busy[/code] during another location request or stream. Times out after 30 seconds of main queue availability.
+			</description>
+		</method>
+		<method name="start_heading">
+			<return type="int" enum="Error" />
+			<description>
+				Starts [signal heading_updated] on supported hardware.
+			</description>
+		</method>
+		<method name="start_significant_changes">
+			<return type="int" enum="Error" />
+			<description>
+				Starts low-frequency updates via [signal location_updated]. Delivery depends on the device and environment.
+			</description>
+		</method>
+		<method name="start_updates">
+			<return type="int" enum="Error" />
+			<param index="0" name="accuracy" type="float" default="100.0" />
+			<param index="1" name="background" type="bool" default="false" />
+			<description>
+				Starts location updates with desired accuracy in metres. iOS and iPadOS background use needs the location background mode and [code]location/background_enabled[/code]. The system can suspend delivery.
+			</description>
+		</method>
+		<method name="stop_updates">
+			<return type="void" />
+			<description>
+				Cancels a pending request and stops location, heading and significant change updates. Use [method remove_region] separately.
+			</description>
+		</method>
+		<method name="supports_heading" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks device support for heading updates on iOS or iPadOS.
+			</description>
+		</method>
+		<method name="supports_regions" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks circular region monitoring support on iOS, iPadOS and macOS.
+			</description>
+		</method>
+		<method name="supports_significant_changes" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks support for significant location changes on iOS, iPadOS and macOS.
+			</description>
+		</method>
+		<method name="supports_updates" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks platform support for continuous updates.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="authorization_changed">
+			<description>
+				Check [method get_authorization] and [method is_accuracy_reduced] again.
+			</description>
+		</signal>
+		<signal name="failed">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				A location or monitoring request failed. Inspect error and message.
+			</description>
+		</signal>
+		<signal name="heading_updated">
+			<param index="0" name="magnetic" type="float" />
+			<param index="1" name="true_heading" type="float" />
+			<param index="2" name="accuracy" type="float" />
+			<description>
+				Heading and uncertainty in degrees. Negative true heading means unavailable.
+			</description>
+		</signal>
+		<signal name="location_updated">
+			<param index="0" name="sample" type="Dictionary" />
+			<description>
+				One-shot or streaming reading with latitude and longitude in degrees, accuracy in metres and timestamp in Unix seconds. Optional altitude and vertical_accuracy are in metres and speed in metres per second. Check the timestamp for cached locations.
+			</description>
+		</signal>
+		<signal name="region_changed">
+			<param index="0" name="id" type="String" />
+			<param index="1" name="inside" type="bool" />
+			<description>
+				The device crossed a monitored region boundary.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="AUTHORIZATION_UNDETERMINED" value="0" enum="Authorization">
+			No choice yet.
+		</constant>
+		<constant name="AUTHORIZATION_RESTRICTED" value="1" enum="Authorization">
+			The device restricts access.
+		</constant>
+		<constant name="AUTHORIZATION_DENIED" value="2" enum="Authorization">
+			Access denied or location services disabled.
+		</constant>
+		<constant name="AUTHORIZATION_ALWAYS" value="3" enum="Authorization">
+			Always access or macOS authorisation.
+		</constant>
+		<constant name="AUTHORIZATION_WHEN_IN_USE" value="4" enum="Authorization">
+			Access while in use.
+		</constant>
+		<constant name="AUTHORIZATION_UNAVAILABLE" value="5" enum="Authorization">
+			Missing configuration or wrong thread.
+		</constant>
+	</constants>
+</class>

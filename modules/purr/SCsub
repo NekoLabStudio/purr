@@ -32,3 +32,10 @@ if env.editor_build:
             env_purr.Append(CPPDEFINES=[("PURR_STEAM_MINIMUM", steam)])
         if eos:
             env_purr.Append(CPPDEFINES=[("PURR_EOS_MINIMUM_" + target.upper(), eos)])
+
+    def embed_surfaces(target, source, env):
+        text = Path(str(source[0])).read_text(encoding="utf-8")
+        literal = "\n".join('R"GAME(' + text[i:i + 8000] + ')GAME"' for i in range(0, len(text), 8000))
+        Path(str(target[0])).write_text("static constexpr char GAME_STATUS[] = " + literal + ";\n", encoding="utf-8")
+
+    env_purr.Command("editor/game_status.gen.h", "editor/GameStatus.swift", env.Run(embed_surfaces))

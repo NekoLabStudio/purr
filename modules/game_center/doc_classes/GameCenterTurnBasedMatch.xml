@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GameCenterTurnBasedMatch" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		A persistent Game Center turn-based match.
+	</brief_description>
+	<description>
+		Obtain a match from [method GameCenter.find_turn_based_match] or [method GameCenter.load_turn_based_match]. Await operations and check [code]ok[/code] before reading results. Failures include [code]error[/code] and [code]message[/code]. After a successful write, reload by ID before acting again. A stale snapshot returns [code]stale_match[/code], concurrent requests return [code]busy[/code] and a different player returns [code]account_changed[/code].
+		Timeouts are seconds. Zero selects GameKit’s default, -1 disables the timeout. Exchange messages use a localisation key and string arguments. Supply only messages allowed by the player’s communication settings. Keep unsent turns locally during outages and reconcile them with a fresh match before retrying.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="accept_invite">
+			<return type="Signal" />
+			<description>
+				Accepts the invitation and returns the accepted [code]match[/code].
+			</description>
+		</method>
+		<method name="cancel_exchange">
+			<return type="Signal" />
+			<param index="0" name="exchange" type="String" />
+			<param index="1" name="key" type="String" />
+			<param index="2" name="arguments" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+				Cancels an exchange you initiated, by ID.
+			</description>
+		</method>
+		<method name="decline_invite">
+			<return type="Signal" />
+			<description>
+				Declines this invitation.
+			</description>
+		</method>
+		<method name="end_match">
+			<return type="Signal" />
+			<param index="0" name="data" type="PackedByteArray" />
+			<param index="1" name="outcomes" type="PackedInt32Array" />
+			<param index="2" name="message" type="String" default="&quot;&quot;" />
+			<description>
+				Ends the match on your turn. Supply one final [enum Outcome] per participant, including those already finished.
+			</description>
+		</method>
+		<method name="end_turn">
+			<return type="Signal" />
+			<param index="0" name="data" type="PackedByteArray" />
+			<param index="1" name="next" type="PackedInt32Array" />
+			<param index="2" name="timeout" type="float" default="0.0" />
+			<param index="3" name="message" type="String" default="&quot;&quot;" />
+			<description>
+				Saves the turn and passes it to the ordered participant indices in [param next].
+			</description>
+		</method>
+		<method name="get_details" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns an empty dictionary after a player change. Otherwise includes [code]id[/code], [code]status[/code] ([enum Status]), [code]message[/code], [code]created[/code], [code]current[/code] and [code]local[/code] (participant indices or -1), [code]participants[/code], [code]exchanges[/code], [code]data_limit[/code] and [code]exchange_data_limit[/code] in bytes, and [code]exchange_count_limit[/code] per player.
+				Each participant has [code]id[/code] (game ID), [code]name[/code], [code]status[/code] ([enum ParticipantStatus]), [code]outcome[/code] ([enum Outcome]), [code]last_turn[/code] and [code]timeout[/code]. Unfilled slots can have empty IDs.
+				Each exchange has [code]id[/code], [code]sender[/code], [code]recipients[/code] (indices), [code]status[/code] ([enum ExchangeStatus]), [code]message[/code], [code]data[/code], [code]sent[/code], [code]timeout[/code], [code]completed[/code] and [code]replies[/code]. Replies contain [code]participant[/code], [code]message[/code], [code]data[/code] and [code]date[/code]. Dates are Unix seconds, or zero if absent.
+			</description>
+		</method>
+		<method name="get_match_id" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the persistent Game Center match ID. Keep this ID when reloading a match.
+			</description>
+		</method>
+		<method name="load_data">
+			<return type="Signal" />
+			<description>
+				Refreshes participants and exchanges. On success [code]data[/code] is a [PackedByteArray], empty for an uninitialised game. Treat remote bytes as untrusted.
+			</description>
+		</method>
+		<method name="quit_in_turn">
+			<return type="Signal" />
+			<param index="0" name="data" type="PackedByteArray" />
+			<param index="1" name="next" type="PackedInt32Array" />
+			<param index="2" name="timeout" type="float" default="0.0" />
+			<param index="3" name="outcome" type="int" default="1" />
+			<description>
+				Quits on your turn, saving data and passing play to the ordered participant indices in [param next]. [param outcome] defaults to [constant OUTCOME_QUIT].
+			</description>
+		</method>
+		<method name="quit_out_of_turn">
+			<return type="Signal" />
+			<param index="0" name="outcome" type="int" default="1" />
+			<description>
+				Quits during someone else’s turn. [param outcome] defaults to [constant OUTCOME_QUIT].
+			</description>
+		</method>
+		<method name="rematch">
+			<return type="Signal" />
+			<description>
+				Requests another game with the same participants. Returns the new [code]match[/code].
+			</description>
+		</method>
+		<method name="remove">
+			<return type="Signal" />
+			<description>
+				Removes this match from the local player’s match list. Quit or finish before removal.
+			</description>
+		</method>
+		<method name="reply_to_exchange">
+			<return type="Signal" />
+			<param index="0" name="exchange" type="String" />
+			<param index="1" name="data" type="PackedByteArray" />
+			<param index="2" name="key" type="String" />
+			<param index="3" name="arguments" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+				Replies to the exchange ID in [param exchange].
+			</description>
+		</method>
+		<method name="resolve_exchanges">
+			<return type="Signal" />
+			<param index="0" name="data" type="PackedByteArray" />
+			<param index="1" name="exchanges" type="PackedStringArray" />
+			<description>
+				Saves your merged data on your turn and resolves the listed completed exchange IDs. Resolve all completed exchanges before ending the turn.
+			</description>
+		</method>
+		<method name="save_turn">
+			<return type="Signal" />
+			<param index="0" name="data" type="PackedByteArray" />
+			<param index="1" name="message" type="String" default="&quot;&quot;" />
+			<description>
+				Saves progress without ending the current turn.
+			</description>
+		</method>
+		<method name="send_exchange">
+			<return type="Signal" />
+			<param index="0" name="recipients" type="PackedInt32Array" />
+			<param index="1" name="data" type="PackedByteArray" />
+			<param index="2" name="key" type="String" />
+			<param index="3" name="arguments" type="PackedStringArray" default="PackedStringArray()" />
+			<param index="4" name="timeout" type="float" default="0.0" />
+			<description>
+				Sends data to the participant indices in [param recipients], even outside your turn. Returns [code]exchange[/code] as described by [method get_details].
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="MATCH_UNKNOWN" value="0" enum="Status">
+			Match unknown.
+		</constant>
+		<constant name="MATCH_OPEN" value="1" enum="Status">
+			Match open.
+		</constant>
+		<constant name="MATCH_ENDED" value="2" enum="Status">
+			Match ended.
+		</constant>
+		<constant name="MATCH_MATCHING" value="3" enum="Status">
+			Match matching.
+		</constant>
+		<constant name="PARTICIPANT_UNKNOWN" value="0" enum="ParticipantStatus">
+			Participant unknown.
+		</constant>
+		<constant name="PARTICIPANT_INVITED" value="1" enum="ParticipantStatus">
+			Participant invited.
+		</constant>
+		<constant name="PARTICIPANT_DECLINED" value="2" enum="ParticipantStatus">
+			Participant declined.
+		</constant>
+		<constant name="PARTICIPANT_MATCHING" value="3" enum="ParticipantStatus">
+			Participant matching.
+		</constant>
+		<constant name="PARTICIPANT_ACTIVE" value="4" enum="ParticipantStatus">
+			Participant active.
+		</constant>
+		<constant name="PARTICIPANT_DONE" value="5" enum="ParticipantStatus">
+			Participant done.
+		</constant>
+		<constant name="OUTCOME_NONE" value="0" enum="Outcome">
+			Outcome none.
+		</constant>
+		<constant name="OUTCOME_QUIT" value="1" enum="Outcome">
+			Outcome quit.
+		</constant>
+		<constant name="OUTCOME_WON" value="2" enum="Outcome">
+			Outcome won.
+		</constant>
+		<constant name="OUTCOME_LOST" value="3" enum="Outcome">
+			Outcome lost.
+		</constant>
+		<constant name="OUTCOME_TIED" value="4" enum="Outcome">
+			Outcome tied.
+		</constant>
+		<constant name="OUTCOME_TIME_EXPIRED" value="5" enum="Outcome">
+			Outcome time expired.
+		</constant>
+		<constant name="OUTCOME_FIRST" value="6" enum="Outcome">
+			Outcome first.
+		</constant>
+		<constant name="OUTCOME_SECOND" value="7" enum="Outcome">
+			Outcome second.
+		</constant>
+		<constant name="OUTCOME_THIRD" value="8" enum="Outcome">
+			Outcome third.
+		</constant>
+		<constant name="OUTCOME_FOURTH" value="9" enum="Outcome">
+			Outcome fourth.
+		</constant>
+		<constant name="OUTCOME_CUSTOM" value="16711680" enum="Outcome">
+			Mask for game-defined outcome bits.
+		</constant>
+		<constant name="EXCHANGE_UNKNOWN" value="0" enum="ExchangeStatus">
+			Exchange unknown.
+		</constant>
+		<constant name="EXCHANGE_ACTIVE" value="1" enum="ExchangeStatus">
+			Exchange active.
+		</constant>
+		<constant name="EXCHANGE_COMPLETE" value="2" enum="ExchangeStatus">
+			Exchange complete.
+		</constant>
+		<constant name="EXCHANGE_RESOLVED" value="3" enum="ExchangeStatus">
+			Exchange resolved.
+		</constant>
+		<constant name="EXCHANGE_CANCELLED" value="4" enum="ExchangeStatus">
+			Exchange cancelled.
+		</constant>
+	</constants>
+</class>

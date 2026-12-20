@@ -23,7 +23,9 @@ On Apple TV, `user://` points to Caches. The system can clear it between launche
 
 Purr keeps a copy of small pending changes in preferences while waiting for iCloud. Purr limits the combined preferences, including pending saves and other settings, to 400 KiB when adding saves. Larger changes are vulnerable to eviction until uploaded. With local storage alone, writes beyond the preferences budget fail. The export warns when iCloud is missing.
 
-Keep per-user data enabled under Entitlements > User Management. Profiles belong to the active user's cloud. When `LocalPlayers.player_changed` fires, close the previous player's menus and reload the current player's data.
+New tvOS presets enable per-user storage by default, even without iCloud. Under **Entitlements > User Management**, keep `runs-as-current-user-with-user-independent-keychain`. Despite the name, [tvOS separates app data and preferences for each Apple TV user](https://developer.apple.com/documentation/tvservices/mapping-apple-tv-users-to-app-profiles). Shared Keychain items require a separate opt-in. An empty User Management setting disables this separation.
+
+Each Apple TV user can have several remembered guests. Those profiles and their saves belong to that user's storage. CloudKit syncs the private database of the signed-in iCloud account. Two devices using the same iCloud account can therefore see the same cloud saves. Check the active player's data on every launch. When `LocalPlayers.player_changed` fires, close the previous player's menus and reload the current player's data.
 
 ## Testing recovery
 

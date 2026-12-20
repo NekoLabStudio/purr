@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries><package android:name="com.android.vending" /></queries>
+    <application>
+        <meta-data android:name="org.godotengine.plugin.v2.PurrStoreAndroid"
+            android:value="studio.nekolab.purr.playgames.GooglePlayStorePlugin" />
+    </application>
+</manifest>

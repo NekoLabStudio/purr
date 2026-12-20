@@ -6,6 +6,8 @@
 #include "local_players.h"
 #include "player_saves.h"
 #include "purr.h"
+#include "playfab.h"
+#include "playfab_multiplayer_peer.h"
 #include "saves.h"
 #include "store_call.h"
 
@@ -28,7 +30,7 @@ static void _editor_init() {
 
 static Purr *purr = nullptr;
 // The singletons games use, each over Purr.
-static Object *singletons[3] = {};
+static Object *singletons[4] = {};
 
 void initialize_purr_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
@@ -41,6 +43,9 @@ void initialize_purr_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_INTERNAL_CLASS(PurrAppWatcher);
 		GDREGISTER_ABSTRACT_CLASS(EpicOnlineServices);
 		GDREGISTER_CLASS(EOSMultiplayerPeer);
+		GDREGISTER_ABSTRACT_CLASS(PlayFab);
+		GDREGISTER_CLASS(PlayFabMultiplayerPeer);
+		singletons[3] = memnew(PlayFab);
 		singletons[2] = memnew(EpicOnlineServices);
 		singletons[0] = memnew(LocalPlayers);
 		singletons[1] = memnew(Saves);

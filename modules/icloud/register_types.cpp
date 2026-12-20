@@ -6,13 +6,15 @@
 #include "core/object/class_db.h"
 
 static ICloud *icloud = nullptr;
+void register_cloud_handle();
 
 void initialize_icloud_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
-	GDREGISTER_CLASS(ICloud);
+	GDREGISTER_ABSTRACT_CLASS(ICloud);
 	GDREGISTER_INTERNAL_CLASS(ICloudCall);
+	register_cloud_handle();
 	icloud = memnew(ICloud);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ICloud", ICloud::get_singleton()));
 }

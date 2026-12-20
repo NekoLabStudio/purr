@@ -9,8 +9,9 @@
 #   ./build.sh visionos   the Apple Vision Pro export templates (devices), bundled as
 #                         godot/bin/godot_visionos.zip
 #   ./build.sh android    the Android export templates for arm64 devices, and the Android plugins
-#                         (purr_play_games.aar and purr_eos.aar in godot/bin/). Needs ANDROID_HOME and JDK 17 in
-#                         JAVA_HOME. Releases build every architecture.
+#                         (purr_*.aar in godot/bin/). Needs ANDROID_HOME and JDK 17 in
+#                         JAVA_HOME. Set ANDROID_ARCHS="arm64 x86_64" for a PC build.
+#                         Releases build every architecture.
 #
 # Binaries end up in godot/bin/.
 
@@ -125,13 +126,19 @@ fi
 if [ "$what" = android ]; then
 	# Frame pacing, which release builds need (the libraries stay out of git: *.a in .gitignore).
 	if [ ! -f thirdparty/swappy-frame-pacing/arm64-v8a/libswappy_static.a ]; then
-		python3 misc/scripts/install_swappy_android.py >/dev/null
+		"${PYTHON:-python3}" misc/scripts/install_swappy_android.py >/dev/null
 	fi
-	android="platform=android arch=arm64 profile=../build/purr.py custom_modules=../modules module_godotsteam_enabled=no $cache -j$(sysctl -n hw.ncpu)"
-	scons $android target=template_debug
-	scons $android target=template_release production=yes
+	for arch in ${ANDROID_ARCHS:-arm64}; do
+		case "$arch" in
+		arm32 | arm64 | x86_32 | x86_64) ;;
+		*) echo "Unknown Android architecture: $arch" >&2; exit 1 ;;
+		esac
+		android="platform=android arch=$arch profile=../build/purr.py custom_modules=../modules module_godotsteam_enabled=no $cache -j$(sysctl -n hw.ncpu)"
+		scons $android target=template_debug
+		scons $android target=template_release production=yes
+	done
 	(cd platform/android/java && ./gradlew -q generateGodotTemplates)
+	"${PYTHON:-python3}" ../modules/play_games/android/package_template.py bin/android_source.zip
 	platform/android/java/gradlew -q -p ../modules/play_games/android copyAar
-	cp ../modules/play_games/android/build/purr/purr_play_games.aar bin/
-	cp ../modules/play_games/android/build/purr/purr_eos.aar bin/
+	cp ../modules/play_games/android/build/purr/purr_*.aar bin/
 fi

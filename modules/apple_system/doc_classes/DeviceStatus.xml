@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DeviceStatus" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Apple thermal, power and battery information and Instruments intervals.
+	</brief_description>
+	<description>
+		Available offline on macOS, iOS, iPadOS, tvOS and visionOS. Requires no entitlements or permission. Use [method DisplayServer.screen_get_refresh_rate] for display timing and [constant MainLoop.NOTIFICATION_OS_MEMORY_WARNING] where supported for memory pressure.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="begin_interval">
+			<return type="int" />
+			<param index="0" name="label" type="String" />
+			<description>
+				Begins a Points of Interest signpost in debug builds on the main thread. The label is public in Instruments. Use a fixed description without identifiers or personal information. Returns a token to pass once to [method end_interval], or zero when disabled, unavailable, blank or running in release.
+			</description>
+		</method>
+		<method name="end_interval">
+			<return type="bool" />
+			<param index="0" name="token" type="int" />
+			<description>
+				Ends an interval on the main thread. Returns [code]false[/code] for invalid, disabled or already completed intervals.
+			</description>
+		</method>
+		<method name="get_battery">
+			<return type="Dictionary" />
+			<description>
+				Reads internal battery information on the main thread. When [code]ok[/code] is true, [code]level[/code] ranges from 0 to 1 and [code]charging[/code] indicates active charging. A failure includes [code]error[/code] and [code]message[/code]. tvOS returns [code]unsupported[/code]. A desktop without a battery or a simulator may return [code]unavailable[/code]. On mobile the first call enables battery monitoring until shutdown.
+			</description>
+		</method>
+		<method name="get_thermal_state" qualifiers="const">
+			<return type="int" enum="DeviceStatus.ThermalState" />
+			<description>
+				Returns the system thermal state. Reduce discretionary work when the device is hot.
+			</description>
+		</method>
+		<method name="is_low_power_mode_enabled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether Low Power Mode is enabled. Check [method supports_low_power_mode] first to distinguish unavailable reporting from an inactive mode.
+			</description>
+		</method>
+		<method name="set_reports_enabled">
+			<return type="int" enum="Error" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				Subscribes to MetricKit reports on the main thread or stops listening. Disabled initially. Connect [signal report_received] before enabling. Returns [constant ERR_UNAVAILABLE] on unsupported systems.
+			</description>
+		</method>
+		<method name="supports_low_power_mode" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the operating system exposes the Low Power Mode query. Requires macOS 12 or later on Mac. Some devices never enter Low Power Mode.
+			</description>
+		</method>
+		<method name="supports_reports" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Reports are supported on macOS 12 and later, iOS and iPadOS 15 and later and visionOS. The system decides when to deliver them. Apple TV does not support MetricKit.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="changed">
+			<description>
+				Emitted on thermal or power mode notifications and after monitored UIKit battery changes. On macOS check battery information when needed.
+			</description>
+		</signal>
+		<signal name="report_received">
+			<param index="0" name="json" type="PackedByteArray" />
+			<param index="1" name="diagnostic" type="bool" />
+			<description>
+				An opaque MetricKit JSON report. When [param diagnostic] is true the data can include crash or hang details. Keep reports private. Purr does not upload them. Delivery can occur long after gameplay. Check the system version before interpreting metrics.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="THERMAL_NOMINAL" value="0" enum="ThermalState">
+			The device is within normal limits.
+		</constant>
+		<constant name="THERMAL_FAIR" value="1" enum="ThermalState">
+			The device is slightly warm.
+		</constant>
+		<constant name="THERMAL_SERIOUS" value="2" enum="ThermalState">
+			The device is hot.
+		</constant>
+		<constant name="THERMAL_CRITICAL" value="3" enum="ThermalState">
+			Heat is affecting system performance.
+		</constant>
+		<constant name="THERMAL_UNKNOWN" value="4" enum="ThermalState">
+			The system returned an unrecognised state.
+		</constant>
+	</constants>
+</class>

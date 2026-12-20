@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+
+config/name="Sign in with Apple sample"
+run/main_scene="res://main.tscn"
+
+[apple]
+
+sign_in_enabled=true

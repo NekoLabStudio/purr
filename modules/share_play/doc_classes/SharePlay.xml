@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SharePlay" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Shares a game activity and messages through Apple's Group Activities framework.
+	</brief_description>
+	<description>
+		Enable [code]share_play/enabled[/code], configure Group Activities in the game's App ID and sign with [code]com.apple.developer.group-session[/code]. The framework requires macOS 12, iOS or iPadOS 15, or tvOS 15. The Apple TV template requires tvOS 26. Availability of FaceTime and participation depends on the device and account.
+		Connect the signals, then call [method start] from the main thread early in the game. Wait for [method is_eligible] before [method activate]. Handle [signal session_available] on both devices, including the initiator. Inspect [method get_session] before [method join]. The game owns its state and must synchronise late arrivals. No messages are stored for offline delivery.
+		Use the same bundle identifier on all devices. Activities share one native type scoped to the bundle. Keep titles suitable for sharing and treat activity identifiers, titles and messages from other participants as untrusted. Participant IDs are scoped to SharePlay and independent of Game Center.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="activate">
+			<return type="Signal" />
+			<param index="0" name="activity_id" type="String" />
+			<param index="1" name="title" type="String" />
+			<description>
+				Offers [param activity_id] with a user-visible [param title] to the group. Await a dictionary containing [code]ok[/code]. Failure includes [code]error[/code] and [code]message[/code]. Handle [code]ineligible[/code], [code]disabled[/code] (individual play), [code]cancelled[/code] and [code]busy[/code]. A successful activation still requires [method join].
+			</description>
+		</method>
+		<method name="get_session" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns an empty dictionary without a session. Otherwise returns [code]id[/code], [code]activity[/code], [code]title[/code], [code]local[/code] (the local participant ID), [code]joined[/code] and [code]participants[/code] (active participant IDs).
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks the OS and project setting. On macOS also checks the entitlement. Embedded platforms rely on correct provisioning. Separate from current group eligibility.
+			</description>
+		</method>
+		<method name="is_eligible" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether Group Activities currently allows starting SharePlay. Returns [code]false[/code] before [method start].
+			</description>
+		</method>
+		<method name="join">
+			<return type="int" enum="Error" />
+			<description>
+				Requests to join the waiting session. Wait for [signal session_joined]. Returns [constant ERR_DOES_NOT_EXIST] if no session is waiting.
+			</description>
+		</method>
+		<method name="leave">
+			<return type="int" enum="Error" />
+			<param index="0" name="everyone" type="bool" default="false" />
+			<description>
+				Leaves locally and keeps listening for sessions. Only pass [code]true[/code] after the player chooses to end the joined activity for everyone.
+			</description>
+		</method>
+		<method name="send_message">
+			<return type="Signal" />
+			<param index="0" name="data" type="PackedByteArray" />
+			<param index="1" name="participant" type="String" default="&quot;&quot;" />
+			<description>
+				Sends small binary messages reliably to all other participants or the supplied participant ID. Await a dictionary containing [code]ok[/code]. Errors include [code]not_joined[/code], [code]not_found[/code], [code]session_changed[/code] and [code]failed[/code]. A successful send does not confirm that another game applied the data.
+			</description>
+		</method>
+		<method name="start">
+			<return type="int" enum="Error" />
+			<description>
+				Starts observing eligibility and incoming sessions. Returns [constant ERR_UNCONFIGURED] when disabled, [constant ERR_UNAVAILABLE] on an unsupported OS, off the main thread or without the Mac entitlement, or [constant ERR_ALREADY_IN_USE] when started.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Stops listening, leaves any session locally and cancels pending script calls. Does not end the session for everyone.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="eligibility_changed">
+			<param index="0" name="eligible" type="bool" />
+			<description>
+				SharePlay eligibility changed. Update the activity button.
+			</description>
+		</signal>
+		<signal name="message_received">
+			<param index="0" name="participant" type="String" />
+			<param index="1" name="data" type="PackedByteArray" />
+			<description>
+				A message arrived from a session participant. Validate the payload before applying it.
+			</description>
+		</signal>
+		<signal name="participants_changed">
+			<param index="0" name="participants" type="PackedStringArray" />
+			<description>
+				The set of active participant IDs changed. Send the latest game state to newcomers as appropriate.
+			</description>
+		</signal>
+		<signal name="session_available">
+			<description>
+				A new session is waiting for the local player. Check [method get_session] and offer to join.
+			</description>
+		</signal>
+		<signal name="session_ended">
+			<param index="0" name="session_id" type="String" />
+			<param index="1" name="reason" type="String" />
+			<description>
+				A session ended locally. The reason may be empty for a voluntary departure.
+			</description>
+		</signal>
+		<signal name="session_joined">
+			<description>
+				The local player joined the activity and can exchange messages.
+			</description>
+		</signal>
+	</signals>
+</class>

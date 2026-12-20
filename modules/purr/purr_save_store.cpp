@@ -120,6 +120,24 @@ bool PurrSaveStore::write_preferences(const Dictionary &p_files, bool p_removing
 #endif
 }
 
+bool PurrSaveStore::exists(const String &p_name) const {
+	return (!preferences && FileAccess::exists(folder().path_join(p_name))) || read_preferences().has(p_name);
+}
+
+// Preserve unrecognised bytes before replacing them with a verified cloud copy.
+// Refuse replacement if there is no room to keep the damaged record.
+bool PurrSaveStore::preserve(const String &p_name) const {
+	const String path = folder().path_join(p_name);
+	if (preferences || !FileAccess::exists(path)) {
+		return false;
+	}
+	String backup = path + ".corrupt";
+	for (int i = 1; FileAccess::exists(backup); i++) {
+		backup = path + ".corrupt." + itos(i);
+	}
+	return DirAccess::copy_absolute(path, backup) == OK;
+}
+
 PackedByteArray PurrSaveStore::read(const String &p_name) const {
 	// An interrupted mirror update can leave older bytes in preferences.
 	// Prefer the atomically replaced cache file while it exists.
@@ -151,6 +169,10 @@ bool PurrSaveStore::write(const String &p_name, const PackedByteArray &p_data, b
 		return false;
 	}
 	ERR_FAIL_COND_V(!file->store_buffer(p_data), false);
+	file->flush();
+	if (file->get_error() != OK || file->get_length() != uint64_t(p_data.size())) {
+		return false;
+	}
 	file->close();
 	if (DirAccess::rename_absolute(temporary, final_path) != OK) {
 		return false;

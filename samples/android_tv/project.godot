@@ -1,0 +1,33 @@
+config_version=5
+
+[application]
+config/name="Purr Android TV"
+run/main_scene="res://menu.tscn"
+config/quit_on_go_back=false
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=0
+
+[android]
+device_info=true
+
+[saves]
+backend="local"
+
+[rendering]
+renderer/rendering_method="mobile"
+textures/vram_compression/import_etc2_astc=true
+
+[input]
+accelerate={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":87)]
+}
+select={
+"deadzone": 0.5,
+"events": [Object(InputEventMouseButton,"button_index":1)]
+}

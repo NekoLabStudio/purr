@@ -15,6 +15,13 @@
 				The selected store for this player. See [enum PlayerSaves.Backend].
 			</description>
 		</method>
+		<method name="get_slot_info" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="slot" type="String" />
+			<description>
+				Returns the local revision, base revision ([code]base[/code]), and [code]deleted[/code], [code]pending[/code], [code]conflict[/code] and [code]corrupt[/code] flags. Invalid slots return an empty dictionary. An empty revision with no corruption means no local record. Check [method Saves.is_ready] before starting a new game.
+			</description>
+		</method>
 		<method name="get_slots" qualifiers="const">
 			<return type="PackedStringArray" />
 			<description>
@@ -40,6 +47,13 @@
 			<param index="0" name="slot" type="String" />
 			<description>
 				Reads [param slot] immediately, returning [code]null[/code] if absent. Check [method Saves.is_ready] before treating a missing save as a new game.
+			</description>
+		</method>
+		<method name="remove">
+			<return type="bool" />
+			<param index="0" name="slot" type="String" />
+			<description>
+				Deletes an existing slot locally and synchronises a deletion revision. Returns [code]false[/code] for missing slots or a failed write. A concurrent edit causes a conflict. The deleted side has [code]purr_deleted[/code] set in its summary. Reserve that key for the engine.
 			</description>
 		</method>
 		<method name="resolve_conflict">
@@ -94,6 +108,9 @@
 		</constant>
 		<constant name="BACKEND_PLAY_GAMES" value="3" enum="Backend">
 			Google Play Games saved games.
+		</constant>
+		<constant name="BACKEND_PLAYFAB" value="4" enum="Backend">
+			Small saves in the signed-in [PlayFab] player’s entity profile.
 		</constant>
 	</constants>
 </class>

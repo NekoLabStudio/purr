@@ -1,0 +1,9 @@
+#!/usr/bin/env python
+
+Import("env")
+Import("env_modules")
+
+env_system = env_modules.Clone()
+env_system.add_source_files(env.modules_sources, "*.mm")
+if env["platform"] == "macos":
+    env.Append(LINKFLAGS=["-Wl,-weak_framework,MetricKit"])

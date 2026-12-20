@@ -39,7 +39,6 @@ import org.godotengine.godot.plugin.SignalInfo;
 import org.godotengine.godot.plugin.UsedByGodot;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Set;
 
 /**
@@ -49,9 +48,16 @@ import java.util.Set;
  */
 public class PlayGamesPlugin extends GodotPlugin {
 	private static final SignalInfo FINISHED = new SignalInfo("finished", Integer.class, Dictionary.class);
+	private static final SignalInfo RESUMED = new SignalInfo("resumed");
+	private static final int PICK_REQUEST = 9163;
+	private int picker;
+	private volatile int policy = SnapshotsClient.RESOLUTION_POLICY_MOST_RECENTLY_MODIFIED;
+	private final java.util.Map<String, SnapshotsClient.SnapshotConflict> conflicts = new java.util.HashMap<>();
+	private LeaderboardsClient.LeaderboardScores page;
+	private int pageRequest;
 	private static final int SHOW_REQUEST = 9161;
 	private static final int FRIENDS_REQUEST = 9162;
-	private static final int MAX_FRIENDS = 200;
+	private static final int FRIENDS_PAGE = 200;
 
 	// A friends list waiting on the player's consent to share it.
 	private int friendsCallId = 0;
@@ -73,7 +79,7 @@ public class PlayGamesPlugin extends GodotPlugin {
 	@NonNull
 	@Override
 	public Set<SignalInfo> getPluginSignals() {
-		return Collections.singleton(FINISHED);
+		return new java.util.HashSet<>(java.util.Arrays.asList(FINISHED, RESUMED));
 	}
 
 	@Override
@@ -112,13 +118,180 @@ public class PlayGamesPlugin extends GodotPlugin {
 		finish(callId, result);
 	}
 
+	@UsedByGodot
+	public boolean servicesAvailable() {
+		var activity = getActivity();
+		return activity != null && com.google.android.gms.common.GoogleApiAvailabilityLight.getInstance()
+				.isGooglePlayServicesAvailable(activity) == 0;
+	}
+
+	@Override public void onMainResume() {
+		if (latestSignIn != 0) {
+			emitSignal("resumed");
+		}
+	}
+
+	@Override public void onMainDestroy() {
+		resetPage();
+		clearConflicts();
+		if (friendsCallId != 0) {
+			fail(friendsCallId, "cancelled", null);
+			friendsCallId = 0;
+		}
+		if (picker != 0) {
+			fail(picker, "cancelled", null);
+			picker = 0;
+		}
+	}
+
+	private void resetPage() {
+		pageRequest++;
+		if (page != null) {
+			page.release();
+			page = null;
+		}
+	}
+
+	private static Dictionary profile(Player player) {
+		Dictionary result = new Dictionary();
+		result.put("player_id", player.getPlayerId());
+		result.put("player_name", player.getDisplayName());
+		if (player.getIconImageUri() != null) {
+			result.put("avatar", player.getIconImageUri().toString());
+		}
+		if (player.getCurrentPlayerInfo() != null) {
+			result.put("friends_visibility", player.getCurrentPlayerInfo().getFriendsListVisibilityStatus());
+		}
+		if (player.getRelationshipInfo() != null) {
+			result.put("friend_status", player.getRelationshipInfo().getFriendStatus());
+		}
+		return result;
+	}
+
+	@UsedByGodot
+	public void loadPlayerProfile(int id, String player) {
+		PlayGames.getPlayersClient(getActivity()).loadPlayer(player).addOnCompleteListener(t -> {
+			if (t.isSuccessful() && t.getResult().get() != null) {
+				succeed(id, profile(t.getResult().get()));
+			} else {
+				fail(id, "player_unavailable", t.getException());
+			}
+		});
+	}
+
+	@UsedByGodot
+	public void showProfile(String player) {
+		show(PlayGames.getPlayersClient(getActivity()).getCompareProfileIntent(player));
+	}
+
+	@UsedByGodot
+	public void recall(int id) {
+		PlayGames.getRecallClient(getActivity()).requestRecallAccess().addOnCompleteListener(t -> {
+			if (t.isSuccessful()) {
+				Dictionary result = new Dictionary();
+				result.put("session_id", t.getResult().getSessionId());
+				succeed(id, result);
+			} else {
+				fail(id, "recall_unavailable", t.getException());
+			}
+		});
+	}
+
+	@UsedByGodot
+	public void statistics(int id) {
+		PlayGames.getPlayerStatsClient(getActivity()).loadPlayerStats(false).addOnCompleteListener(t -> {
+			if (!t.isSuccessful() || t.getResult().get() == null) {
+				fail(id, "stats_unavailable", t.getException());
+				return;
+			}
+			var stats = t.getResult().get();
+			Dictionary result = new Dictionary();
+			result.put("sessions", stats.getNumberOfSessions());
+			result.put("average_session_length", stats.getAverageSessionLength());
+			result.put("days_since_last_played", stats.getDaysSinceLastPlayed());
+			result.put("purchases", stats.getNumberOfPurchases());
+			result.put("session_percentile", stats.getSessionPercentile());
+			result.put("spend_percentile", stats.getSpendPercentile());
+			succeed(id, result);
+		});
+	}
+
+	@UsedByGodot
+	public void incrementEvent(String event, int amount) {
+		if (amount > 0 && authenticated) {
+			PlayGames.getEventsClient(getActivity()).increment(event, amount);
+		}
+	}
+
+	@UsedByGodot
+	public void loadEvents(int id) {
+		PlayGames.getEventsClient(getActivity()).load(false).addOnCompleteListener(t -> {
+			if (!t.isSuccessful() || t.getResult().get() == null) {
+				fail(id, "events_unavailable", t.getException());
+				return;
+			}
+			var buffer = t.getResult().get();
+			Dictionary events = new Dictionary();
+			try {
+				for (var event : buffer) {
+					Dictionary entry = new Dictionary();
+					entry.put("name", event.getName());
+					entry.put("description", event.getDescription());
+					entry.put("value", event.getValue());
+					entry.put("visible", event.isVisible());
+					events.put(event.getEventId(), entry);
+				}
+			} finally {
+				buffer.release();
+			}
+			Dictionary result = new Dictionary();
+			result.put("events", events);
+			succeed(id, result);
+		});
+	}
+
+	@UsedByGodot
+	public void reveal(String id) {
+		PlayGames.getAchievementsClient(getActivity()).reveal(id);
+	}
+
+	@UsedByGodot
+	public void leaderboards(int id) {
+		PlayGames.getLeaderboardsClient(getActivity()).loadLeaderboardMetadata(false).addOnCompleteListener(t -> {
+			if (!t.isSuccessful() || t.getResult().get() == null) {
+				fail(id, "leaderboards_unavailable", t.getException());
+				return;
+			}
+			var buffer = t.getResult().get();
+			Dictionary boards = new Dictionary();
+			try {
+				for (var board : buffer) {
+					Dictionary entry = new Dictionary();
+					entry.put("name", board.getDisplayName());
+					entry.put("order", board.getScoreOrder());
+					if (board.getIconImageUri() != null) {
+						entry.put("icon", board.getIconImageUri().toString());
+					}
+					boards.put(board.getLeaderboardId(), entry);
+				}
+			} finally {
+				buffer.release();
+			}
+			Dictionary result = new Dictionary();
+			result.put("leaderboards", boards);
+			succeed(id, result);
+		});
+	}
+
 	// Signing in: silently if the player signed in before (Play Games signs in on its own at
 	// launch), otherwise with Google's prompt when interactive.
 	@UsedByGodot
 	public void signIn(int callId, boolean interactive) {
 		latestSignIn = callId;
+		authenticated = false;
+		runOnHostThread(this::resetPage);
 		Activity activity = getActivity();
-		if (activity == null) {
+		if (activity == null || !servicesAvailable()) {
 			fail(callId, "unavailable", null);
 			return;
 		}
@@ -144,7 +317,7 @@ public class PlayGamesPlugin extends GodotPlugin {
 				});
 			} else {
 				authenticated = false;
-				fail(callId, "not_signed_in", check.getException());
+				fail(callId, check.isSuccessful() ? "not_signed_in" : "unavailable", check.getException());
 			}
 		});
 	}
@@ -159,12 +332,12 @@ public class PlayGamesPlugin extends GodotPlugin {
 				fail(callId, "player_unavailable", task.getException());
 				return;
 			}
-			authenticated = true;
+			if (!playerId.equals(task.getResult().getPlayerId())) {
+				clearConflicts();
+			}
 			playerId = task.getResult().getPlayerId();
-			Dictionary result = new Dictionary();
-			result.put("player_id", task.getResult().getPlayerId());
-			result.put("player_name", task.getResult().getDisplayName());
-			succeed(callId, result);
+			authenticated = true;
+			succeed(callId, profile(task.getResult()));
 		});
 	}
 
@@ -225,6 +398,17 @@ public class PlayGamesPlugin extends GodotPlugin {
 				for (Achievement achievement : buffer) {
 					boolean incremental = achievement.getType() == Achievement.TYPE_INCREMENTAL;
 					Dictionary entry = new Dictionary();
+					entry.put("name", achievement.getName());
+					entry.put("description", achievement.getDescription());
+					entry.put("hidden", achievement.getState() == Achievement.STATE_HIDDEN);
+					entry.put("incremental", incremental);
+					entry.put("xp", achievement.getXpValue());
+					if (achievement.getRevealedImageUri() != null) {
+						entry.put("revealed_image", achievement.getRevealedImageUri().toString());
+					}
+					if (achievement.getUnlockedImageUri() != null) {
+						entry.put("unlocked_image", achievement.getUnlockedImageUri().toString());
+					}
 					entry.put("unlocked", achievement.getState() == Achievement.STATE_UNLOCKED);
 					entry.put("current_steps", incremental ? achievement.getCurrentSteps() : 0);
 					entry.put("total_steps", incremental ? achievement.getTotalSteps() : 0);
@@ -238,43 +422,76 @@ public class PlayGamesPlugin extends GodotPlugin {
 		});
 	}
 
-	// All-time scores: the best ("global"), the best among friends ("friends") or those around
-	// the player's own ("around_player"); Play Games returns 25 at most.
+	private Dictionary scoreEntry(LeaderboardScore score) {
+		Dictionary entry = new Dictionary();
+		entry.put("rank", score.getRank());
+		entry.put("name", score.getScoreHolderDisplayName());
+		entry.put("score", score.getRawScore());
+		entry.put("player", score.getScoreHolder() != null && playerId.equals(score.getScoreHolder().getPlayerId()));
+		if (score.getScoreTag() != null) {
+			entry.put("tag", score.getScoreTag());
+		}
+		return entry;
+	}
+
 	@UsedByGodot
-	public void loadScores(int callId, String leaderboardId, String scope, int count) {
-		LeaderboardsClient client = PlayGames.getLeaderboardsClient(getActivity());
-		int collection = scope.equals("friends") ? LeaderboardVariant.COLLECTION_FRIENDS : LeaderboardVariant.COLLECTION_PUBLIC;
-		int max = Math.max(1, Math.min(count, 25));
-		Task<AnnotatedData<LeaderboardsClient.LeaderboardScores>> load = scope.equals("around_player")
-				? client.loadPlayerCenteredScores(leaderboardId, LeaderboardVariant.TIME_SPAN_ALL_TIME, collection, max)
-				: client.loadTopScores(leaderboardId, LeaderboardVariant.TIME_SPAN_ALL_TIME, collection, max);
-		load.addOnCompleteListener(task -> {
-			if (!task.isSuccessful() || task.getResult().get() == null) {
-				fail(callId, "scores_unavailable", task.getException());
+	public void playerScore(int id, String board, int span, boolean friends) {
+		PlayGames.getLeaderboardsClient(getActivity()).loadCurrentPlayerLeaderboardScore(board, span,
+				friends ? LeaderboardVariant.COLLECTION_FRIENDS : LeaderboardVariant.COLLECTION_PUBLIC).addOnCompleteListener(t -> {
+			if (!t.isSuccessful()) {
+				fail(id, "scores_unavailable", t.getException());
 				return;
 			}
-			LeaderboardsClient.LeaderboardScores loaded = task.getResult().get();
-			LeaderboardScoreBuffer buffer = loaded.getScores();
-			ArrayList<Dictionary> scores = new ArrayList<>();
-			for (LeaderboardScore score : buffer) {
-				Dictionary entry = new Dictionary();
-				entry.put("rank", score.getRank());
-				entry.put("name", score.getScoreHolderDisplayName());
-				entry.put("score", score.getRawScore());
-				entry.put("player", score.getScoreHolder() != null && playerId.equals(score.getScoreHolder().getPlayerId()));
-				scores.add(entry);
-			}
-			loaded.release();
+			var score = t.getResult().get();
 			Dictionary result = new Dictionary();
-			result.put("scores", scores.toArray());
-			succeed(callId, result);
+			result.put("entry", score == null ? new Dictionary() : scoreEntry(score));
+			succeed(id, result);
 		});
 	}
 
 	@UsedByGodot
-	public void submitScore(String leaderboardId, long score) {
+	public void loadScores(int callId, String board, int scope, int count, int span) {
+		runOnHostThread(() -> {
+			var client = PlayGames.getLeaderboardsClient(getActivity());
+			int collection = scope == 1 ? LeaderboardVariant.COLLECTION_FRIENDS : LeaderboardVariant.COLLECTION_PUBLIC;
+			if (scope == 3 && page == null) {
+				fail(callId, "no_page", null);
+				return;
+			}
+			var task = scope == 3 ? client.loadMoreScores(page.getScores(), count, com.google.android.gms.games.PageDirection.NEXT)
+					: scope == 2 ? client.loadPlayerCenteredScores(board, span, collection, count)
+					: client.loadTopScores(board, span, collection, count);
+			int request = ++pageRequest;
+			task.addOnCompleteListener(t -> {
+				var loaded = t.isSuccessful() ? t.getResult().get() : null;
+				if (request != pageRequest) {
+					if (loaded != null) {
+						loaded.release();
+					}
+					fail(callId, "superseded", null);
+					return;
+				}
+				if (loaded == null) {
+					fail(callId, "scores_unavailable", t.getException());
+					return;
+				}
+				resetPage();
+				page = loaded;
+				ArrayList<Dictionary> scores = new ArrayList<>();
+				for (LeaderboardScore score : loaded.getScores()) {
+					scores.add(scoreEntry(score));
+				}
+				Dictionary result = new Dictionary();
+				result.put("scores", scores.toArray());
+				succeed(callId, result);
+			});
+		});
+	}
+
+	@UsedByGodot
+	public void submitScore(String leaderboardId, long score, String tag) {
 		if (authenticated) {
-			PlayGames.getLeaderboardsClient(getActivity()).submitScore(leaderboardId, score);
+			PlayGames.getLeaderboardsClient(getActivity()).submitScore(leaderboardId, score, tag.isEmpty() ? null : tag);
 		}
 	}
 
@@ -298,7 +515,16 @@ public class PlayGamesPlugin extends GodotPlugin {
 	}
 
 	private void show(Task<Intent> intent) {
-		intent.addOnSuccessListener(value -> getActivity().startActivityForResult(value, SHOW_REQUEST));
+		intent.addOnSuccessListener(value -> {
+			Activity activity = getActivity();
+			if (activity != null && !activity.isFinishing() && !activity.isDestroyed()) {
+				try {
+					activity.startActivityForResult(value, SHOW_REQUEST);
+				} catch (android.content.ActivityNotFoundException ignored) {
+					// Native UI can disappear when Play services are updated.
+				}
+			}
+		});
 	}
 
 	// The player's friends on Play Games: [{"id", "name"}]. The first time, Play Games asks the
@@ -309,56 +535,254 @@ public class PlayGamesPlugin extends GodotPlugin {
 			fail(callId, "not_signed_in", null);
 			return;
 		}
-		PlayGames.getPlayersClient(getActivity()).loadFriends(MAX_FRIENDS, false).addOnCompleteListener(task -> {
-			if (!task.isSuccessful()) {
-				Exception exception = task.getException();
-				if (exception instanceof FriendsResolutionRequiredException && friendsCallId == 0) {
-					friendsCallId = callId;
-					try {
-						getActivity().startIntentSenderForResult(((FriendsResolutionRequiredException) exception).getResolution().getIntentSender(), FRIENDS_REQUEST, null, 0, 0, 0);
-					} catch (IntentSender.SendIntentException sendException) {
-						friendsCallId = 0;
-						fail(callId, "friends_unavailable", sendException);
-					}
-					return;
-				}
-				fail(callId, "friends_unavailable", exception);
+		runOnHostThread(() -> {
+			if (friendsCallId != 0) {
+				fail(callId, "busy", null);
 				return;
 			}
-			PlayerBuffer buffer = task.getResult().get();
-			ArrayList<Dictionary> friends = new ArrayList<>();
-			if (buffer != null) {
+			friendsCallId = callId;
+			loadFriendsPage(callId, playerId, 0, true);
+		});
+	}
+
+	private void loadFriendsPage(int id, String expected, int previous, boolean allowPrompt) {
+		var client = PlayGames.getPlayersClient(getActivity());
+		var request = previous == 0 ? client.loadFriends(FRIENDS_PAGE, false) : client.loadMoreFriends(FRIENDS_PAGE);
+		request.addOnCompleteListener(task -> {
+			PlayerBuffer buffer = task.isSuccessful() ? task.getResult().get() : null;
+			try {
+				if (friendsCallId != id) {
+					return;
+				}
+				if (!expected.equals(playerId)) {
+					friendsCallId = 0;
+					fail(id, "account_changed", null);
+					return;
+				}
+				if (buffer == null) {
+					Exception error = task.getException();
+					if (allowPrompt && error instanceof FriendsResolutionRequiredException && getActivity() != null) {
+						try {
+							var sender = ((FriendsResolutionRequiredException) error).getResolution().getIntentSender();
+							getActivity().startIntentSenderForResult(sender, FRIENDS_REQUEST, null, 0, 0, 0);
+							return;
+						} catch (IntentSender.SendIntentException exception) {
+							error = exception;
+						}
+					}
+					friendsCallId = 0;
+					fail(id, "friends_unavailable", error);
+					return;
+				}
+				// Each buffer includes the previously cached pages.
+				if (buffer.getCount() >= previous + FRIENDS_PAGE && getActivity() != null) {
+					loadFriendsPage(id, expected, buffer.getCount(), false);
+					return;
+				}
+				ArrayList<Dictionary> friends = new ArrayList<>();
 				for (Player player : buffer) {
-					Dictionary entry = new Dictionary();
+					Dictionary entry = profile(player);
 					entry.put("id", player.getPlayerId());
 					entry.put("name", player.getDisplayName());
 					friends.add(entry);
 				}
-				buffer.release();
+				friendsCallId = 0;
+				Dictionary result = new Dictionary();
+				result.put("friends", friends.toArray());
+				succeed(id, result);
+			} finally {
+				if (buffer != null) {
+					buffer.release();
+				}
 			}
-			Dictionary result = new Dictionary();
-			result.put("friends", friends.toArray());
-			succeed(callId, result);
 		});
+	}
+
+	@UsedByGodot
+	public void nextScores(int id, int count) {
+		loadScores(id, "", 3, count, LeaderboardVariant.TIME_SPAN_ALL_TIME);
+	}
+
+	@UsedByGodot
+	public void saveLimits(int id) {
+		snapshots().getMaxDataSize().addOnCompleteListener(bytes -> {
+			if (!bytes.isSuccessful()) {
+				fail(id, "limits_unavailable", bytes.getException());
+				return;
+			}
+			snapshots().getMaxCoverImageSize().addOnCompleteListener(cover -> {
+				if (!cover.isSuccessful()) {
+					fail(id, "limits_unavailable", cover.getException());
+					return;
+				}
+				Dictionary result = new Dictionary();
+				result.put("data_bytes", bytes.getResult());
+				result.put("cover_bytes", cover.getResult());
+				succeed(id, result);
+			});
+		});
+	}
+
+	@UsedByGodot
+	public void pickSave(int id, String title) {
+		runOnHostThread(() -> {
+			if (picker != 0) {
+				fail(id, "busy", null);
+				return;
+			}
+			picker = id;
+			snapshots().getSelectSnapshotIntent(title, true, false, SnapshotsClient.DISPLAY_LIMIT_NONE).addOnCompleteListener(t -> {
+				if (picker != id) {
+					return;
+				}
+				if (t.isSuccessful() && getActivity() != null) {
+					try {
+						getActivity().startActivityForResult(t.getResult(), PICK_REQUEST);
+						return;
+					} catch (RuntimeException ignored) {}
+				}
+				picker = 0;
+				fail(id, "picker_unavailable", t.getException());
+			});
+		});
+	}
+
+	@SuppressWarnings("deprecation") // Typed extras require API 33.
+	private static SnapshotMetadata selectedSave(Intent data) {
+		if (android.os.Build.VERSION.SDK_INT >= 33) {
+			return data.getParcelableExtra(SnapshotsClient.EXTRA_SNAPSHOT_METADATA, SnapshotMetadata.class);
+		}
+		return data.getParcelableExtra(SnapshotsClient.EXTRA_SNAPSHOT_METADATA);
 	}
 
 	@Override
 	public void onMainActivityResult(int requestCode, int resultCode, Intent data) {
+		if (requestCode == PICK_REQUEST && picker != 0) {
+			int id = picker;
+			picker = 0;
+			if (resultCode != Activity.RESULT_OK || data == null) {
+				fail(id, "cancelled", null);
+				return;
+			}
+			Dictionary result = new Dictionary();
+			SnapshotMetadata metadata = selectedSave(data);
+			result.put("new_slot", data.getBooleanExtra(SnapshotsClient.EXTRA_SNAPSHOT_NEW, false));
+			if (metadata != null) {
+				result.put("snapshot_name", metadata.getUniqueName());
+			}
+			succeed(id, result);
+			return;
+		}
 		if (requestCode != FRIENDS_REQUEST || friendsCallId == 0) {
 			return;
 		}
 		int callId = friendsCallId;
-		friendsCallId = 0;
 		if (resultCode == Activity.RESULT_OK) {
-			loadFriends(callId);
+			loadFriendsPage(callId, playerId, 0, false);
 		} else {
+			friendsCallId = 0;
 			fail(callId, "cancelled", null);
 		}
 	}
 
-	// Saved games (snapshots), as files: a name, the bytes, a description (Purr keeps the save's
-	// revision there) and when it was last modified, in milliseconds. Conflicts between devices
-	// are settled by Play Games keeping the newest; Purr compares revisions before writing.
+	@UsedByGodot
+	public void setConflictPolicy(int value) {
+		policy = value;
+	}
+
+	private void discard(SnapshotsClient.SnapshotConflict conflict) {
+		snapshots().discardAndClose(conflict.getSnapshot());
+		snapshots().discardAndClose(conflict.getConflictingSnapshot());
+	}
+
+	private void clearConflicts() {
+		for (var conflict : conflicts.values()) {
+			discard(conflict);
+		}
+		conflicts.clear();
+	}
+
+	private boolean owned(Snapshot snapshot, String expected) {
+		var owner = snapshot.getMetadata().getOwner();
+		return owner != null && expected.equals(owner.getPlayerId());
+	}
+
+	private Dictionary version(Snapshot snapshot) throws java.io.IOException {
+		Dictionary result = new Dictionary();
+		result.put("data", snapshot.getSnapshotContents().readFully());
+		result.put("description", snapshot.getMetadata().getDescription());
+		result.put("modified", snapshot.getMetadata().getLastModifiedTimestamp());
+		return result;
+	}
+
+	private void conflict(int id, SnapshotsClient.SnapshotConflict value, String expected) {
+		if (!expected.equals(playerId) || !owned(value.getSnapshot(), expected) || !owned(value.getConflictingSnapshot(), expected)) {
+			discard(value);
+			fail(id, "account_changed", null);
+			return;
+		}
+		try {
+			Dictionary result = new Dictionary();
+			result.put("ok", false);
+			result.put("error", "snapshot_conflict");
+			result.put("message", "Choose one of the two Play Games snapshots.");
+			result.put("conflict_id", value.getConflictId());
+			result.put("snapshot_name", value.getSnapshot().getMetadata().getUniqueName());
+			result.put("first", version(value.getSnapshot()));
+			result.put("second", version(value.getConflictingSnapshot()));
+			String name = value.getSnapshot().getMetadata().getUniqueName();
+			for (var old : new ArrayList<>(conflicts.values())) {
+				if (old.getSnapshot().getMetadata().getUniqueName().equals(name)) {
+					conflicts.remove(old.getConflictId());
+					discard(old);
+				}
+			}
+			conflicts.put(value.getConflictId(), value);
+			finish(id, result);
+		} catch (java.io.IOException error) {
+			discard(value);
+			fail(id, "load_failed", error);
+		}
+	}
+
+	@UsedByGodot
+	public void resolveSnapshot(int id, String key, boolean second) {
+		String expected = playerId;
+		runOnHostThread(() -> {
+			// A new sign-in may have started after the engine dispatched the choice.
+			// Leave both versions open so the game can retry the same conflict.
+			if (!authenticated) {
+				fail(id, "busy", null);
+				return;
+			}
+			if (!expected.equals(playerId)) {
+				fail(id, "account_changed", null);
+				return;
+			}
+			var value = conflicts.remove(key);
+			if (value == null) {
+				fail(id, "expired_conflict", null);
+				return;
+			}
+			if (!owned(value.getSnapshot(), expected) || !owned(value.getConflictingSnapshot(), expected)) {
+				discard(value);
+				fail(id, "account_changed", null);
+				return;
+			}
+			var chosen = second ? value.getConflictingSnapshot() : value.getSnapshot();
+			snapshots().discardAndClose(second ? value.getSnapshot() : value.getConflictingSnapshot());
+			snapshots().resolveConflict(key, chosen).addOnCompleteListener(t -> {
+				if (!t.isSuccessful()) {
+					fail(id, "resolution_failed", t.getException());
+				} else if (t.getResult().isConflict()) {
+					conflict(id, t.getResult().getConflict(), expected);
+				} else {
+					snapshots().discardAndClose(t.getResult().getData());
+					succeed(id, new Dictionary());
+				}
+			});
+		});
+	}
 
 	private SnapshotsClient snapshots() {
 		return PlayGames.getSnapshotsClient(getActivity());
@@ -410,6 +834,11 @@ public class PlayGamesPlugin extends GodotPlugin {
 					file.put("name", metadata.getUniqueName());
 					file.put("modified", metadata.getLastModifiedTimestamp());
 					file.put("description", metadata.getDescription());
+					file.put("played_ms", metadata.getPlayedTime());
+					file.put("progress", metadata.getProgressValue());
+					if (metadata.getCoverImageUri() != null) {
+						file.put("cover", metadata.getCoverImageUri().toString());
+					}
 					files.add(file);
 				}
 			} finally {
@@ -423,8 +852,17 @@ public class PlayGamesPlugin extends GodotPlugin {
 
 	@UsedByGodot
 	public void saveFile(int callId, String name, byte[] data, String description, String expectedPlayer) {
-		snapshots().open(name, true, SnapshotsClient.RESOLUTION_POLICY_MOST_RECENTLY_MODIFIED).addOnCompleteListener(open -> {
-			if (!open.isSuccessful() || open.getResult().isConflict()) {
+		saveWithCover(callId, name, data, description, expectedPlayer, new byte[0]);
+	}
+
+	@UsedByGodot
+	public void saveWithCover(int callId, String name, byte[] data, String description, String expectedPlayer, byte[] cover) {
+		snapshots().open(name, true, policy).addOnCompleteListener(open -> {
+			if (open.isSuccessful() && open.getResult().isConflict()) {
+				conflict(callId, open.getResult().getConflict(), expectedPlayer);
+				return;
+			}
+			if (!open.isSuccessful()) {
 				fail(callId, "saved_games_unavailable", open.getException());
 				return;
 			}
@@ -456,7 +894,34 @@ public class PlayGamesPlugin extends GodotPlugin {
 				fail(callId, "save_failed", null);
 				return;
 			}
-			SnapshotMetadataChange change = new SnapshotMetadataChange.Builder().setDescription(description).build();
+			var builder = new SnapshotMetadataChange.Builder().setDescription(description);
+			try {
+				var metadata = new JSONObject(description);
+				if (metadata.has("played_ms")) {
+					builder.setPlayedTimeMillis(Math.max(0, metadata.optLong("played_ms")));
+				}
+				if (metadata.has("progress")) {
+					builder.setProgressValue(Math.max(0, metadata.optLong("progress")));
+				}
+			} catch (JSONException ignored) {}
+			if (cover.length > 0) {
+				var bounds = new android.graphics.BitmapFactory.Options();
+				bounds.inJustDecodeBounds = true;
+				android.graphics.BitmapFactory.decodeByteArray(cover, 0, cover.length, bounds);
+				if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || (long) bounds.outWidth * bounds.outHeight > 4194304) {
+					snapshots().discardAndClose(snapshot);
+					fail(callId, "invalid_cover", null);
+					return;
+				}
+				var bitmap = android.graphics.BitmapFactory.decodeByteArray(cover, 0, cover.length);
+				if (bitmap == null) {
+					snapshots().discardAndClose(snapshot);
+					fail(callId, "invalid_cover", null);
+					return;
+				}
+				builder.setCoverImage(bitmap);
+			}
+			SnapshotMetadataChange change = builder.build();
 			snapshots().commitAndClose(snapshot, change).addOnCompleteListener(commit -> {
 				if (!commit.isSuccessful()) {
 					fail(callId, "save_failed", commit.getException());
@@ -471,8 +936,12 @@ public class PlayGamesPlugin extends GodotPlugin {
 
 	@UsedByGodot
 	public void loadFile(int callId, String name, String expectedPlayer) {
-		snapshots().open(name, false, SnapshotsClient.RESOLUTION_POLICY_MOST_RECENTLY_MODIFIED).addOnCompleteListener(open -> {
-			if (!open.isSuccessful() || open.getResult().isConflict()) {
+		snapshots().open(name, false, policy).addOnCompleteListener(open -> {
+			if (open.isSuccessful() && open.getResult().isConflict()) {
+				conflict(callId, open.getResult().getConflict(), expectedPlayer);
+				return;
+			}
+			if (!open.isSuccessful()) {
 				fail(callId, !open.isSuccessful() && notFound(open.getException()) ? "not_found" : "load_failed", open.getException());
 				return;
 			}
@@ -499,12 +968,16 @@ public class PlayGamesPlugin extends GodotPlugin {
 
 	@UsedByGodot
 	public void deleteFile(int callId, String name, String expectedPlayer) {
-		snapshots().open(name, false, SnapshotsClient.RESOLUTION_POLICY_MOST_RECENTLY_MODIFIED).addOnCompleteListener(open -> {
+		snapshots().open(name, false, policy).addOnCompleteListener(open -> {
+			if (open.isSuccessful() && open.getResult().isConflict()) {
+				conflict(callId, open.getResult().getConflict(), expectedPlayer);
+				return;
+			}
 			if (!open.isSuccessful() && notFound(open.getException())) {
 				succeed(callId, new Dictionary()); // Nothing there to delete.
 				return;
 			}
-			if (!open.isSuccessful() || open.getResult().isConflict()) {
+			if (!open.isSuccessful()) {
 				fail(callId, "delete_failed", open.getException());
 				return;
 			}

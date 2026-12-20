@@ -4,7 +4,7 @@ Use [GameCenterMultiplayerPeer](../reference/GameCenterMultiplayerPeer.md) to pl
 
 ## Start a two-player match
 
-[Enable Game Center](apple.md#game-center) and sign the app with the game's bundle ID. Start with `samples/game_center` to check sign-in. For a match, attach this script to a `Node` in a new scene with a `Button` named `FindMatch`. Set its text to **Find match**.
+[Enable Game Center](apple.md#game-center) and sign the app with the game's bundle ID. Start with `samples/game_center` to check sign-in. Run `samples/real_time` for a two-player invitation, matchmaking and a reliable wave RPC. For a match, attach this script to a `Node` in a new scene with a `Button` named `FindMatch`. Set its text to **Find match**.
 
 ```gdscript
 extends Node
@@ -64,7 +64,7 @@ func _left(_player_id: String) -> void:
     $FindMatch.disabled = false
 ```
 
-The immediate return value tells you whether Game Center could start the request. Wait for `match_started` or `match_failed` for the outcome. Call `peer.cancel_matchmaking()` if the player stops searching.
+The immediate return value tells you whether Game Center could start the request. Wait for `match_started` or `match_failed` for the outcome. Call `peer.cancel_matchmaking()` if the player stops searching. Wait for that search to finish or cancel it before starting another. Changing accounts during matchmaking emits `match_failed` with `unauthorized`. Call `peer.close()` before starting a different match on the same peer. You can send a welcome packet directly from the `peer_connected` handler.
 
 Both devices need to choose the same host. In this fixed two-player match, each device adds its own ID to the list of other players and sorts the result. The first ID becomes peer 1. If you change hosts, call `set_host()` on each device and reassign the peer to Godot. Peer IDs can change, so keep persistent player data under Game Center player IDs.
 

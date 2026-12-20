@@ -1,5 +1,5 @@
 def can_build(env, platform):
-    env.module_add_dependencies("purr", ["controls", "options"])
+    env.module_add_dependencies("purr", ["controls", "options"] + (["zip"] if env.editor_build else []))
     return True
 
 
@@ -8,7 +8,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["EpicOnlineServices", "EOSMultiplayerPeer", "LocalPlayers", "LocalPlayer", "Saves", "PlayerSaves"]
+    return ["PlayFab", "PlayFabMultiplayerPeer", "EpicOnlineServices", "EOSMultiplayerPeer", "LocalPlayers", "LocalPlayer", "Saves", "PlayerSaves"]
 
 
 def get_doc_path():

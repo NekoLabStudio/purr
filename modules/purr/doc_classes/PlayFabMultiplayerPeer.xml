@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PlayFabMultiplayerPeer" inherits="MultiplayerPeer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Godot multiplayer over PlayFab Party on Windows x86_64.
+	</brief_description>
+	<description>
+		Requires a signed-in [PlayFab] player and the optional Party adapter. Only one peer can be active. On successful setup, assign the peer to MultiplayerAPI to start polling. Connection completes asynchronously. Signing out closes the peer. The host has peer ID 1. Voice requires explicit opt-in and starts muted.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_host">
+			<return type="int" enum="Error" />
+			<param index="0" name="capacity" type="int" />
+			<param index="1" name="voice" type="bool" default="false" />
+			<description>
+				Starts a Party network for 2 to 128 users. Poll the peer and wait for [signal invitation_ready]. Voice is off by default.
+			</description>
+		</method>
+		<method name="get_peer_id_for_player" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="entity_id" type="String" />
+			<description>
+				Returns the deterministic peer ID for an entity. The host is peer 1. This does not check membership.
+			</description>
+		</method>
+		<method name="join">
+			<return type="int" enum="Error" />
+			<param index="0" name="host_entity_id" type="String" />
+			<param index="1" name="descriptor" type="String" />
+			<param index="2" name="invitation" type="String" />
+			<param index="3" name="voice" type="bool" default="false" />
+			<description>
+				Connects to a Party network using the invitation and descriptor supplied by the host. Verify the host entity ID through a trusted channel.
+			</description>
+		</method>
+		<method name="send_text">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Sends up to 1023 UTF-8 bytes to remote chat controls. Treat received text as untrusted.
+			</description>
+		</method>
+		<method name="set_microphone_muted">
+			<return type="int" enum="Error" />
+			<param index="0" name="muted" type="bool" />
+			<description>
+				Mutes or unmutes local microphone input when voice was enabled during setup. The microphone starts muted.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="audio_failed">
+			<description>
+				Emitted if Party fails to configure the audio input or output.
+			</description>
+		</signal>
+		<signal name="invitation_ready">
+			<param index="0" name="descriptor" type="String" />
+			<param index="1" name="invitation" type="String" />
+			<description>
+				Emitted when the host can share these connection details with authorised players. Keep the invitation private.
+			</description>
+		</signal>
+		<signal name="text_received">
+			<param index="0" name="entity_id" type="String" />
+			<param index="1" name="text" type="String" />
+			<description>
+				Emitted for incoming Party text from a connected player.
+			</description>
+		</signal>
+	</signals>
+</class>

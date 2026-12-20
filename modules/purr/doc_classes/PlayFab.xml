@@ -1,0 +1,327 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PlayFab" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		PlayFab player accounts, game services and multiplayer.
+	</brief_description>
+	<description>
+		Set [code]playfab/title_id[/code] and sign in before making requests. Awaited methods return a dictionary with [code]ok[/code] and, on failure, [code]error[/code] and [code]message[/code]. Service calls accept the matching PlayFab REST request dictionary and return the response payload in [code]data[/code]. Preserve the case of field names. Never include developer secrets. One local player can be signed in at a time.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_friend">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Adds a friend by FriendPlayFabId or another supported identifier.
+			</description>
+		</method>
+		<method name="cancel_matchmaking_ticket">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Cancels a ticket by QueueName and TicketId.
+			</description>
+		</method>
+		<method name="create_lobby">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Creates a polling lobby with MaxPlayers. The current player owns and joins it. Supply AccessPolicy and optional LobbyData.
+			</description>
+		</method>
+		<method name="create_matchmaking_ticket">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Creates a ticket with QueueName and GiveUpAfterSeconds. Creator.Entity defaults to this player.
+			</description>
+		</method>
+		<method name="execute_cloud_script">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Runs classic CloudScript by FunctionName with an optional FunctionParameter. Check data.Error for script failures.
+			</description>
+		</method>
+		<method name="execute_function">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Runs a registered Azure function by FunctionName. Check data.Error for execution failures.
+			</description>
+		</method>
+		<method name="find_lobbies">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Searches lobbies using an optional Filter.
+			</description>
+		</method>
+		<method name="flush_events">
+			<return type="Signal" />
+			<description>
+				Sends the current batch immediately. Failed events are discarded.
+			</description>
+		</method>
+		<method name="get_friends_list">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Lists the current player's friends.
+			</description>
+		</method>
+		<method name="get_inventory_items">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Lists Economy v2 inventory and currency balances. Supply Count and optionally ContinuationToken.
+			</description>
+		</method>
+		<method name="get_leaderboard">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Reads a progression leaderboard by LeaderboardName and PageSize. StartingPosition starts at one.
+			</description>
+		</method>
+		<method name="get_lobby">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Reads a lobby snapshot by LobbyId. Poll for changes.
+			</description>
+		</method>
+		<method name="get_match">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Reads a match by QueueName and MatchId. Set ReturnMemberAttributes to include player attributes.
+			</description>
+		</method>
+		<method name="get_matchmaking_ticket">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Reads a ticket by QueueName and TicketId.
+			</description>
+		</method>
+		<method name="get_statistics">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Reads progression statistics, optionally filtered by StatisticNames.
+			</description>
+		</method>
+		<method name="get_title_data">
+			<return type="Signal" />
+			<param index="0" name="keys" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+				Reads remote configuration. An empty list requests all public keys. Values are in result.data.Data.
+			</description>
+		</method>
+		<method name="get_user_data">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Reads player data. Use Keys to select fields.
+			</description>
+		</method>
+		<method name="invite_to_lobby">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Invites InviteeEntity to LobbyId.
+			</description>
+		</method>
+		<method name="is_authenticated" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the player has an active PlayFab session.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the title ID is configured. This does not check network access.
+			</description>
+		</method>
+		<method name="join_lobby">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Joins using ConnectionString and optional MemberData.
+			</description>
+		</method>
+		<method name="join_matchmaking_ticket">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Joins a group ticket by QueueName and TicketId. Member.Entity defaults to this player.
+			</description>
+		</method>
+		<method name="leave_lobby">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Leaves by LobbyId.
+			</description>
+		</method>
+		<method name="link_account">
+			<return type="Signal" />
+			<param index="0" name="provider" type="int" enum="PlayFab.Provider" />
+			<param index="1" name="credential" type="String" />
+			<description>
+				Links a fresh credential to this player without forcing a transfer from another account.
+			</description>
+		</method>
+		<method name="purchase_inventory_items">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Purchases an Item using PriceAmounts. Include DeleteEmptyStacks and a unique IdempotencyId per purchase.
+			</description>
+		</method>
+		<method name="queue_event">
+			<return type="bool" />
+			<param index="0" name="event_name" type="String" />
+			<param index="1" name="payload" type="Dictionary" />
+			<description>
+				Queues a telemetry event for automatic batching. Returns false when disabled, signed out or full.
+			</description>
+		</method>
+		<method name="remove_friend">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Removes a friend by FriendPlayFabId.
+			</description>
+		</method>
+		<method name="request_multiplayer_server">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Requests a server using SessionId, PreferredRegions and a BuildId or BuildAliasParams. Requires client allocation permission and can incur hosting charges.
+			</description>
+		</method>
+		<method name="search_items">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Searches the Economy v2 catalogue. Supply Count and optionally Search or Filter.
+			</description>
+		</method>
+		<method name="sign_in">
+			<return type="Signal" />
+			<param index="0" name="provider" type="int" enum="PlayFab.Provider" />
+			<param index="1" name="credential" type="String" />
+			<param index="2" name="create_account" type="bool" default="false" />
+			<description>
+				Signs in with a fresh credential for the chosen provider. Sign out before changing players. Success includes player_id, entity_id and newly_created.
+			</description>
+		</method>
+		<method name="sign_in_with_steam">
+			<return type="Signal" />
+			<param index="0" name="create_account" type="bool" default="false" />
+			<description>
+				Requests an AzurePlayFab Web API ticket from an initialised Steam client and signs in. Keep Steam callbacks running.
+			</description>
+		</method>
+		<method name="sign_out">
+			<return type="void" />
+			<description>
+				Drops the in-memory session, pending telemetry and current player. Local saves stay on disk.
+			</description>
+		</method>
+		<method name="subtract_inventory_items">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Consumes an Item and Amount. Include DeleteEmptyStacks and an IdempotencyId.
+			</description>
+		</method>
+		<method name="transfer_inventory_items">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Transfers inventory between authorised collections. Include DeleteEmptyStacks and an IdempotencyId.
+			</description>
+		</method>
+		<method name="update_lobby">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Updates LobbyData or MemberData by LobbyId.
+			</description>
+		</method>
+		<method name="update_statistics">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Updates the Statistics array if the title permits client writes.
+			</description>
+		</method>
+		<method name="update_user_data">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Updates the player's Data map. Use KeysToRemove to delete keys.
+			</description>
+		</method>
+		<method name="write_event">
+			<return type="Signal" />
+			<param index="0" name="event_name" type="String" />
+			<param index="1" name="payload" type="Dictionary" />
+			<description>
+				Sends one custom telemetry event immediately if enabled.
+			</description>
+		</method>
+		<method name="write_events">
+			<return type="Signal" />
+			<param index="0" name="request" type="Dictionary" default="{}" />
+			<description>
+				Writes an Events array to PlayStream when telemetry is enabled.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="entity_id" type="String" setter="" getter="get_entity_id">
+			The title player entity ID for multiplayer and progression.
+		</member>
+		<member name="player_id" type="String" setter="" getter="get_player_id">
+			The current PlayFab ID. After session expiry it identifies the local save cache until sign-out.
+		</member>
+	</members>
+	<signals>
+		<signal name="authentication_changed">
+			<description>
+				Emitted after sign-in or sign-out, once the save account has switched.
+			</description>
+		</signal>
+		<signal name="authentication_expired">
+			<description>
+				Emitted after an authentication failure ends the session. Request fresh credentials for the same player or sign out.
+			</description>
+		</signal>
+		<signal name="events_flushed">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				Emitted after an automatic telemetry batch completes.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="STEAM" value="0" enum="Provider">
+			A hexadecimal Steam Web API ticket for AzurePlayFab.
+		</constant>
+		<constant name="APPLE" value="1" enum="Provider">
+			A Sign in with Apple identity token as a UTF-8 string.
+		</constant>
+		<constant name="GOOGLE_PLAY_GAMES" value="2" enum="Provider">
+			A fresh Google Play Games server authorisation code.
+		</constant>
+		<constant name="CUSTOM_ID" value="3" enum="Provider">
+			A private custom identifier. New titles may disallow account creation through this provider.
+		</constant>
+	</constants>
+</class>

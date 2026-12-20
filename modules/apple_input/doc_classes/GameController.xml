@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GameController" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Apple controller features, input profiles and hardware feedback.
+	</brief_description>
+	<description>
+		Use this singleton on the main thread. Controller IDs identify a connection and differ from [Input] joypad indices. Use [Input] and [InputBindings] for ordinary actions. Use these IDs to inspect native capabilities and target [CoreHaptics]. No mapping between the two ID spaces is assumed.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="connect_virtual_controller">
+			<return type="Signal" />
+			<description>
+				Opens the system virtual controller with two sticks and four face buttons. Await [code]ok[/code], or [code]error[/code] and [code]message[/code]. One virtual controller is supported at a time.
+			</description>
+		</method>
+		<method name="disconnect_virtual_controller">
+			<return type="void" />
+			<description>
+				Removes the virtual controller or cancels a pending connection.
+			</description>
+		</method>
+		<method name="get_controllers" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns currently connected native controller IDs. Enumerate once at startup and listen for connection events.
+			</description>
+		</method>
+		<method name="get_elements" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Maps native element keys to localised name, symbol, unmapped_symbol and system_gesture. On macOS 12+, iOS 15+ and tvOS 15+, physical_inputs includes the mapped physical names. Refresh after [signal mappings_changed].
+			</description>
+		</method>
+		<method name="get_glyph" qualifiers="const">
+			<return type="Image" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="element" type="String" />
+			<param index="2" name="size" type="int" default="32" />
+			<description>
+				Renders the current system glyph for a key from [method get_elements] as a white image with transparency, or returns null if unavailable. Size must be 1 to 512 pixels. Cache until the player remaps or disconnects.
+			</description>
+		</method>
+		<method name="get_info" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns vendor, category, player_index, current, extended, micro, light, motion, motion_manual and haptic_localities. Optional fields include battery_level (fraction or negative if unknown), battery_state (native integer), adaptive_triggers, remapped and virtual. Disconnected controllers return an empty dictionary.
+			</description>
+		</method>
+		<method name="get_inputs" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Reads native values by element name. Buttons and axes are floats, directional pads are [Vector2], and touchpads report position, state and button in a dictionary. The set of available elements depends on hardware.
+			</description>
+		</method>
+		<method name="get_motion" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns acceleration in g and optionally gravity, user_acceleration, attitude as a [Quaternion] and rotation_rate in radians per second. Empty if unavailable or inactive.
+			</description>
+		</method>
+		<method name="has_keyboard" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks whether Apple reports a connected hardware keyboard. Use [Input] for keys.
+			</description>
+		</method>
+		<method name="has_mouse" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks whether Apple reports a connected mouse. Use [Input] for pointer events.
+			</description>
+		</method>
+		<method name="open_home_button_settings">
+			<return type="int" enum="Error" />
+			<description>
+				Opens the system controller Home button settings on macOS, iOS, iPadOS or visionOS 27+ with a connected controller and a compatible SDK. Unsupported on tvOS.
+			</description>
+		</method>
+		<method name="set_light">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="color" type="Color" />
+			<description>
+				Sets the controller light colour if available. Alpha is ignored.
+			</description>
+		</method>
+		<method name="set_motion_enabled">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+				Controls motion sensors on devices that require manual activation. Disable them after use. Other controllers return [constant ERR_UNAVAILABLE].
+			</description>
+		</method>
+		<method name="set_player_index">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="index" type="int" />
+			<description>
+				Sets the native player indicator from 0 to 3 or clears it with -1. Game input assignment is independent.
+			</description>
+		</method>
+		<method name="set_trigger">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="right" type="bool" />
+			<param index="2" name="mode" type="int" enum="GameController.TriggerMode" />
+			<param index="3" name="start" type="float" default="0.0" />
+			<param index="4" name="strength" type="float" default="1.0" />
+			<param index="5" name="end" type="float" default="1.0" />
+			<param index="6" name="frequency" type="float" default="0.5" />
+			<param index="7" name="end_strength" type="float" default="1.0" />
+			<description>
+				Sets a DualSense trigger on macOS 11.3+, iOS 14.5+ or tvOS 14.5+. Use normalised values from 0 to 1. For weapon and slope modes the end must exceed the start. Set [constant TRIGGER_OFF] when finished.
+			</description>
+		</method>
+		<method name="start_discovery">
+			<return type="int" enum="Error" />
+			<description>
+				Starts wireless controller discovery. Check [signal controller_connected] for newly paired devices. A busy result means discovery is already running or the calling thread is unavailable.
+			</description>
+		</method>
+		<method name="stop_discovery">
+			<return type="void" />
+			<description>
+				Stops wireless discovery started through this singleton.
+			</description>
+		</method>
+		<method name="supports_virtual_controller" qualifiers="const">
+			<return type="bool" />
+			<description>
+				True on iOS and iPadOS.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="controller_connected">
+			<param index="0" name="id" type="int" />
+			<description>
+				A new native controller is available.
+			</description>
+		</signal>
+		<signal name="controller_disconnected">
+			<param index="0" name="id" type="int" />
+			<description>
+				Discard cached information for this controller.
+			</description>
+		</signal>
+		<signal name="discovery_finished">
+			<description>
+				The system finished searching for wireless controllers.
+			</description>
+		</signal>
+		<signal name="mappings_changed">
+			<description>
+				Refresh prompts and element names after a system customisation. Requires macOS 13+, iOS 16+ or tvOS 16+.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="TRIGGER_OFF" value="0" enum="TriggerMode">
+			Remove the effect.
+		</constant>
+		<constant name="TRIGGER_FEEDBACK" value="1" enum="TriggerMode">
+			Resistance from the start position.
+		</constant>
+		<constant name="TRIGGER_WEAPON" value="2" enum="TriggerMode">
+			Resistance followed by a release.
+		</constant>
+		<constant name="TRIGGER_VIBRATION" value="3" enum="TriggerMode">
+			Vibration at the requested amplitude and frequency.
+		</constant>
+		<constant name="TRIGGER_SLOPE" value="4" enum="TriggerMode">
+			Vary resistance between start and end. Requires macOS 12.3+, iOS 15.4+ or tvOS 15.4+.
+		</constant>
+	</constants>
+</class>

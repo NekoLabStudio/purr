@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BackgroundTasks" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Requests background refresh and processing opportunities on iOS, iPadOS and tvOS.
+	</brief_description>
+	<description>
+		Set unique reverse-domain identifiers in Application &gt; Background Refresh Tasks or Background Processing Tasks in the export preset. Purr registers these at launch. Check [method get_running] on startup and on [signal tasks_available]. Call [method complete] once per token before expiry. The system can delay, interrupt or skip work. Game scripts may be suspended during a grant. Resume unfinished work in the foreground.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="String" />
+			<description>
+				Requests cancellation of a pending request. Await scheduling before cancelling. Already running tasks still require completion.
+			</description>
+		</method>
+		<method name="complete">
+			<return type="int" enum="Error" />
+			<param index="0" name="token" type="String" />
+			<param index="1" name="success" type="bool" />
+			<description>
+				Reports the result on the main thread. Returns [constant ERR_DOES_NOT_EXIST] for an expired or previously completed token.
+			</description>
+		</method>
+		<method name="get_registered" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the identifiers the system accepted at launch.
+			</description>
+		</method>
+		<method name="get_running" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Call on the main thread. Returns a snapshot of active grants, each with a task [code]id[/code] and a unique [code]token[/code]. Track tokens already being handled.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether at least one identifier is registered. The system may still reject scheduling. Always false on macOS.
+			</description>
+		</method>
+		<method name="schedule">
+			<return type="Signal" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="delay" type="float" default="0.0" />
+			<param index="2" name="network" type="bool" default="false" />
+			<param index="3" name="power" type="bool" default="false" />
+			<description>
+				Requests a grant no earlier than [param delay] seconds from now. Only processing tasks may require network access or external power. Await a dictionary with [code]ok[/code] indicating submission and on failure [code]error[/code] and [code]message[/code]. Errors include unsupported, unconfigured, invalid_argument, unavailable, denied and limit. Schedule each subsequent run separately.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="expired">
+			<param index="0" name="token" type="String" />
+			<description>
+				The system ended a grant. Stop the work. Purr has already reported failure.
+			</description>
+		</signal>
+		<signal name="tasks_available">
+			<description>
+				Read [method get_running] for active tasks. A task may have expired before this signal arrived.
+			</description>
+		</signal>
+	</signals>
+</class>

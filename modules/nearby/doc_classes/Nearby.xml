@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Nearby" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Discover a game on the local network and ask its host to join.
+	</brief_description>
+	<description>
+		On macOS, iOS, iPadOS and tvOS, set [code]nearby/usage_description[/code] before export. The signed app must declare [code]NSLocalNetworkUsageDescription[/code] and [code]_purr-game._tcp[/code] in [code]NSBonjourServices[/code]. Enable incoming and outgoing networking in the Mac sandbox. Start only after the player chooses local play. The OS may request local network permission.
+		One device advertises, the other browses and calls [method invite]. The host accepts or declines with [method respond]. Only one invitation is handled at a time. Invitations expire after 30 seconds. Use [ENetMultiplayerPeer] for reliable and unreliable game traffic after [signal invitation_accepted]. Call [method stop] before switching roles or leaving the menu.
+		[b]Security:[/b] Names, tickets and invitations travel in clear text. Use nicknames on trusted local networks. Discovery and approval do not authenticate an ENet connection. Use [member SceneMultiplayer.auth_callback] to check the fresh one-use ticket before admitting a peer. Discard it after use or expiry. Never log it. A network observer may intercept it. Use a separate authenticated channel when required.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_hosts" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the sorted names of advertised hosts for the selected game.
+			</description>
+		</method>
+		<method name="invite">
+			<return type="int" enum="Error" />
+			<param index="0" name="host" type="String" />
+			<param index="1" name="player_name" type="String" />
+			<description>
+				Requests admission from a [param host] in [method get_hosts]. Use a nickname of 1 to 40 UTF-8 bytes for [param player_name]. Returns [constant ERR_BUSY] during another request.
+			</description>
+		</method>
+		<method name="is_configured" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks the running app's Bonjour and usage description keys. Permission and connectivity are determined when starting.
+			</description>
+		</method>
+		<method name="is_ready" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the advertiser or browser is ready.
+			</description>
+		</method>
+		<method name="respond">
+			<return type="int" enum="Error" />
+			<param index="0" name="accept" type="bool" />
+			<description>
+				Answers the current invitation as host. Returns [constant ERR_DOES_NOT_EXIST] if it expired or was already answered.
+			</description>
+		</method>
+		<method name="start_advertising">
+			<return type="int" enum="Error" />
+			<param index="0" name="game_id" type="String" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="port" type="int" />
+			<description>
+				Advertises a host [param name] of 1 to 40 UTF-8 bytes. Use an ASCII identifier of at most 16 characters for [param game_id] and the game's ENet server [param port]. [constant OK] means the request started. Wait for [signal started] or [signal failed].
+			</description>
+		</method>
+		<method name="start_browsing">
+			<return type="int" enum="Error" />
+			<param index="0" name="game_id" type="String" />
+			<description>
+				Starts Bonjour browsing with the same [param game_id] as the host. Returns [constant ERR_UNCONFIGURED] without the required plist keys or [constant ERR_BUSY] if already browsing or advertising. Wait for [signal hosts_changed].
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Stops discovery and cancels pending invitations. Established ENet peers are independent and must be closed separately.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="failed">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				An asynchronous failure with [code]ok[/code] false, [code]message[/code] and [code]error[/code] ([code]denied[/code], [code]unavailable[/code], [code]timeout[/code], [code]declined[/code] or [code]connection_failed[/code]). Check [method is_ready] before retrying. Native failures also include numeric [code]native_domain[/code] and [code]native_code[/code].
+			</description>
+		</signal>
+		<signal name="hosts_changed">
+			<description>
+				Refresh the browser with [method get_hosts].
+			</description>
+		</signal>
+		<signal name="invitation_accepted">
+			<param index="0" name="session" type="Dictionary" />
+			<description>
+				Both devices receive [code]port[/code], [code]address[/code] (empty on the host) and [code]ticket[/code] ([PackedByteArray]). See [code]samples/nearby[/code] for ENet admission checks.
+			</description>
+		</signal>
+		<signal name="invitation_received">
+			<param index="0" name="player_name" type="String" />
+			<description>
+				The host received a join request. Show the untrusted nickname as plain text and ask the host before calling [method respond].
+			</description>
+		</signal>
+		<signal name="started">
+			<description>
+				The browser or advertiser is ready.
+			</description>
+		</signal>
+	</signals>
+</class>

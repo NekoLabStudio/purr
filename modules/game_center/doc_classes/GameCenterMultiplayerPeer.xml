@@ -21,6 +21,18 @@
 				Stops [method find_match] and [method find_party_match] waiting.
 			</description>
 		</method>
+		<method name="choose_best_host">
+			<return type="int" enum="Error" />
+			<description>
+				Asks GameKit which connected player is best suited to host. Returns [constant ERR_UNCONFIGURED] without a match. On [constant OK], wait for [signal best_host_selected] and agree on the host before calling [method set_host].
+			</description>
+		</method>
+		<method name="find_activity_match">
+			<return type="int" enum="Error" />
+			<description>
+				Starts matchmaking for the current Game Center activity with a party code. Use after [signal GameCenter.activity_requested] or [method GameCenter.start_activity] on OS 26 or later.
+			</description>
+		</method>
 		<method name="find_match">
 			<return type="int" enum="Error" />
 			<param index="0" name="min_players" type="int" />
@@ -94,8 +106,10 @@
 		<method name="send_message">
 			<return type="int" enum="Error" />
 			<param index="0" name="message" type="String" />
+			<param index="1" name="player_id" type="String" default="&quot;&quot;" />
+			<param index="2" name="reliable" type="bool" default="true" />
 			<description>
-				Sends [param message] to every other player in the match, reliably, alongside the game's packets. [signal message_received] fires on their side.
+				Sends [param message] to [param player_id] or all connected players if empty. Set [param reliable] to [code]false[/code] to allow packet loss. Returns [constant ERR_DOES_NOT_EXIST] for no recipients. [signal message_received] fires on their side.
 			</description>
 		</method>
 		<method name="set_host">
@@ -105,8 +119,31 @@
 				Makes the player with this gamePlayerID the host, peer [code]1[/code]. Every peer ID may change, so the game hears about every player again: set the peer on the [MultiplayerAPI] again afterwards.
 			</description>
 		</method>
+		<method name="show_matchmaker">
+			<return type="int" enum="Error" />
+			<param index="0" name="min_players" type="int" />
+			<param index="1" name="max_players" type="int" />
+			<param index="2" name="mode" type="int" enum="GameCenter.MatchmakingMode" default="0" />
+			<param index="3" name="player_group" type="int" default="0" />
+			<param index="4" name="player_attributes" type="int" default="0" />
+			<param index="5" name="start_early" type="bool" default="true" />
+			<description>
+				Presents Game Center matchmaking for the requested player count. [param player_group] separates player pools and [param player_attributes] supplies a 32-bit matchmaking mask. [param start_early] lets players start before reaching [param max_players]. Non-default modes require macOS 12 or later on Mac and depend on GameKit support for the selected request.
+			</description>
+		</method>
 	</methods>
+	<members>
+		<member name="reinvite_disconnected_player" type="bool" setter="set_reinvite_disconnected_player" getter="is_reinvite_disconnected_player" default="false">
+			Allow GameKit to reinvite the disconnected player in a two-player match when supported. Reconnection is not guaranteed.
+		</member>
+	</members>
 	<signals>
+		<signal name="best_host_selected">
+			<param index="0" name="player_id" type="String" />
+			<description>
+				Emitted with the suggested game-scoped ID, or an empty string if GameKit could not choose a host. Closing or replacing the match discards pending recommendations.
+			</description>
+		</signal>
 		<signal name="match_failed">
 			<param index="0" name="error" type="String" />
 			<param index="1" name="message" type="String" />

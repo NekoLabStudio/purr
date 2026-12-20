@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BackgroundTransfers" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		System-managed HTTPS file uploads and downloads.
+	</brief_description>
+	<description>
+		Use on the main thread in an exported Apple app. The system controls scheduling and retry. Completion does not wake the game. Connect [signal completed] and reconcile [method get_active] and [method get_completed] at startup and on resume. The system can evict Apple TV data or cancel transfers after a force quit. Use trusted servers. Do not put credentials in URLs.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="acknowledge">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="String" />
+			<description>
+				Removes the stored receipt only. The game manages the downloaded file.
+			</description>
+		</method>
+		<method name="cancel">
+			<return type="Signal" />
+			<param index="0" name="id" type="String" />
+			<description>
+				Await for [code]ok[/code] when cancellation was requested, otherwise [code]error[/code] and [code]message[/code]. A transfer can finish before cancellation reaches it.
+			</description>
+		</method>
+		<method name="download">
+			<return type="Dictionary" />
+			<param index="0" name="url" type="String" />
+			<param index="1" name="allow_cellular" type="bool" default="true" />
+			<description>
+				Queues a GET request. Returns [code]ok[/code] and a new [code]id[/code] if scheduled, otherwise [code]error[/code] and [code]message[/code]. Keep the ID until completion. A successful download is saved under [code]user://background_transfers/[/code]. Inspect and move the file before acknowledging the receipt.
+			</description>
+		</method>
+		<method name="get_active">
+			<return type="Signal" />
+			<description>
+				Await for a result containing [code]ok[/code] and [code]tasks[/code], or [code]error[/code] and [code]message[/code]. Entries include id, upload, bytes transferred and total bytes (-1 if unknown).
+			</description>
+		</method>
+		<method name="get_completed">
+			<return type="Signal" />
+			<description>
+				Await for [code]ok[/code] and [code]transfers[/code] containing unacknowledged receipts, or [code]error[/code] and [code]message[/code]. See [signal completed] for receipt fields. Deduplicate against live completion events by ID. Missing downloads are reported as [code]missing[/code].
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks the calling thread and exported bundle identity. A sandboxed Mac app also needs permission for outgoing connections.
+			</description>
+		</method>
+		<method name="upload">
+			<return type="Dictionary" />
+			<param index="0" name="url" type="String" />
+			<param index="1" name="path" type="String" />
+			<param index="2" name="allow_cellular" type="bool" default="true" />
+			<description>
+				Queues a PUT request for a regular file below [code]user://[/code]. Returns the same scheduling information as [method download]. Keep the source unchanged until completion. The server response body is discarded.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="completed">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				A transfer finished. The receipt includes id, upload, http_status, ok and persisted. A successful download includes path. Failures include error and message. Possible failures include cancelled, timeout, network, http_error and storage. If persisted is false, the receipt could not be saved for later retrieval.
+			</description>
+		</signal>
+	</signals>
+</class>

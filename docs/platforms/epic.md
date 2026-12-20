@@ -22,6 +22,8 @@ In the portal, create a product and a game client with permission to use Connect
 
 ## Export a game
 
+The Android Gradle template enables core library desugaring for Epic's AAR and supplies its login URL scheme (`eos.` followed by the lowercased client ID). If you maintain a custom Gradle build, regenerate it from the matching Purr templates after backing up your changes. Epic works independently of the Google Play export options.
+
 Enable `platforms/epic_online_services` on each export preset that needs the runtime. You can enable [Steam](steam.md) on the same desktop preset. Android needs Gradle Build, a 64-bit architecture, internet access and Purr's Android templates. The iOS export stages Epic's framework under the project's generated data directory for Xcode. Keep generated files out of source control. EOS is unavailable on tvOS and visionOS.
 
 ## Try a match

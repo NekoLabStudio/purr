@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <meta-data android:name="org.godotengine.plugin.v2.PlayInputAndroid"
+            android:value="studio.nekolab.purr.playgames.InputPlugin" />
+    </application>
+</manifest>

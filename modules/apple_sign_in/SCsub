@@ -1,0 +1,11 @@
+#!/usr/bin/env python
+
+Import("env")
+Import("env_modules")
+
+sign_in = env_modules.Clone()
+sign_in.add_source_files(env.modules_sources, "*.mm")
+sign_in.add_source_files(env.modules_sources, "*.cpp")
+
+if env["platform"] == "macos":
+    env.Append(LINKFLAGS=["-framework", "AuthenticationServices", "-framework", "Security"])

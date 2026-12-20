@@ -2,9 +2,25 @@
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/os/os.h"
 #include "modules/modules_enabled.gen.h"
 
 namespace PlatformSDK {
+#ifdef TOOLS_ENABLED
+String party_runtime() {
+	const String root = OS::get_singleton()->get_environment("PLAYFAB_PARTY_PATH");
+	if (root.is_absolute_path()) {
+		for (const char *name : { "PartyWin.dll", "build/native/lib/x64/release/PartyWin.dll" }) {
+			const String path = root.path_join(name);
+			if (FileAccess::exists(path) && FileAccess::get_size(path) > 0) {
+				return path;
+			}
+		}
+	}
+	return String();
+}
+#endif
+
 namespace {
 // EOS_GetVersion can append a changelist, platform SDK and build profile.
 // Valve occasionally ships lettered revisions, e.g. 1.58a.

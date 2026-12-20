@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Notifications" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Local notifications and incoming Apple push notifications.
+	</brief_description>
+	<description>
+		Enable Application &gt; Notifications in the Apple export preset. Connect [signal events_available] then call [method take_events] at startup. Ask for permission in response to a user action. Apple TV supports badges only.
+		Await asynchronous calls for a dictionary containing [code]ok[/code] or a failure with [code]error[/code] and [code]message[/code]. Handle [code]denied[/code], [code]unconfigured[/code], [code]invalid_argument[/code], [code]unsupported[/code] and [code]failed[/code]. The system controls delivery. Never depend on a notification arriving at a particular time.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel">
+			<return type="int" enum="Error" />
+			<param index="0" name="ids" type="PackedStringArray" />
+			<description>
+				Requests cancellation of pending notifications with the given non-empty identifiers. Returns [constant OK] when submitted. This does not remove already delivered notifications.
+			</description>
+		</method>
+		<method name="get_delivered">
+			<return type="Signal" />
+			<description>
+				Returns a [code]notifications[/code] array of delivered items still in Notification Centre, including [code]delivered_at[/code] in Unix seconds. Unavailable on tvOS.
+			</description>
+		</method>
+		<method name="get_pending">
+			<return type="Signal" />
+			<description>
+				Returns a [code]notifications[/code] array of scheduled items. Each contains [code]id[/code], [code]repeats[/code], available content fields and, where applicable, [code]seconds[/code] or [code]next_at[/code] in Unix seconds.
+			</description>
+		</method>
+		<method name="get_settings">
+			<return type="Signal" />
+			<description>
+				Returns [code]authorization[/code] (see [enum Authorization]) and [code]badge[/code] availability. Includes [code]alert[/code] and [code]sound[/code] on platforms that support them. Does not prompt.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether this exported game has the notifications delegate installed. This is separate from permission.
+			</description>
+		</method>
+		<method name="register_remote">
+			<return type="int" enum="Error" />
+			<description>
+				Requests APNs registration on the main thread. Select a Push Notifications environment in the preset and sign with a matching profile. [constant OK] means registration started. Read the result through [method take_events].
+			</description>
+		</method>
+		<method name="remove_delivered">
+			<return type="int" enum="Error" />
+			<param index="0" name="ids" type="PackedStringArray" />
+			<description>
+				Requests removal of the specified notifications from Notification Centre. Returns [constant ERR_UNAVAILABLE] on tvOS.
+			</description>
+		</method>
+		<method name="request_permission">
+			<return type="Signal" />
+			<description>
+				Asks for notification permission. The request covers badges and, where supported, sounds and alerts. If denied, let the player change the setting in the system.
+			</description>
+		</method>
+		<method name="schedule">
+			<return type="Signal" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="content" type="Dictionary" />
+			<param index="2" name="trigger" type="Dictionary" />
+			<description>
+				Schedules a local notification, replacing a pending request with the same [param id]. Set [param content] fields [code]title[/code], [code]body[/code], [code]category[/code] (strings), [code]sound[/code] (bool), [code]badge[/code] (non-negative int) and [code]data[/code] (a JSON dictionary without null values). On tvOS use only [code]badge[/code].
+				Use [code]{"seconds": 120}[/code] or [code]{"calendar": {"hour": 9, "minute": 30}}[/code] for [param trigger]. Calendar keys include year, month, day, weekday (Sunday is 1 in the Gregorian calendar), hour, minute and second. Set [code]repeat[/code] to true for recurring reminders. Repeating intervals require at least 60 seconds. On iOS and iPadOS, with location permission, use [code]latitude[/code], [code]longitude[/code], [code]radius[/code] in metres and optional [code]exit[/code] instead. Use a unique region identifier.
+			</description>
+		</method>
+		<method name="set_badge">
+			<return type="Signal" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Sets the app icon badge. Use zero to clear it. Requires macOS 13, iOS 16, iPadOS 16 or tvOS 16.
+			</description>
+		</method>
+		<method name="set_categories">
+			<return type="int" enum="Error" />
+			<param index="0" name="categories" type="Dictionary" />
+			<description>
+				Replaces all categories. Each category ID maps to a dictionary of foreground action IDs and localised titles, for example [code]{"invite": {"view": "View"}}[/code]. The action IDs open and dismiss are reserved. Unavailable on tvOS.
+			</description>
+		</method>
+		<method name="supports_alerts" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the platform supports alert content. Apple TV only supports badges.
+			</description>
+		</method>
+		<method name="supports_badge_updates" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether this OS supports [method set_badge].
+			</description>
+		</method>
+		<method name="supports_location_triggers" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether this platform supports location triggers. Does not request or check permission.
+			</description>
+		</method>
+		<method name="take_events">
+			<return type="Array" />
+			<description>
+				Returns and clears the in-memory event queue on the main thread. Each event has a [code]type[/code]. A [code]foreground[/code] or [code]response[/code] event carries a [code]notification[/code] dictionary. Responses include an [code]action[/code] of open, dismiss or a custom action ID. A [code]registered[/code] event carries a private [PackedByteArray] token. A [code]registration_failed[/code] event has a message and native error details. A [code]remote[/code] event includes the APNs [code]data[/code] dictionary. Treat payloads as untrusted and refresh authoritative state when resuming.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="foreground_presentation_enabled" type="bool" setter="set_foreground_presentation_enabled" getter="is_foreground_presentation_enabled">
+			Whether to show system notifications while the game is in front. Foreground events are queued either way.
+		</member>
+	</members>
+	<signals>
+		<signal name="events_available">
+			<description>
+				Emitted when events arrive. Connect before the first call to [method take_events].
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="AUTHORIZATION_UNDETERMINED" value="0" enum="Authorization">
+			The player has not been asked.
+		</constant>
+		<constant name="AUTHORIZATION_DENIED" value="1" enum="Authorization">
+			The player declined notification access.
+		</constant>
+		<constant name="AUTHORIZATION_GRANTED" value="2" enum="Authorization">
+			The system permits notifications subject to individual settings.
+		</constant>
+		<constant name="AUTHORIZATION_PROVISIONAL" value="3" enum="Authorization">
+			The system allows quiet notifications.
+		</constant>
+		<constant name="AUTHORIZATION_EPHEMERAL" value="4" enum="Authorization">
+			The system permits notifications for a limited time.
+		</constant>
+	</constants>
+</class>

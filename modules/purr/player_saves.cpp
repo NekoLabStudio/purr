@@ -25,6 +25,22 @@ PlayerSaves::Backend PlayerSaves::get_backend() const {
 	return current() ? Purr::get_singleton()->backend() : BACKEND_LOCAL;
 }
 
+bool PlayerSaves::remove(const String &p_slot) {
+	if (!has(p_slot) || p_slot == "purr_controls" || p_slot == "purr_options") {
+		return false;
+	}
+	Dictionary summary;
+	summary["purr_deleted"] = true;
+	return Purr::get_singleton()->save(prefix + p_slot, Variant(), summary, true);
+}
+
+Dictionary PlayerSaves::get_slot_info(const String &p_slot) const {
+	if (!current() || !is_valid_slot(p_slot)) {
+		return Dictionary();
+	}
+	return Purr::get_singleton()->slot_info(prefix + p_slot);
+}
+
 bool PlayerSaves::save(const String &p_slot, const Variant &p_data, const Dictionary &p_summary) {
 	ERR_FAIL_COND_V(!current() || !is_valid_slot(p_slot), false);
 	ERR_FAIL_COND_V_MSG(p_slot == "purr_controls" || p_slot == "purr_options", false, "This slot is reserved for player preferences.");
@@ -37,7 +53,11 @@ Variant PlayerSaves::load(const String &p_slot) const {
 }
 
 bool PlayerSaves::has(const String &p_slot) const {
-	return current() && is_valid_slot(p_slot) && !Purr::get_singleton()->read(prefix + p_slot).is_empty();
+	if (!current() || !is_valid_slot(p_slot)) {
+		return false;
+	}
+	const Dictionary record = Purr::get_singleton()->read(prefix + p_slot);
+	return !record.is_empty() && !bool(record.get("deleted", false));
 }
 
 Dictionary PlayerSaves::get_summary(const String &p_slot) const {
@@ -51,7 +71,7 @@ PackedStringArray PlayerSaves::get_slots() const {
 	for (const String &key : Purr::get_singleton()->keys()) {
 		if (key.begins_with(prefix)) {
 			const String slot = key.trim_prefix(prefix);
-			if (slot != "purr_options" && slot != "purr_controls") {
+			if (slot != "purr_options" && slot != "purr_controls" && !bool(Purr::get_singleton()->read(key).get("deleted", false))) {
 				slots.push_back(slot);
 			}
 		}
@@ -70,6 +90,8 @@ void PlayerSaves::resolve_conflict(const String &p_slot, bool p_keep_local) {
 }
 
 void PlayerSaves::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("remove", "slot"), &PlayerSaves::remove);
+	ClassDB::bind_method(D_METHOD("get_slot_info", "slot"), &PlayerSaves::get_slot_info);
 	ClassDB::bind_method(D_METHOD("get_backend"), &PlayerSaves::get_backend);
 	ClassDB::bind_method(D_METHOD("save", "slot", "data", "summary"), &PlayerSaves::save, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("get_slots"), &PlayerSaves::get_slots);
@@ -86,4 +108,5 @@ void PlayerSaves::_bind_methods() {
 	BIND_ENUM_CONSTANT(BACKEND_STEAM);
 	BIND_ENUM_CONSTANT(BACKEND_ICLOUD);
 	BIND_ENUM_CONSTANT(BACKEND_PLAY_GAMES);
+	BIND_ENUM_CONSTANT(BACKEND_PLAYFAB);
 }
