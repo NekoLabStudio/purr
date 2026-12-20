@@ -70,7 +70,7 @@ if [ -n "${VULKAN_SDK_PATH:-}" ]; then
 elif ! ls -d "$HOME"/VulkanSDK/*/ >/dev/null 2>&1; then
 	vulkan=no
 	echo "No Vulkan SDK in ~/VulkanSDK, so this build has Metal only."
-	echo "To add Vulkan, run: sh godot/misc/scripts/install_vulkan_sdk_macos.sh"
+	echo "To add Vulkan, run: support/install-vulkan-sdk-macos.sh"
 fi
 
 if [ ! -d bin/build_deps/accesskit ]; then
