@@ -8,7 +8,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["PlayGames", "GooglePlayStore"]
+    return ["PlayGames", "GooglePlayStore", "GooglePlay"]
 
 
 def get_doc_path():

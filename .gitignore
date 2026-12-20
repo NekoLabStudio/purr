@@ -33,4 +33,4 @@ __pycache__/
 
 # Local data left by earlier checkouts.
 /online/
-modules/play_games/android/eos/build/
+modules/play_games/android/*/build/

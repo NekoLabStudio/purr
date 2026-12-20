@@ -7,6 +7,7 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/marshalls.h"
+#include "core/io/dir_access.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "modules/controls/input_bindings.h"
@@ -54,6 +55,9 @@ Dictionary unpack(const PackedByteArray &p_bytes) {
 	}
 	Dictionary record = value;
 	const Variant revision = record.get("revision", Variant());
+	if (record.get("deleted", false).get_type() != Variant::BOOL || (bool(record.get("deleted", false)) && record.get("data", Variant()).get_type() != Variant::NIL)) {
+		return Dictionary();
+	}
 	if (!record.has("data") || revision.get_type() != Variant::STRING || String(revision).is_empty() ||
 			record.get("base", "").get_type() != Variant::STRING || record.get("summary", Variant()).get_type() != Variant::DICTIONARY) {
 		return Dictionary();
@@ -91,7 +95,11 @@ Purr::Purr() {
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "play_games/app_id", PROPERTY_HINT_PLACEHOLDER_TEXT, "123456789012"), "");
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "play_games/server_client_id"), "");
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "play_games/saved_games"), false);
-	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "google_play/billing"), false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "play_games/conflict_policy", PROPERTY_HINT_ENUM, "Manual:-1,Longest Play Time:1,Last Known Good:2,Most Recent:3,Highest Progress:4"), 3);
+	for (const char *feature : { "billing", "assets", "reviews", "updates", "referrer", "integrity", "pc_input" }) {
+		GLOBAL_DEF(PropertyInfo(Variant::BOOL, String("google_play/") + feature), false);
+	}
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "android/device_info"), false);
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "saves/sync_controls"), true);
 	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "saves/synced_options"), PackedStringArray());
 	if (!Engine::get_singleton()->is_editor_hint()) {
@@ -101,6 +109,28 @@ Purr::Purr() {
 
 Purr::~Purr() {
 	singleton = nullptr;
+}
+
+// Keep only the cache key during a service outage. The authenticated ID is
+// still required by platform() before any remote read or write.
+void Purr::play_games_identity(const String &p_player, bool p_offline) {
+	if (p_offline) {
+		if (!p_player.is_empty()) {
+			offline_play_account = "play_" + p_player.sha256_text();
+		}
+		return;
+	}
+	const bool recovering = !offline_play_account.is_empty();
+	offline_play_account = String();
+	// Switch profiles and notify the game before authentication_changed or
+	// an awaiting caller can autosave the previous player's in-memory state.
+	if (provider == "PlayGames" || bool(GLOBAL_GET("play_games/saved_games"))) {
+		ensure();
+	}
+	if (recovering && provider == "PlayGames" && !p_player.is_empty()) {
+		retry = SaveRetry();
+		schedule();
+	}
 }
 
 String Purr::identify(String &r_provider) {
@@ -122,15 +152,19 @@ String Purr::identify(String &r_provider) {
 	if (setting == "automatic" || setting == "icloud") {
 		Object *icloud = service("ICloud");
 		if (icloud && !String(icloud->call("get_container")).is_empty() && (setting == "icloud" || !OS::get_singleton()->has_feature("editor") || bool(icloud->call("is_available")))) {
+			const Callable changed = callable_mp(this, &Purr::sync);
+			if (!icloud->is_connected(SNAME("account_changed"), changed)) {
+				icloud->connect(SNAME("account_changed"), changed);
+			}
 			r_provider = "ICloud";
 			return "icloud_" + String(icloud->call("get_container")).sha256_text() + "_" + String(icloud->call("get_account_key"));
 		}
 	}
 	if ((setting == "automatic" || setting == "play_games") && bool(GLOBAL_GET("play_games/saved_games"))) {
 		Object *play = service("PlayGames");
-		if (play && bool(play->call("is_available"))) {
+		if (play && (!offline_play_account.is_empty() || bool(play->call("is_available")) || bool(play->call("is_authenticated")))) {
 			r_provider = "PlayGames";
-			return "play_" + String(play->call("get_player_id")).sha256_text();
+			return offline_play_account.is_empty() ? "play_" + String(play->call("get_player_id")).sha256_text() : offline_play_account;
 		}
 	}
 	return "local";
@@ -164,6 +198,9 @@ PlayerSaves::Backend Purr::backend() const {
 }
 
 void Purr::ensure() {
+	if (switching_account) {
+		return;
+	}
 	if (!Engine::get_singleton()->is_editor_hint()) {
 		PurrAppWatcher::ensure();
 	}
@@ -172,12 +209,14 @@ void Purr::ensure() {
 	if (account == next) {
 		return;
 	}
-	const bool switching = generation > 0;
+	switching_account = generation > 0;
 	generation++;
 	account = next;
 	provider = selected;
 	busy = again = failed = restored = false;
 	pending = 0;
+	retry = SaveRetry();
+	last_error = String();
 	conflicts.clear();
 	profiles.clear();
 	players.clear();
@@ -205,7 +244,8 @@ void Purr::ensure() {
 	refresh_profiles();
 	restored = provider.is_empty();
 	schedule();
-	if (switching) {
+	if (switching_account) {
+		switching_account = false;
 		LocalPlayers::get_singleton()->emit_signal(SNAME("player_changed"));
 	}
 }
@@ -216,6 +256,7 @@ void Purr::authenticated(const Dictionary &p_result) {
 	if (p_result.get("error", "") == "superseded") {
 		schedule();
 	} else if (!bool(p_result.get("ok", false))) {
+		record_failure(p_result);
 		Saves::get_singleton()->emit_signal(SNAME("sync_finished"), false);
 	}
 }
@@ -325,9 +366,22 @@ Dictionary Purr::read(const String &p_key) const {
 	return unpack(store.read(p_key + ".save"));
 }
 
-bool Purr::save(const String &p_key, const Variant &p_value, const Dictionary &p_summary) {
+bool Purr::save(const String &p_key, const Variant &p_value, const Dictionary &p_summary, bool p_deleted) {
+	// Restoring bindings, options and profiles emits signals before player_changed.
+	// An autosave from those handlers can still belong to the previous session.
+	if (switching_account) {
+		return false;
+	}
 	ERR_FAIL_COND_V(!valid_key(p_key), false);
 	Dictionary record = read(p_key);
+	if (record.is_empty() && store.exists(p_key + ".save")) {
+		return false;
+	}
+	if (p_deleted) {
+		record["deleted"] = true;
+	} else {
+		record.erase("deleted");
+	}
 	const String revision = new_id();
 	ERR_FAIL_COND_V(revision.is_empty(), false);
 	record["revision"] = revision;
@@ -342,6 +396,50 @@ bool Purr::save(const String &p_key, const Variant &p_value, const Dictionary &p
 		schedule();
 	}
 	return true;
+}
+
+Dictionary Purr::slot_info(const String &p_key) const {
+	const Dictionary record = read(p_key);
+	Dictionary info;
+	info["revision"] = record.get("revision", "");
+	info["base"] = record.get("base", "");
+	info["deleted"] = record.get("deleted", false);
+	info["pending"] = dirty(record);
+	info["conflict"] = conflicts.has(p_key);
+	info["corrupt"] = record.is_empty() && store.exists(p_key + ".save");
+	return info;
+}
+
+Dictionary Purr::sync_status() const {
+	Dictionary info;
+	info["ready"] = restored;
+	info["syncing"] = busy || authenticating;
+	info["error"] = last_error;
+	info["conflicts"] = (int)conflicts.size();
+	info["retry_after"] = retry.remaining(OS::get_singleton()->get_ticks_msec());
+	Ref<DirAccess> dir = DirAccess::open("user://");
+	info["free_bytes"] = dir.is_valid() ? int64_t(dir->get_space_left()) : -1;
+#ifdef TVOS_ENABLED
+	info["evictable"] = !provider.is_empty();
+#else
+	info["evictable"] = false;
+#endif
+	return info;
+}
+
+void Purr::record_failure(const Dictionary &p_result) {
+	failed = true;
+	const String code = p_result.get("error", "failed");
+	if (last_error.is_empty() || code == "quota_exceeded") {
+		last_error = code;
+	}
+	if (provider != "ICloud") {
+		return;
+	}
+	const double suggested = p_result.get("retry_after", 0.0);
+	if (suggested > 0 || code == "offline" || code == "unavailable" || code == "rate_limited" || code == "partial_failure" || code == "conflict") {
+		retry.defer(OS::get_singleton()->get_ticks_msec(), suggested);
+	}
 }
 
 bool Purr::has_pending() const {
@@ -428,18 +526,34 @@ void Purr::sync() {
 	schedule();
 }
 
+bool Purr::retry_due() const {
+	return !busy && !authenticating && retry.pending() && retry.due(OS::get_singleton()->get_ticks_msec());
+}
+
 void Purr::begin() {
 	ensure();
 	if (busy || !again) {
 		return;
 	}
 	again = false;
+	if (!retry.begin(OS::get_singleton()->get_ticks_msec())) {
+		Saves::get_singleton()->emit_signal(SNAME("sync_finished"), false);
+		return;
+	}
+	last_error = String();
 	busy = true;
 	failed = false;
 	Object *api = platform();
 	if (!api) {
 		busy = false;
-		if (provider == "PlayGames") {
+		if (provider == "ICloud") {
+			Object *icloud = service(provider);
+			if (icloud && !authenticating) {
+				authenticating = true;
+				Signal auth = icloud->call("refresh_account");
+				auth.connect(callable_mp(this, &Purr::authenticated), CONNECT_ONE_SHOT);
+			}
+		} else if (provider == "PlayGames") {
 			if (authenticating) {
 				return;
 			}
@@ -476,7 +590,7 @@ void Purr::listed(const Dictionary &p_result, uint64_t p_generation) {
 	}
 	Object *api = platform();
 	if (!api || !bool(p_result.get("ok", false)) || p_result.get("files", Variant()).get_type() != Variant::ARRAY) {
-		failed = true;
+		record_failure(p_result);
 		finish();
 		return;
 	}
@@ -554,6 +668,7 @@ void Purr::listed(const Dictionary &p_result, uint64_t p_generation) {
 		}
 		const bool upload = file.is_empty() || remote == base;
 		if (upload && local.is_empty()) {
+			last_error = "corrupt";
 			failed = true;
 			continue;
 		}
@@ -587,7 +702,7 @@ void Purr::transferred(const Dictionary &p_result, uint64_t p_generation, const 
 	Dictionary local = read(p_key);
 	Dictionary record;
 	if (!bool(p_result.get("ok", false)) || (p_upload && local.is_empty())) {
-		failed = true;
+		record_failure(p_result);
 	} else if (p_upload) {
 		record = local;
 		record["base"] = p_revision;
@@ -608,7 +723,11 @@ void Purr::transferred(const Dictionary &p_result, uint64_t p_generation, const 
 		}
 	}
 	if (!record.is_empty()) {
-		if (!store.write(p_key + ".save", pack(record), dirty(record))) {
+		const String file = p_key + ".save";
+		if (local.is_empty() && store.exists(file) && !store.preserve(file)) {
+			last_error = "corrupt";
+			failed = true;
+		} else if (!store.write(file, pack(record), dirty(record))) {
 			failed = true;
 		} else if (!dirty(record)) {
 			conflicts.erase(p_key);
@@ -673,6 +792,11 @@ void Purr::finish() {
 	const uint64_t completed = generation;
 	busy = false;
 	restored = restored || !failed;
+	if (!failed) {
+		retry = SaveRetry();
+	} else if (last_error.is_empty()) {
+		last_error = "failed";
+	}
 	refresh_profiles();
 	for (const Variant &key : conflicts.keys()) {
 		if (completed == generation && conflicts.has(key)) {

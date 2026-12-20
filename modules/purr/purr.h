@@ -2,6 +2,7 @@
 
 #include "local_player.h"
 #include "purr_save_store.h"
+#include "save_retry.h"
 
 #include "core/templates/hash_map.h"
 
@@ -14,13 +15,18 @@ class Purr : public Object {
 	PurrSaveStore store;
 	String account;
 	String provider;
+	String offline_play_account;
 	uint64_t generation = 0;
+	bool switching_account = false;
 	bool authenticating = false;
 	bool busy = false;
 	bool again = false;
 	bool failed = false;
 	bool restored = false;
 	int pending = 0;
+	String last_error;
+	SaveRetry retry;
+	void record_failure(const Dictionary &p_result);
 	Ref<LocalPlayer> player;
 	Array players;
 	Array remembered;
@@ -52,11 +58,15 @@ public:
 	~Purr();
 	void ensure();
 	void sync();
+	void play_games_identity(const String &p_player, bool p_offline);
+	bool retry_due() const;
 	bool is_ready() const { return restored; }
 	bool has_pending() const;
 	PlayerSaves::Backend backend() const;
 	Dictionary read(const String &p_key) const;
-	bool save(const String &p_key, const Variant &p_value, const Dictionary &p_summary);
+	bool save(const String &p_key, const Variant &p_value, const Dictionary &p_summary, bool p_deleted = false);
+	Dictionary slot_info(const String &p_key) const;
+	Dictionary sync_status() const;
 	void resolve(const String &p_key, bool p_keep);
 	PackedStringArray keys() const;
 	uint64_t session() const { return generation; }

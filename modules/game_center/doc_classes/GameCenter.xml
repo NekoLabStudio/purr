@@ -21,6 +21,18 @@
 				Signs the player in to Game Center, showing Apple's sign-in screen if needed. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]error[/code], plus [code]player_name[/code].
 			</description>
 		</method>
+		<method name="cancel_turn_based_matchmaker">
+			<return type="int" enum="Error" />
+			<description>
+				Dismisses the native picker and posts [constant TURN_PICKER_CANCELLED]. Returns [constant ERR_DOES_NOT_EXIST] if no picker is open.
+			</description>
+		</method>
+		<method name="end_activity">
+			<return type="void" />
+			<description>
+				Ends the active Game Center activity and cancels pending [method start_activity] requests.
+			</description>
+		</method>
 		<method name="end_party">
 			<return type="void" />
 			<description>
@@ -30,13 +42,77 @@
 		<method name="fetch_identity_verification">
 			<return type="Signal" />
 			<description>
-				Asks Game Center for a signature proving who the player is, for a server to check. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]error[/code], plus [code]public_key_url[/code], [code]signature[/code] and [code]salt[/code] (base64), [code]timestamp[/code], [code]team_player_id[/code] and [code]bundle_id[/code] takes.
+				Asks Game Center for a signature proving who the player is, for a server to check. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]error[/code], plus [code]public_key_url[/code], [code]signature[/code] and [code]salt[/code] (base64), [code]timestamp[/code], [code]team_player_id[/code] and [code]bundle_id[/code].
+			</description>
+		</method>
+		<method name="find_turn_based_match">
+			<return type="Signal" />
+			<param index="0" name="min_players" type="int" />
+			<param index="1" name="max_players" type="int" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Finds or creates a persistent match for at least two participants. Await the result and check [code]ok[/code] before reading [code]match[/code] ([GameCenterTurnBasedMatch]). Optional [param options] entries are [code]player_group[/code] (integer), [code]player_attributes[/code] (32-bit mask), [code]default_players[/code] (within the requested range) and [code]recipients[/code] (PackedStringArray of game IDs from [method load_friends] or the latest [constant TURN_PLAYERS_REQUESTED] event). Omit recipients for automatic matching. GameKit provides no cancellation handle for this request.
+			</description>
+		</method>
+		<method name="get_achievement_descriptions">
+			<return type="Signal" />
+			<description>
+				Returns [code]descriptions[/code], an array of dictionaries with [code]id[/code], [code]group[/code], [code]title[/code], [code]achieved[/code] and [code]unachieved[/code] descriptions, [code]points[/code], [code]hidden[/code] and [code]replayable[/code]. Includes [code]rarity[/code] as a percentage if available on macOS 14, iOS 17 or tvOS 17 and later. Respect hidden achievements in your interface.
 			</description>
 		</method>
 		<method name="get_achievements">
 			<return type="Signal" />
 			<description>
 				Loads the player's achievements. Await it: the result is a [Dictionary] with [code]ok[/code], [code]error[/code] and [code]achievements[/code], [code]{id: percent}[/code] for every achievement the player has made progress on.
+			</description>
+		</method>
+		<method name="get_activity" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns an empty dictionary when idle. Otherwise returns the activity instance [code]id[/code], [code]definition[/code] ID, [code]properties[/code], [code]party_code[/code], [code]party_url[/code], [code]paused[/code] and [code]duration[/code] in seconds.
+			</description>
+		</method>
+		<method name="get_activity_definitions">
+			<return type="Signal" />
+			<description>
+				Await for [code]activities[/code] configured in App Store Connect. Each has [code]id[/code], [code]title[/code], [code]description[/code], [code]group[/code], default [code]properties[/code], [code]party_codes[/code], [code]min_players[/code], [code]max_players[/code], [code]unlimited[/code] and [code]play_style[/code] (see [enum ActivityPlayStyle]). Requires OS 26 or later.
+			</description>
+		</method>
+		<method name="get_challenge_definitions">
+			<return type="Signal" />
+			<description>
+				Await for [code]challenges[/code] configured in App Store Connect. Each has [code]id[/code], [code]title[/code], [code]description[/code], [code]group[/code], [code]leaderboard[/code] and [code]repeatable[/code]. Requires OS 26 or later.
+			</description>
+		</method>
+		<method name="get_friends_authorization">
+			<return type="Signal" />
+			<description>
+				Checks friends access without requesting permission. Await the result and check [code]ok[/code] before reading [code]status[/code] ([enum FriendsAuthorization]). Requires macOS 11.3, iOS or tvOS 14.5 or later.
+			</description>
+		</method>
+		<method name="get_game_player_id" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the identifier scoped to this game, or an empty string while signed out. Use this to match the IDs returned by [method load_friends].
+			</description>
+		</method>
+		<method name="get_leaderboard_sets">
+			<return type="Signal" />
+			<description>
+				Returns [code]sets[/code], an array of dictionaries with [code]id[/code], [code]title[/code] and [code]group[/code].
+			</description>
+		</method>
+		<method name="get_leaderboards">
+			<return type="Signal" />
+			<param index="0" name="set_id" type="String" default="&quot;&quot;" />
+			<description>
+				Loads the boards in [param set_id], or all boards when empty. Returns [code]leaderboards[/code], an array with [code]id[/code], [code]group[/code], [code]title[/code], [code]recurring[/code], [code]start[/code], [code]next_start[/code] (Unix seconds or zero) and [code]duration[/code] in seconds.
+			</description>
+		</method>
+		<method name="get_player_alias" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the nickname of the signed-in player, or an empty string. The nickname can change.
 			</description>
 		</method>
 		<method name="get_player_name" qualifiers="const">
@@ -50,14 +126,29 @@
 			<param index="0" name="leaderboard_id" type="String" />
 			<param index="1" name="scope" type="int" enum="GameCenter.Scope" default="0" />
 			<param index="2" name="count" type="int" default="10" />
+			<param index="3" name="first" type="int" default="1" />
+			<param index="4" name="time_scope" type="int" enum="GameCenter.TimeScope" default="2" />
+			<param index="5" name="previous" type="bool" default="false" />
 			<description>
-				Loads up to [param count] all-time scores (100 at most), as [param scope] says ([constant SCOPE_FRIENDS] asks the player to share their friends list the first time). Await it: the result is a [Dictionary] with [code]ok[/code] and [code]scores[/code], each with [code]rank[/code], [code]name[/code], [code]score[/code] and [code]player[/code].
+				Loads up to [param count] scores starting at rank [param first] (ignored around the local player) for [param time_scope] (100 at most), as [param scope] says ([constant SCOPE_FRIENDS] asks the player to share their friends list the first time). Await it: the result is a [Dictionary] with [code]ok[/code] and [code]scores[/code], each with [code]rank[/code], [code]name[/code], [code]score[/code], [code]player[/code] (whether local), [code]id[/code], [code]context[/code], [code]formatted_score[/code] and [code]date[/code] (Unix seconds). Also returns [code]local[/code] (empty if unranked), [code]total[/code] and [code]leaderboard[/code] metadata. Recurring boards require [constant TIME_ALL_TIME]. Set [param previous] to load their preceding occurrence.
 			</description>
 		</method>
 		<method name="get_team_player_id" qualifiers="const">
 			<return type="String" />
 			<description>
 				Returns the signed-in player's identifier, the same in all of the developer team's games, or empty.
+			</description>
+		</method>
+		<method name="get_turn_based_matches">
+			<return type="Signal" />
+			<description>
+				Awaits the current player’s matches including invitations. When [code]ok[/code], [code]matches[/code] is an array of [GameCenterTurnBasedMatch]. Check the local participant’s status to find pending invitations.
+			</description>
+		</method>
+		<method name="get_turn_based_player_limit" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the maximum participants GameKit permits in a turn-based match.
 			</description>
 		</method>
 		<method name="invite_friend">
@@ -77,6 +168,12 @@
 				Opens Game Center's invite screen, for up to [param max_players] players. An invited player who accepts gets [signal invite_accepted] with the same [param player_group], a number the game uses to say what to join. The screen closes once someone accepts.
 			</description>
 		</method>
+		<method name="is_access_point_visible" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether Apple's access point is currently visible. It can be hidden temporarily even when [member access_point_active] is enabled.
+			</description>
+		</method>
 		<method name="is_authenticated" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -89,24 +186,93 @@
 				Returns [code]true[/code] if this build can use Game Center (on macOS, it carries the [code]com.apple.developer.game-center[/code] entitlement).
 			</description>
 		</method>
+		<method name="is_multiplayer_restricted" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while signed out or if Screen Time restricts multiplayer. Disable multiplayer when restricted.
+			</description>
+		</method>
+		<method name="is_personalized_communication_restricted" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while signed out or when the player cannot use personalised messages or voice chat.
+			</description>
+		</method>
+		<method name="is_underage" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether Game Center marks the signed-in player as underage. Returns [code]false[/code] while signed out. Check [method is_authenticated] first.
+			</description>
+		</method>
+		<method name="load_achievement_image">
+			<return type="Signal" />
+			<param index="0" name="id" type="String" />
+			<description>
+				Returns the achievement artwork as [code]image[/code] ([Image]) on success. Check [code]ok[/code] before using it.
+			</description>
+		</method>
 		<method name="load_friends">
 			<return type="Signal" />
+			<param index="0" name="player_ids" type="PackedStringArray" default="PackedStringArray()" />
 			<description>
-				The player's Game Center friends. Await it: the result has [code]ok[/code] and [code]friends[/code], an [Array] of [Dictionary] with [code]id[/code] (their gamePlayerID), [code]team_player_id[/code] (their teamPlayerID) and [code]name[/code]. The first time, Game Center asks the player whether to share their friends with the game; on iOS, tvOS and visionOS, Purr's exports give the reason it shows ([code]NSGKFriendListUsageDescription[/code]), and on macOS a game that uses friends adds it to the export preset's [code]application/additional_plist_content[/code].
+				The player's Game Center friends. Pass game or team IDs in [param player_ids] to limit the result. Each request replaces the list used for invitations and profiles. Remove cached data for requested players no longer returned. Access errors include [code]denied[/code], [code]restricted[/code] and [code]unconfigured[/code]. Await it: the result has [code]ok[/code] and [code]friends[/code], an [Array] of [Dictionary] with [code]id[/code] (their gamePlayerID), [code]team_player_id[/code] (their teamPlayerID) and [code]name[/code]. The first time, Game Center asks the player whether to share their friends with the game. Exports with Game Center enabled include a default [code]NSGKFriendListUsageDescription[/code]. Customise it in [code]application/additional_plist_content[/code].
+			</description>
+		</method>
+		<method name="load_player_photo">
+			<return type="Signal" />
+			<param index="0" name="player_id" type="String" default="&quot;&quot;" />
+			<param index="1" name="large" type="bool" default="false" />
+			<description>
+				Loads the local avatar, or a friend by game ID from [method load_friends]. Set [param large] for the normal GameKit photo instead of a small one. The result contains [code]image[/code] ([Image]) on success. Use [method ImageTexture.create_from_image] for a texture.
+			</description>
+		</method>
+		<method name="load_turn_based_match">
+			<return type="Signal" />
+			<param index="0" name="match_id" type="String" />
+			<description>
+				Fetches one match by persistent ID. When [code]ok[/code], [code]match[/code] is a fresh [GameCenterTurnBasedMatch]. Call [method GameCenterTurnBasedMatch.load_data] for the latest payload and exchanges.
 			</description>
 		</method>
 		<method name="report_achievement">
 			<return type="Signal" />
 			<param index="0" name="id" type="String" />
 			<param index="1" name="percent" type="float" default="100.0" />
+			<param index="2" name="banner" type="bool" default="true" />
 			<description>
-				Reports progress on an achievement, [param percent] from [code]0[/code] to [code]100[/code] (unlocked at [code]100[/code]), showing Game Center's banner. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]error[/code].
+				Reports progress on an achievement, [param percent] from [code]0[/code] to [code]100[/code] (unlocked at [code]100[/code]), showing Game Center's banner if [param banner] is enabled. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]error[/code].
+			</description>
+		</method>
+		<method name="reset_achievements">
+			<return type="Signal" />
+			<description>
+				Requests a reset of all achievements for the current player and game. This discards progress. Ask the player first and clear corresponding local progress only on success.
+			</description>
+		</method>
+		<method name="set_activity_paused">
+			<return type="int" enum="Error" />
+			<param index="0" name="paused" type="bool" />
+			<description>
+				Pauses or resumes the active activity. Returns [constant ERR_DOES_NOT_EXIST] if idle on a supported system.
 			</description>
 		</method>
 		<method name="show_achievements">
 			<return type="void" />
 			<description>
 				Opens Game Center's achievements screen over the game.
+			</description>
+		</method>
+		<method name="show_challenge">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="String" />
+			<description>
+				Opens the Game Center interface for a challenge definition from [method get_challenge_definitions]. Available on iOS, iPadOS and macOS 26 or later.
+			</description>
+		</method>
+		<method name="show_dashboard">
+			<return type="int" enum="Error" />
+			<param index="0" name="page" type="int" enum="GameCenter.DashboardPage" default="0" />
+			<description>
+				Requests the native Game Center [param page]. Returns [constant OK] when requested, [constant ERR_BUSY] if already presenting, [constant ERR_UNAUTHORIZED] if unavailable or signed out, or [constant ERR_UNAVAILABLE] for unsupported pages.
 			</description>
 		</method>
 		<method name="show_leaderboard">
@@ -116,24 +282,89 @@
 				Opens Game Center's screen for a leaderboard, or for all the game's leaderboards when [param leaderboard_id] is empty.
 			</description>
 		</method>
+		<method name="show_player_profile">
+			<return type="int" enum="Error" />
+			<param index="0" name="player_id" type="String" />
+			<description>
+				Opens the local profile for [method get_game_player_id], or a friend's profile by game ID from the latest [method load_friends] result. Returns [constant ERR_DOES_NOT_EXIST] for unknown friends. Friend profiles require macOS 15, iOS or tvOS 18 or later. See [method show_dashboard] for presentation errors.
+			</description>
+		</method>
+		<method name="show_turn_based_matchmaker">
+			<return type="int" enum="Error" />
+			<param index="0" name="min_players" type="int" />
+			<param index="1" name="max_players" type="int" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Presents the native match picker using the same options as [method find_turn_based_match]. Choose a [code]mode[/code] from [enum MatchmakingMode]. Set [code]show_existing[/code] to [code]false[/code] to hide existing matches. Authenticate first. Returns [constant OK] when presentation starts. Use [signal turn_based_events_pending] for selection, cancellation or failure.
+			</description>
+		</method>
+		<method name="start_activity">
+			<return type="Signal" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="properties" type="Dictionary" default="{}" />
+			<param index="2" name="party_code" type="String" default="&quot;&quot;" />
+			<description>
+				After [method authenticate], start the activity defined by [param id]. String keys and values in [param properties] override defaults. Supply [param party_code] only for definitions supporting party codes. Success replaces the active activity and returns [code]activity[/code] as in [method get_activity]. Requires OS 26 or later.
+			</description>
+		</method>
 		<method name="start_party">
 			<return type="void" />
 			<param index="0" name="activity_id" type="String" />
 			<param index="1" name="party_code" type="String" />
 			<description>
-				Starts the game activity [param activity_id] (from App Store Connect, with party codes turned on) with this party code, two halves of 2 to 6 characters joined by a dash. Friends see the party in Apple's Games app; joining it gives their game [signal party_joined]. Needs iOS, macOS, tvOS or visionOS 26 or later; earlier, it does nothing.
+				Starts the game activity [param activity_id] (from App Store Connect, with party codes turned on) with this party code, two halves of 2 to 6 characters joined by a dash. Friends see the party in Apple's Games app; joining it gives their game [signal party_joined]. Needs iOS, macOS, tvOS or visionOS 26 or later. Use [method start_activity] to handle failures.
 			</description>
 		</method>
 		<method name="submit_score">
 			<return type="Signal" />
 			<param index="0" name="leaderboard_id" type="String" />
 			<param index="1" name="score" type="int" />
+			<param index="2" name="context" type="int" default="0" />
 			<description>
-				Submits a score to a leaderboard. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]error[/code].
+				Submits a score with optional numeric [param context] to a leaderboard. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]error[/code].
+			</description>
+		</method>
+		<method name="supports_activities" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the app can use Game Center activities on this system. Requires OS 26 or later and Game Center availability.
+			</description>
+		</method>
+		<method name="sync_achievements">
+			<return type="Signal" />
+			<param index="0" name="player_id" type="String" />
+			<param index="1" name="progress" type="Dictionary" />
+			<description>
+				Reconciles saved achievement percentages by ID with Game Center. Requires the game-scoped [param player_id] that earned [param progress]. Advances lower server values without banners. GameKit handles network retries for submitted progress. Keep local progress in an account-specific save and call this after reconnecting to recover missed reports. Check [code]ok[/code] before acknowledging a sync.
+			</description>
+		</method>
+		<method name="take_turn_based_events">
+			<return type="Array" />
+			<description>
+				Drains queued refresh hints for this account. Each dictionary has a [code]type[/code] ([enum TurnEvent]). Match events include [code]match_id[/code], [code]active[/code] (launched to handle the event) and [code]picker_open[/code] (received while the picker was open). Exchange events include [code]exchange_id[/code]. Requested players have [code]recipients[/code]. Picker failures include [code]error[/code] and [code]message[/code]. Duplicate pending hints are combined. Reload by ID and refresh all matches on launch and resume because events can be missed.
 			</description>
 		</method>
 	</methods>
+	<members>
+		<member name="access_point_active" type="bool" setter="set_access_point_active" getter="is_access_point_active">
+			Enables the native Game Center button. Call [method authenticate] first. Game Center decides when to display the button.
+		</member>
+		<member name="access_point_location" type="int" setter="set_access_point_location" getter="get_access_point_location" enum="GameCenter.AccessPointLocation">
+			The corner used by the native Game Center button. Leading and trailing follow the reading direction.
+		</member>
+	</members>
 	<signals>
+		<signal name="activity_requested">
+			<param index="0" name="activity" type="Dictionary" />
+			<description>
+				Connect before [method authenticate] to accept Game Center activity requests. Purr starts the requested activity and provides the same fields as [method get_activity]. Use [method GameCenterMultiplayerPeer.find_activity_match] for a party. Party requests can also emit [signal party_joined].
+			</description>
+		</signal>
+		<signal name="authentication_changed">
+			<description>
+				Emitted when the signed-in player changes, including sign-in and sign-out. Check [method is_authenticated], discard cached player data and reload friends. Connect before [method authenticate].
+			</description>
+		</signal>
 		<signal name="invite_accepted">
 			<param index="0" name="player_group" type="int" />
 			<description>
@@ -143,7 +374,7 @@
 		<signal name="match_invite_accepted">
 			<param index="0" name="sender_id" type="String" />
 			<description>
-				Emitted when the player accepted an invite to another player's Game Center match (one without a player group), from [param sender_id]. [method GameCenterMultiplayerPeer.accept_invite] takes the match.
+				Emitted when the player accepted an invite to another player's Game Center match (an invitation with no player group or no [signal invite_accepted] subscriber), from [param sender_id]. [method GameCenterMultiplayerPeer.accept_invite] takes the match.
 			</description>
 		</signal>
 		<signal name="party_joined">
@@ -152,8 +383,112 @@
 				Emitted when the player chose to join a party (see [method start_party]) in Apple's Games app.
 			</description>
 		</signal>
+		<signal name="turn_based_events_pending">
+			<description>
+				Emitted when a new turn-based event is queued. Connect before authentication, then drain [method take_turn_based_events] and reload the affected matches.
+			</description>
+		</signal>
 	</signals>
 	<constants>
+		<constant name="TURN_RECEIVED" value="0" enum="TurnEvent">
+			The match changed or the player opened it. Reload before acting.
+		</constant>
+		<constant name="TURN_INVITED" value="1" enum="TurnEvent">
+			The local participant has a pending invitation.
+		</constant>
+		<constant name="TURN_MATCH_ENDED" value="2" enum="TurnEvent">
+			Turn match ended.
+		</constant>
+		<constant name="TURN_QUIT_REQUESTED" value="3" enum="TurnEvent">
+			The system requested a quit. The game must choose the next players and submit the quit.
+		</constant>
+		<constant name="TURN_EXCHANGE_RECEIVED" value="4" enum="TurnEvent">
+			Turn exchange received.
+		</constant>
+		<constant name="TURN_EXCHANGE_REPLIES" value="5" enum="TurnEvent">
+			Turn exchange replies.
+		</constant>
+		<constant name="TURN_EXCHANGE_CANCELLED" value="6" enum="TurnEvent">
+			Turn exchange cancelled.
+		</constant>
+		<constant name="TURN_PLAYERS_REQUESTED" value="7" enum="TurnEvent">
+			The player requested a match with the supplied recipients.
+		</constant>
+		<constant name="TURN_PICKER_CANCELLED" value="8" enum="TurnEvent">
+			Turn picker cancelled.
+		</constant>
+		<constant name="TURN_PICKER_FAILED" value="9" enum="TurnEvent">
+			Turn picker failed.
+		</constant>
+		<constant name="PLAY_UNSPECIFIED" value="0" enum="ActivityPlayStyle">
+			The definition leaves the play style unspecified.
+		</constant>
+		<constant name="PLAY_SYNCHRONOUS" value="1" enum="ActivityPlayStyle">
+			Players play at the same time.
+		</constant>
+		<constant name="PLAY_ASYNCHRONOUS" value="2" enum="ActivityPlayStyle">
+			Players can play at different times.
+		</constant>
+		<constant name="MATCHMAKING_DEFAULT" value="0" enum="MatchmakingMode">
+			Use the standard Game Center match picker.
+		</constant>
+		<constant name="MATCHMAKING_NEARBY" value="1" enum="MatchmakingMode">
+			Show nearby players.
+		</constant>
+		<constant name="MATCHMAKING_AUTOMATIC" value="2" enum="MatchmakingMode">
+			Limit the picker to automatic matchmaking.
+		</constant>
+		<constant name="MATCHMAKING_INVITE" value="3" enum="MatchmakingMode">
+			Limit the picker to invitations.
+		</constant>
+		<constant name="FRIENDS_NOT_DETERMINED" value="0" enum="FriendsAuthorization">
+			The player has yet to decide whether to share friends.
+		</constant>
+		<constant name="FRIENDS_RESTRICTED" value="1" enum="FriendsAuthorization">
+			Restrictions prevent friends access.
+		</constant>
+		<constant name="FRIENDS_DENIED" value="2" enum="FriendsAuthorization">
+			The player declined friends access.
+		</constant>
+		<constant name="FRIENDS_AUTHORIZED" value="3" enum="FriendsAuthorization">
+			The player granted friends access.
+		</constant>
+		<constant name="ACCESS_POINT_TOP_LEADING" value="0" enum="AccessPointLocation">
+			Place the access point at the top leading corner.
+		</constant>
+		<constant name="ACCESS_POINT_TOP_TRAILING" value="1" enum="AccessPointLocation">
+			Place the access point at the top trailing corner.
+		</constant>
+		<constant name="ACCESS_POINT_BOTTOM_LEADING" value="2" enum="AccessPointLocation">
+			Place the access point at the bottom leading corner.
+		</constant>
+		<constant name="ACCESS_POINT_BOTTOM_TRAILING" value="3" enum="AccessPointLocation">
+			Place the access point at the bottom trailing corner.
+		</constant>
+		<constant name="DASHBOARD_HOME" value="0" enum="DashboardPage">
+			Game Center dashboard.
+		</constant>
+		<constant name="DASHBOARD_PROFILE" value="1" enum="DashboardPage">
+			Local player profile.
+		</constant>
+		<constant name="DASHBOARD_FRIENDS" value="2" enum="DashboardPage">
+			Native friends list, available from macOS 12 and iOS 15.
+		</constant>
+		<constant name="DASHBOARD_CHALLENGES" value="3" enum="DashboardPage">
+			Developer-defined challenges on iOS, iPadOS and macOS 26 or later.
+		</constant>
+		<constant name="DASHBOARD_ADD_FRIENDS" value="4" enum="DashboardPage">
+			Add friends on iOS, iPadOS and macOS 26 or later.
+		</constant>
+		<constant name="TIME_TODAY" value="0" enum="TimeScope">
+			Scores from today.
+		</constant>
+		<constant name="TIME_WEEK" value="1" enum="TimeScope">
+			Scores from this week.
+		</constant>
+		<constant name="TIME_ALL_TIME" value="2" enum="TimeScope">
+			All scores for the selected leaderboard or occurrence.
+		</constant>
 		<constant name="SCOPE_GLOBAL" value="0" enum="Scope">
 			The best scores.
 		</constant>

@@ -1,0 +1,9 @@
+# Sign in with Apple
+
+Run `purr --headless --path samples/apple_sign_in -s test.gd` from the repository root in a macOS editor without a Sign in with Apple entitlement. The test exercises deferred failures without contacting Apple.
+
+The scene requires a signed export. Purr targets macOS 11+ on Intel, 13+ on Apple Silicon, iOS and iPadOS 15+ and tvOS 26+. Enable Sign in with Apple for the bundle ID, update provisioning and leave the sample's apple/sign_in_enabled setting on. Use a dedicated test account. Check cancellation, sign-in, reopening, account revocation and offline status failures. Test focus and system sign-in on Apple TV. Follow Apple's button design requirements before distributing your game.
+
+This sample keeps only the scoped ID in memory and requests no name or email. For a real session, obtain a fresh challenge from your authentication service, pass the expected nonce and state, then send the identity token and single-use authorisation code over TLS. Validate the token signature and claims including issuer, audience, expiry and nonce, check request state and exchange the code on the server. Keep service credentials and refresh tokens off the client. See [Apple's authentication guide](https://developer.apple.com/documentation/signinwithapple/authenticating-users-with-sign-in-with-apple).
+
+Request extra scopes only when needed. Save first-authorisation details securely. Avoid overwriting them with missing fields during subsequent logins. Accept relay addresses including both private.icloud.com and privaterelay.appleid.com and register outbound mail sources with Apple. Never use email as a stable account key. Recheck stored credentials at launch and resume. Revocation invalidates a session without deleting game data. A network error leaves account status uncertain.

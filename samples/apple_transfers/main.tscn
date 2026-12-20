@@ -1,0 +1,26 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[node name="Main" type="VBoxContainer"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="URL" type="LineEdit" parent="."]
+custom_minimum_size = Vector2(460, 0)
+placeholder_text = "HTTPS URL of a small test file"
+
+[node name="Download" type="Button" parent="."]
+text = "Download"
+
+[node name="Refresh" type="Button" parent="."]
+text = "Check transfers"
+
+[node name="Status" type="Label" parent="."]
+text = "Use an exported Apple app"

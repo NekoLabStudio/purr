@@ -1,0 +1,29 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[node name="Services" type="VBoxContainer"]
+script = ExtResource("1")
+
+[node name="Status" type="Label" parent="."]
+text = "Choose an action."
+
+[node name="Export" type="Button" parent="."]
+text = "Export sample text"
+disabled = true
+
+[node name="Import" type="Button" parent="."]
+text = "Import a text file"
+disabled = true
+
+[node name="Share" type="Button" parent="."]
+text = "Share sample text"
+disabled = true
+
+[node name="Settings" type="Button" parent="."]
+text = "Open app settings"
+disabled = true
+
+[node name="Credential" type="Button" parent="."]
+text = "Test a temporary Keychain item"
+disabled = true

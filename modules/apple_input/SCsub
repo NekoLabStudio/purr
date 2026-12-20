@@ -1,0 +1,8 @@
+#!/usr/bin/env python
+
+Import("env")
+Import("env_modules")
+
+apple_input = env_modules.Clone()
+apple_input.add_source_files(env.modules_sources, "*.mm")
+apple_input.add_source_files(env.modules_sources, "*.cpp")

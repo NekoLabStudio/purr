@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AppleSignIn" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Sign in with Apple using the system authorisation interface.
+	</brief_description>
+	<description>
+		Enable [code]apple/sign_in_enabled[/code] and configure Sign in with Apple on the app identifier and provisioning profile. The singleton is present on Apple builds only. The user ID belongs to this authentication service. Keep it separate from Game Center, iCloud and purchase identities.
+		Await requests for [code]ok[/code] and, on failure, [code]error[/code] and [code]message[/code]. Never log credentials. Establish a trusted session by verifying the response on your authentication server.
+	</description>
+	<tutorials>
+		<link title="Authenticating users with Sign in with Apple">https://developer.apple.com/documentation/signinwithapple/authenticating-users-with-sign-in-with-apple</link>
+	</tutorials>
+	<methods>
+		<method name="authorize">
+			<return type="Signal" />
+			<param index="0" name="scopes" type="int" default="0" />
+			<param index="1" name="nonce" type="String" default="&quot;&quot;" />
+			<param index="2" name="state" type="String" default="&quot;&quot;" />
+			<description>
+				Call on the main thread in response to a player action. Combine [enum Scope] flags with [code]|[/code]. Supply [param nonce] in the form expected by your server. It is forwarded unchanged. Purr generates a random [param state] when omitted and checks that Apple returns the expected value.
+				Success includes [code]user_id[/code], [code]state[/code], and [PackedByteArray] values [code]identity_token[/code] and [code]authorization_code[/code]. The [code]email[/code], [code]full_name[/code], [code]given_name[/code] and [code]family_name[/code] strings may be empty, especially on repeat authorisation. Accept private relay addresses. Errors include [code]"cancelled"[/code], [code]"busy"[/code], [code]"unavailable"[/code], [code]"unconfigured"[/code], [code]"invalid_response"[/code], [code]"invalid_scope"[/code] and [code]"failed"[/code].
+			</description>
+		</method>
+		<method name="cancel">
+			<return type="bool" />
+			<description>
+				Returns whether cancellation was requested for the active authorisation. Call on the main thread on macOS 13+, iOS and iPadOS 16+ or tvOS 18+. On older systems the player can cancel in the system interface.
+			</description>
+		</method>
+		<method name="get_credential_state">
+			<return type="Signal" />
+			<param index="0" name="user_id" type="String" />
+			<description>
+				Checks the scoped ID from [method authorize] without presenting UI. Read [code]state[/code] as [enum CredentialState] on success. Apple can also return [constant CREDENTIAL_NOT_FOUND] alongside an error. Never grant access from a failed check or erase local progress on a temporary failure.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks the project setting and, on macOS, the signed entitlement. Other targets require a matching provisioning profile. Availability does not establish account status or connectivity.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="credential_revoked">
+			<description>
+				Apple reported a credential revocation. Stop using the affected session and recheck the stored user ID. Also recheck at launch and resume in case a notification was missed.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="SCOPE_EMAIL" value="1" enum="Scope">
+			Ask for an email address. The player can choose a private relay.
+		</constant>
+		<constant name="SCOPE_FULL_NAME" value="2" enum="Scope">
+			Ask for the name the player chooses to share.
+		</constant>
+		<constant name="CREDENTIAL_AUTHORIZED" value="0" enum="CredentialState">
+			The credential is authorised.
+		</constant>
+		<constant name="CREDENTIAL_REVOKED" value="1" enum="CredentialState">
+			Access has been revoked.
+		</constant>
+		<constant name="CREDENTIAL_NOT_FOUND" value="2" enum="CredentialState">
+			No matching credential was found.
+		</constant>
+		<constant name="CREDENTIAL_TRANSFERRED" value="3" enum="CredentialState">
+			The app changed developer teams. Complete user migration on the server.
+		</constant>
+	</constants>
+</class>

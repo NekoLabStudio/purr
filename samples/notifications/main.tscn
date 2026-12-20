@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[node name="Reminder" type="VBoxContainer"]
+script = ExtResource("1")
+
+[node name="Schedule" type="Button" parent="."]
+text = "Remind me in one minute"
+
+[node name="Cancel" type="Button" parent="."]
+text = "Cancel reminder"
+
+[node name="Status" type="Label" parent="."]

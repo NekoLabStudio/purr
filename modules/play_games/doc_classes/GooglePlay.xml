@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GooglePlay" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Android device information and optional Google Play distribution services.
+	</brief_description>
+	<description>
+		Enable the corresponding feature in Project Settings and use a Gradle export. Await each operation for a dictionary with ok and, on failure, error and message. Missing plugins return unavailable. Check each feature independently.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel_pack">
+			<return type="Signal" />
+			<param index="0" name="pack" type="String" />
+			<description>
+				Cancels delivery and returns the current state.
+			</description>
+		</method>
+		<method name="check_update">
+			<return type="Signal" />
+			<description>
+				Returns availability, version, priority, optional days of staleness, status, immediate and flexible eligibility.
+			</description>
+		</method>
+		<method name="complete_update">
+			<return type="Signal" />
+			<description>
+				Installs a downloaded flexible update. Save progress before calling.
+			</description>
+		</method>
+		<method name="confirm_download">
+			<return type="Signal" />
+			<description>
+				Asks for download confirmation when required. Check accepted in the result.
+			</description>
+		</method>
+		<method name="get_device_info">
+			<return type="Signal" />
+			<description>
+				Returns TV, PC, touch, Play Store, controllers, D-pad, display modes, font scale, animation and touch exploration preferences, contrast where supported, HDR, refresh rate, low latency and memory indicators. Requires android/device_info or a distribution service.
+			</description>
+		</method>
+		<method name="get_install_referrer">
+			<return type="Signal" />
+			<description>
+				Returns referrer, click_time and install_time in Unix seconds, version and instant when available.
+			</description>
+		</method>
+		<method name="get_pack_state">
+			<return type="Signal" />
+			<param index="0" name="pack" type="String" />
+			<description>
+				Returns pack, status, error_code, downloaded and total bytes, progress percentage and extracted assets path when available. A packaged PCK can also supply file, offset and size for [method ProjectSettings.load_resource_pack].
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the Android device bridge is installed. Individual services may still be unavailable.
+			</description>
+		</method>
+		<method name="prepare_integrity">
+			<return type="Signal" />
+			<param index="0" name="project_number" type="int" />
+			<description>
+				Prepares standard requests with the linked Cloud project number.
+			</description>
+		</method>
+		<method name="remove_pack">
+			<return type="Signal" />
+			<param index="0" name="pack" type="String" />
+			<description>
+				Removes an unused pack. Release all resources from it first.
+			</description>
+		</method>
+		<method name="request_integrity_token">
+			<return type="Signal" />
+			<param index="0" name="request_hash" type="String" />
+			<description>
+				Returns a token for the supplied request hash. Send it to a trusted server for verification.
+			</description>
+		</method>
+		<method name="request_pack">
+			<return type="Signal" />
+			<param index="0" name="pack" type="String" />
+			<description>
+				Requests or retries a download. Listen for [signal pack_changed] until completion.
+			</description>
+		</method>
+		<method name="request_review">
+			<return type="Signal" />
+			<description>
+				Requests native review UI. Success does not imply the prompt appeared or the player rated the game.
+			</description>
+		</method>
+		<method name="set_input_map">
+			<return type="Signal" />
+			<param index="0" name="mapping" type="Dictionary" />
+			<description>
+				Registers a PC input context with id, context, remap and actions. Each action has id, name and an Android key or Input SDK mouse code. Reapply when bindings change.
+			</description>
+		</method>
+		<method name="show_integrity_dialog">
+			<return type="Signal" />
+			<param index="0" name="dialog_type" type="int" />
+			<description>
+				Shows a supported remediation dialog for the last token, once. Use only after server verification.
+			</description>
+		</method>
+		<method name="start_update">
+			<return type="Signal" />
+			<param index="0" name="immediate" type="bool" />
+			<description>
+				Starts an eligible update. Check availability again on resume and restart interrupted immediate flows.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="input_map_changed">
+			<param index="0" name="mapping" type="Dictionary" />
+			<description>
+				The Play Games on PC overlay reported a mapping. The dictionary contains the map [code]id[/code] and [code]actions[/code]. Each action has its stable [code]id[/code], effective Android [code]keys[/code] and [code]mouse[/code] action codes. Use these for prompts. Keep the original InputMap bindings for gameplay.
+			</description>
+		</signal>
+		<signal name="pack_changed">
+			<param index="0" name="state" type="Dictionary" />
+			<description>
+				Delivery changed. See [method get_pack_state] for fields.
+			</description>
+		</signal>
+		<signal name="update_changed">
+			<param index="0" name="state" type="Dictionary" />
+			<description>
+				Reports install status, downloaded and total bytes and error_code.
+			</description>
+		</signal>
+	</signals>
+</class>

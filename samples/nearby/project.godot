@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+
+config/name="Local game"
+run/main_scene="res://main.tscn"
+
+[nearby]
+
+usage_description="Find this game on nearby devices and ask to join a local match."

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="AppStore" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
 	<brief_description>
-		One-time purchases through StoreKit 2.
+		Purchases, subscriptions and verified transactions through StoreKit 2.
 	</brief_description>
 	<description>
 		Use the identifiers from App Store Connect. Offer a Restore Purchases button. Connect [signal changed] before calling [method load_products]. Await purchases and restores for a dictionary with [code]ok[/code], and on failure [code]error[/code] and [code]message[/code].
@@ -9,11 +9,76 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="are_entitlements_ready" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether StoreKit finished verifying the requested current entitlements. While false, a false result from [method owns] is inconclusive. Prices load separately.
+			</description>
+		</method>
+		<method name="finish_transaction">
+			<return type="Signal" />
+			<param index="0" name="transaction_id" type="String" />
+			<description>
+				Acknowledges a verified unfinished consumable or non-renewing subscription. Save the grant and transaction ID atomically before calling. A repeated request can return [code]"busy"[/code] or [code]"not_found"[/code]. Never grant twice. Non-consumables and auto-renewable subscriptions finish automatically.
+			</description>
+		</method>
+		<method name="get_app_transaction">
+			<return type="Signal" />
+			<description>
+				On iOS 16, macOS 13, tvOS 16 or later, returns the verified app [code]transaction[/code] with [code]bundle_id[/code], [code]original_version[/code], [code]purchased_at[/code] in Unix milliseconds and [code]environment[/code].
+			</description>
+		</method>
+		<method name="get_entitlement" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="product_id" type="String" />
+			<description>
+				Returns the verified non-consumable or auto-renewable entitlement, or an empty dictionary if unknown or unowned. Check [method are_entitlements_ready] first. Fields include [code]product_id[/code], [code]transaction_id[/code] and [code]original_id[/code] as strings, [code]purchased_at[/code] in milliseconds since the Unix epoch and [code]ownership[/code] as StoreKit's raw ownership type (for example [code]"PURCHASED"[/code] or [code]"FAMILY_SHARED"[/code]). Also includes [code]type[/code], [code]quantity[/code] and, where relevant, [code]expires_at[/code] in milliseconds. Keep transaction identifiers private.
+			</description>
+		</method>
 		<method name="get_price" qualifiers="const">
 			<return type="String" />
 			<param index="0" name="product_id" type="String" />
 			<description>
 				Returns the formatted price in the player’s currency or an empty string while unknown.
+			</description>
+		</method>
+		<method name="get_product" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="product_id" type="String" />
+			<description>
+				Returns an empty dictionary until loaded. The product has [code]product_id[/code], localised [code]display_name[/code], [code]description[/code] and [code]display_price[/code], a decimal string [code]price[/code] and [code]currency_code[/code]. Show [code]display_price[/code] to the player. The [code]type[/code] is [code]"consumable"[/code], [code]"non_consumable"[/code], [code]"auto_renewable"[/code], [code]"non_renewing"[/code] or [code]"unknown"[/code]. Auto-renewable subscriptions include [code]group_id[/code], [code]period[/code] and [code]period_unit[/code] (day, week, month or year).
+			</description>
+		</method>
+		<method name="get_storefront">
+			<return type="Signal" />
+			<description>
+				Returns [code]storefront[/code] with the store [code]id[/code] and three-letter [code]country_code[/code]. This describes the store, not the player’s location.
+			</description>
+		</method>
+		<method name="get_subscription_offers">
+			<return type="Signal" />
+			<param index="0" name="product_id" type="String" />
+			<description>
+				Returns [code]offers[/code] with [code]offer_id[/code], [code]offer_type[/code] (introductory, promotional or win_back), [code]payment_mode[/code], [code]display_price[/code], [code]period[/code], [code]period_unit[/code] and [code]period_count[/code]. Introductory offers include [code]eligible[/code] and apply automatically when eligible.
+			</description>
+		</method>
+		<method name="get_subscription_status">
+			<return type="Signal" />
+			<param index="0" name="product_id" type="String" />
+			<description>
+				Returns verified [code]statuses[/code] for the subscription group, including transaction fields, [code]state[/code] (subscribed, expired, billing_retry, grace_period, revoked or unknown), [code]will_auto_renew[/code] and optional [code]renewal_product_id[/code], [code]renews_at[/code] and [code]grace_expires_at[/code] in Unix milliseconds. Supports [code]eligible_win_back_offers[/code] on iOS 18, macOS 15 and tvOS 18 or later. Check each product ID. An [code]"unverified"[/code] error includes only verified entries.
+			</description>
+		</method>
+		<method name="get_transaction_history">
+			<return type="Signal" />
+			<description>
+				Await to read the verified [code]transactions[/code] StoreKit makes available for this app, independent of [method load_products]. Each entry uses the fields of [method get_entitlement], plus [code]revoked_at[/code] in milliseconds since the Unix epoch if revoked. An [code]"unverified"[/code] failure includes only the verified subset. An [code]"unavailable"[/code] failure includes an empty array. History can include refunded purchases and omit finished consumables. Use [method owns] to grant access.
+			</description>
+		</method>
+		<method name="get_unfinished_transactions">
+			<return type="Signal" />
+			<description>
+				Returns [code]transactions[/code] in the format of [method get_transaction_history], limited to unfinished purchases. Check for [code]revoked_at[/code] before granting. Use [method finish_transaction] after durable delivery of consumables and non-renewing passes.
 			</description>
 		</method>
 		<method name="is_available" qualifiers="const">
@@ -26,21 +91,43 @@
 			<return type="void" />
 			<param index="0" name="product_ids" type="PackedStringArray" />
 			<description>
-				Requests prices and ownership for the supplied non-consumables. Listen for [signal changed].
+				Requests prices and ownership for the supplied products. Also starts observing updates and replays unfinished transactions for these identifiers through [signal transaction_updated]. Connect [signal entitlements_updated] and [signal prices_updated] first. Either can arrive first. Calling again clears both caches and supersedes outstanding requests.
 			</description>
 		</method>
 		<method name="owns" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="product_id" type="String" />
 			<description>
-				Whether the player currently owns the product according to the last store update.
+				Returns whether the last verification found a non-consumable or current auto-renewable entitlement. Consumables and non-renewing subscriptions require game-managed fulfilment and expiry.
 			</description>
 		</method>
 		<method name="purchase">
 			<return type="Signal" />
 			<param index="0" name="product_id" type="String" />
 			<description>
-				Opens the purchase flow for [param product_id]. Errors include [code]cancelled[/code], [code]pending[/code], [code]unavailable[/code] and [code]failed[/code]. Check [method owns] before granting access.
+				Opens the purchase flow for [param product_id]. Errors include [code]cancelled[/code], [code]pending[/code], [code]unavailable[/code] and [code]failed[/code]. A verified success includes [code]transaction[/code]. A failed verification returns [code]"unverified"[/code]. Check [method owns] for automatic entitlements. For consumables and non-renewing passes, deliver once per transaction ID and call [method finish_transaction] after recording delivery durably.
+			</description>
+		</method>
+		<method name="purchase_with_offer">
+			<return type="Signal" />
+			<param index="0" name="product_id" type="String" />
+			<param index="1" name="offer_id" type="String" />
+			<param index="2" name="signature" type="String" default="&quot;&quot;" />
+			<description>
+				Purchases using a win-back offer ID from [method get_subscription_status] on supported systems, or a promotional ID with a compact JWS [param signature] issued by your server. Never embed private keys. See [method purchase] for results and fulfilment.
+			</description>
+		</method>
+		<method name="request_refund">
+			<return type="Signal" />
+			<param index="0" name="transaction_id" type="String" />
+			<description>
+				Shows the system refund request for the transaction on iOS, iPadOS or macOS. Success indicates submission only. Watch for revocation. Unsupported on tvOS.
+			</description>
+		</method>
+		<method name="request_review">
+			<return type="Signal" />
+			<description>
+				Asks StoreKit to offer a review at a natural break in play. Success means the request reached StoreKit. Apple decides whether to show a prompt and does not report the player's response. Avoid attaching this call to a button that promises to open a review form. Requires an active window and an available App Store. Returns [code]unsupported[/code] on tvOS.
 			</description>
 		</method>
 		<method name="restore">
@@ -49,11 +136,41 @@
 				Requests a fresh check of purchases. Await the result and refresh ownership on [signal changed].
 			</description>
 		</method>
+		<method name="show_manage_subscriptions">
+			<return type="Signal" />
+			<description>
+				Opens subscription management on iOS and iPadOS or the App Store subscriptions URL on macOS. Unsupported on tvOS. Refresh entitlements when returning.
+			</description>
+		</method>
+		<method name="show_offer_code_redemption">
+			<return type="Signal" />
+			<description>
+				Presents the system offer code interface on iOS and iPadOS 16+ or macOS 15+. Unsupported on tvOS. Confirm ownership through StoreKit updates before granting content.
+			</description>
+		</method>
 	</methods>
 	<signals>
 		<signal name="changed">
 			<description>
 				Emitted when prices or ownership are refreshed, including changes outside the game.
+			</description>
+		</signal>
+		<signal name="entitlements_updated">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				Emitted after checking ownership, independently of price loading. Check [code]result.ok[/code]. On failure, [code]result.error[/code] is [code]"unavailable"[/code] or [code]"unverified"[/code]. Only verified purchases appear in [method owns]. Retry by calling [method load_products].
+			</description>
+		</signal>
+		<signal name="prices_updated">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				Emitted when the catalogue request finishes. If [code]result.ok[/code] is false, [code]result.error[/code] is [code]"failed"[/code] for a request error or [code]"unavailable"[/code] for missing products or an unavailable store. [method get_price] still returns prices for products that loaded.
+			</description>
+		</signal>
+		<signal name="transaction_updated">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				Emitted for StoreKit updates and unfinished purchase recovery after [method load_products]. On success, inspect [code]result.transaction[/code] as in [method get_transaction_history]. Ignore unverified results. A transaction may arrive more than once, including from [method purchase]. Deduplicate by transaction ID and handle revocations separately.
 			</description>
 		</signal>
 	</signals>

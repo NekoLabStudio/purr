@@ -1,0 +1,11 @@
+#!/usr/bin/env python
+
+Import("env")
+Import("env_modules")
+
+sensors = env_modules.Clone()
+sensors.add_source_files(env.modules_sources, "*.mm")
+sensors.add_source_files(env.modules_sources, "*.cpp")
+
+if env["platform"] == "macos":
+    env.Append(LINKFLAGS=["-framework", "CoreLocation"])

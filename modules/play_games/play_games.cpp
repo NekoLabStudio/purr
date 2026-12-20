@@ -1,4 +1,5 @@
 #include "play_games.h"
+#include "modules/purr/purr.h"
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
@@ -78,12 +79,28 @@ bool PlayGames::connect_android() {
 	const Callable on_finished = callable_mp(this, &PlayGames::finished);
 	if (!plugin->is_connected(SNAME("finished"), on_finished)) {
 		plugin->connect(SNAME("finished"), on_finished, CONNECT_DEFERRED);
+		if (plugin->has_signal("resumed")) {
+			plugin->connect("resumed", callable_mp(this, &PlayGames::resumed), CONNECT_DEFERRED);
+		}
 	}
 	return true;
 }
 
+void PlayGames::resumed() {
+	if (authentication.is_null()) {
+		if (!is_available() && is_authenticated()) {
+			Purr::get_singleton()->play_games_identity(player_id, true);
+			player_id = String();
+			player_name = String();
+			emit_signal(SNAME("authentication_changed"));
+		} else {
+			authenticate(false);
+		}
+	}
+}
+
 bool PlayGames::is_available() const {
-	return android() && !String(GLOBAL_GET("play_games/app_id")).strip_edges().is_empty();
+	return android() && bool(android()->call("servicesAvailable")) && !String(GLOBAL_GET("play_games/app_id")).strip_edges().is_empty();
 }
 
 bool PlayGames::is_saved_games_enabled() const {
@@ -138,8 +155,22 @@ void PlayGames::finished(int p_call_id, const Dictionary &p_result) {
 		return;
 	}
 	if (p_result.get("error", "") == "account_changed" && p_call_id > last_authentication) {
+		deferred_player = String();
+		deferred_writes.clear();
 		player_id = String();
 		player_name = String();
+		Purr::get_singleton()->play_games_identity(String(), false);
+		emit_signal(SNAME("authentication_changed"));
+	}
+	if (p_result.has("snapshot_name")) {
+		Dictionary snapshot = p_result.duplicate();
+		snapshot["name"] = decode_name(snapshot["snapshot_name"]);
+		snapshot.erase("snapshot_name");
+		if (snapshot.has("conflict_id")) {
+			emit_signal(SNAME("snapshot_conflict"), snapshot);
+		}
+		call->emit_signal(SNAME("completed"), snapshot);
+		return;
 	}
 	call->emit_signal(SNAME("completed"), p_result);
 }
@@ -161,6 +192,7 @@ Signal PlayGames::authenticate(bool p_interactive) {
 	last_authentication = id;
 	authentication = call;
 	android_call->connect(SNAME("completed"), callable_mp(this, &PlayGames::signed_in).bind(call), CONNECT_ONE_SHOT);
+	android()->call("setConflictPolicy", int(GLOBAL_GET("play_games/conflict_policy")));
 	android()->call("signIn", id, p_interactive);
 	return Signal(call.ptr(), SNAME("completed"));
 }
@@ -175,8 +207,28 @@ void PlayGames::signed_in(const Dictionary &p_result, const Ref<PlayGamesCall> &
 		return;
 	}
 	authentication.unref();
+	const String old_player = player_id;
 	player_id = p_result.get("ok", false) ? String(p_result.get("player_id", "")) : String();
 	player_name = is_authenticated() ? String(p_result.get("player_name", "")) : String();
+	const String error = p_result.get("error", "");
+	const bool offline = error == "unavailable" || error == "player_unavailable";
+	// A temporary failure clears the public ID. Keep the queue tied to its
+	// original owner across retries, even when old_player is now empty.
+	if (!offline && !deferred_writes.is_empty()) {
+		const bool same_player = is_authenticated() && player_id == deferred_player;
+		const Vector<Callable> writes = deferred_writes;
+		deferred_writes.clear();
+		deferred_player = String();
+		if (same_player) {
+			for (const Callable &write : writes) {
+				write.call();
+			}
+		}
+	}
+	Purr::get_singleton()->play_games_identity(offline ? old_player : player_id, offline);
+	if (old_player != player_id) {
+		emit_signal(SNAME("authentication_changed"));
+	}
 	if (p_result.get("ok", false) && !is_authenticated()) {
 		Dictionary invalid;
 		invalid["ok"] = false;
@@ -199,24 +251,163 @@ Signal PlayGames::request_server_auth_code() {
 	return Signal(call.ptr(), SNAME("completed"));
 }
 
+Signal PlayGames::get_player(const String &p_player_id) {
+	if (!is_authenticated() || !connect_android()) {
+		return fail_now("not_signed_in");
+	}
+	Ref<PlayGamesCall> call;
+	const int call_id = begin_call(call);
+	android()->call("loadPlayerProfile", call_id, p_player_id);
+	return Signal(call.ptr(), SNAME("completed"));
+}
+
+void PlayGames::show_player(const String &p_player_id) {
+	if (is_authenticated() && android()) {
+		android()->call("showProfile", p_player_id);
+	}
+}
+
+Signal PlayGames::get_events() {
+	if (!is_authenticated() || !connect_android()) {
+		return fail_now("not_signed_in");
+	}
+	Ref<PlayGamesCall> call;
+	const int call_id = begin_call(call);
+	android()->call("loadEvents", call_id);
+	return Signal(call.ptr(), SNAME("completed"));
+}
+
+// Java suspends submissions during sign-in. Hold writes for the last known
+// player until the latest sign-in confirms that it is still their session.
+template <typename... Args>
+void PlayGames::write_progress(const StringName &p_method, const Args &...p_args) {
+	Object *plugin = android();
+	if (!is_authenticated() || !plugin) {
+		return;
+	}
+	if (authentication.is_valid()) {
+		deferred_player = player_id;
+		deferred_writes.push_back(Callable(plugin, p_method).bind(p_args...));
+	} else {
+		plugin->call(p_method, p_args...);
+	}
+}
+
+void PlayGames::increment_event(const String &p_event_id, int p_amount) {
+	write_progress(SNAME("incrementEvent"), p_event_id, p_amount);
+}
+
+void PlayGames::reveal_achievement(const String &p_id) {
+	write_progress(SNAME("reveal"), p_id);
+}
+
+Signal PlayGames::get_player_stats() {
+	if (!is_authenticated() || !connect_android()) {
+		return fail_now("not_signed_in");
+	}
+	Ref<PlayGamesCall> call;
+	const int call_id = begin_call(call);
+	android()->call("statistics", call_id);
+	return Signal(call.ptr(), SNAME("completed"));
+}
+
+Signal PlayGames::request_recall_access() {
+	if (!is_authenticated() || !connect_android()) {
+		return fail_now("not_signed_in");
+	}
+	Ref<PlayGamesCall> call;
+	const int call_id = begin_call(call);
+	android()->call("recall", call_id);
+	return Signal(call.ptr(), SNAME("completed"));
+}
+
+Signal PlayGames::get_leaderboards() {
+	if (!is_authenticated() || !connect_android()) {
+		return fail_now("not_signed_in");
+	}
+	Ref<PlayGamesCall> call;
+	const int call_id = begin_call(call);
+	android()->call("leaderboards", call_id);
+	return Signal(call.ptr(), SNAME("completed"));
+}
+
+Signal PlayGames::get_player_score(const String &p_leaderboard_id, TimeSpan p_span, bool p_friends) {
+	if (!is_authenticated() || !connect_android()) {
+		return fail_now("not_signed_in");
+	}
+	Ref<PlayGamesCall> call;
+	const int call_id = begin_call(call);
+	android()->call("playerScore", call_id, p_leaderboard_id, p_span, p_friends);
+	return Signal(call.ptr(), SNAME("completed"));
+}
+
+Signal PlayGames::get_save_limits() {
+	if (!is_saved_games_enabled() || !connect_android()) {
+		return fail_now("not_signed_in");
+	}
+	Ref<PlayGamesCall> call;
+	const int call_id = begin_call(call);
+	android()->call("saveLimits", call_id);
+	return Signal(call.ptr(), SNAME("completed"));
+}
+
+Signal PlayGames::show_saved_games(const String &p_title) {
+	if (!is_saved_games_enabled() || !connect_android()) {
+		return fail_now("not_signed_in");
+	}
+	Ref<PlayGamesCall> call;
+	const int call_id = begin_call(call);
+	android()->call("pickSave", call_id, p_title);
+	return Signal(call.ptr(), SNAME("completed"));
+}
+
+Signal PlayGames::resolve_snapshot(const String &p_conflict_id, bool p_use_second) {
+	if (!is_saved_games_enabled() || !connect_android()) {
+		return fail_now("not_signed_in");
+	}
+	Ref<PlayGamesCall> call;
+	const int call_id = begin_call(call);
+	resolve_after_sign_in(Dictionary(), call_id, p_conflict_id, p_use_second);
+	return Signal(call.ptr(), SNAME("completed"));
+}
+
+void PlayGames::resolve_after_sign_in(const Dictionary &p_result, int p_id, const String &p_conflict_id, bool p_use_second) {
+	const Ref<PlayGamesCall> call = pending[p_id];
+	if (!p_result.is_empty() && !bool(p_result.get("ok", false))) {
+		// Report the sign-in failure without consuming the native conflict.
+		pending.erase(p_id);
+		call->emit_signal(SNAME("completed"), p_result);
+	} else if (call->player_id != player_id) {
+		finished(p_id, Dictionary()); // Reuse the account_changed reply.
+	} else if (authentication.is_valid()) {
+		authentication->connect(SNAME("completed"), callable_mp(this, &PlayGames::resolve_after_sign_in).bind(p_id, p_conflict_id, p_use_second), CONNECT_ONE_SHOT);
+	} else {
+		android()->call("resolveSnapshot", p_id, p_conflict_id, p_use_second);
+	}
+}
+
+Signal PlayGames::get_next_scores(int p_count) {
+	if (!is_authenticated() || !connect_android()) {
+		return fail_now("not_signed_in");
+	}
+	Ref<PlayGamesCall> call;
+	const int call_id = begin_call(call);
+	android()->call("nextScores", call_id, CLAMP(p_count, 1, 25));
+	return Signal(call.ptr(), SNAME("completed"));
+}
+
 // Achievements and leaderboards.
 
 void PlayGames::unlock_achievement(const String &p_id) {
-	if (is_authenticated()) {
-		android()->call("unlockAchievement", p_id);
-	}
+	write_progress(SNAME("unlockAchievement"), p_id);
 }
 
 void PlayGames::increment_achievement(const String &p_id, int p_steps) {
-	if (is_authenticated()) {
-		android()->call("incrementAchievement", p_id, p_steps);
-	}
+	write_progress(SNAME("incrementAchievement"), p_id, p_steps);
 }
 
 void PlayGames::set_achievement_steps(const String &p_id, int p_steps) {
-	if (is_authenticated()) {
-		android()->call("setAchievementSteps", p_id, p_steps);
-	}
+	write_progress(SNAME("setAchievementSteps"), p_id, p_steps);
 }
 
 // {"achievements": {id: {"unlocked", "current_steps", "total_steps"}}}, steps 0 for achievements
@@ -232,14 +423,13 @@ Signal PlayGames::get_achievements() {
 }
 
 // {"scores": [{"rank", "name", "score", "player"}]}: "global", "friends" or "around_player".
-Signal PlayGames::get_scores(const String &p_leaderboard_id, Scope p_scope, int p_count) {
+Signal PlayGames::get_scores(const String &p_leaderboard_id, Scope p_scope, int p_count, TimeSpan p_span) {
 	if (!is_authenticated() || !connect_android()) {
 		return fail_now("not_signed_in");
 	}
 	Ref<PlayGamesCall> call;
 	const int id = begin_call(call);
-	static const char *scopes[] = { "global", "friends", "around_player" };
-	android()->call("loadScores", id, p_leaderboard_id, scopes[CLAMP((int)p_scope, 0, 2)], p_count);
+	android()->call("loadScores", id, p_leaderboard_id, int(p_scope), CLAMP(p_count, 1, 25), int(p_span));
 	return Signal(call.ptr(), SNAME("completed"));
 }
 
@@ -254,10 +444,8 @@ Signal PlayGames::load_friends() {
 	return Signal(call.ptr(), SNAME("completed"));
 }
 
-void PlayGames::submit_score(const String &p_leaderboard_id, int64_t p_score) {
-	if (is_authenticated()) {
-		android()->call("submitScore", p_leaderboard_id, p_score);
-	}
+void PlayGames::submit_score(const String &p_leaderboard_id, int64_t p_score, const String &p_tag) {
+	write_progress(SNAME("submitScore"), p_leaderboard_id, p_score, p_tag);
 }
 
 void PlayGames::show_achievements() {
@@ -275,16 +463,29 @@ void PlayGames::show_leaderboard(const String &p_leaderboard_id) {
 // Saved games.
 
 Signal PlayGames::save_file(const String &p_name, const PackedByteArray &p_data, const Dictionary &p_metadata) {
+	if (p_name.is_empty() || encode_name(p_name).length() > 100) {
+		return fail_now("invalid_name");
+	}
 	if (!is_saved_games_enabled()) {
 		return fail_now("unavailable");
 	}
 	Ref<PlayGamesCall> call;
 	const int id = begin_call(call);
-	android()->call("saveFile", id, encode_name(p_name), p_data, JSON::stringify(p_metadata), player_id);
+	if (p_metadata.has("cover_png")) {
+		Dictionary metadata = p_metadata.duplicate();
+		Variant cover = metadata["cover_png"];
+		metadata.erase("cover_png");
+		android()->call("saveWithCover", id, encode_name(p_name), p_data, JSON::stringify(metadata), player_id, PackedByteArray(cover));
+	} else {
+		android()->call("saveFile", id, encode_name(p_name), p_data, JSON::stringify(p_metadata), player_id);
+	}
 	return Signal(call.ptr(), SNAME("completed"));
 }
 
 Signal PlayGames::load_file(const String &p_name) {
+	if (p_name.is_empty() || encode_name(p_name).length() > 100) {
+		return fail_now("invalid_name");
+	}
 	if (!is_saved_games_enabled()) {
 		return fail_now("unavailable");
 	}
@@ -334,7 +535,8 @@ void PlayGames::file_listed(const Dictionary &p_result, const Ref<PlayGamesCall>
 			break;
 		}
 		const Dictionary file = entry;
-		Dictionary listed;
+		Dictionary listed = file.duplicate();
+		listed.erase("description");
 		listed["name"] = decode_name(file.get("name", ""));
 		listed["modified"] = file.get("modified", 0);
 		listed["metadata"] = metadata_of(file);
@@ -350,6 +552,9 @@ void PlayGames::file_listed(const Dictionary &p_result, const Ref<PlayGamesCall>
 }
 
 Signal PlayGames::delete_file(const String &p_name) {
+	if (p_name.is_empty() || encode_name(p_name).length() > 100) {
+		return fail_now("invalid_name");
+	}
 	if (!is_saved_games_enabled()) {
 		return fail_now("unavailable");
 	}
@@ -360,6 +565,24 @@ Signal PlayGames::delete_file(const String &p_name) {
 }
 
 void PlayGames::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_player", "player_id"), &PlayGames::get_player);
+	ClassDB::bind_method(D_METHOD("show_player", "player_id"), &PlayGames::show_player);
+	ClassDB::bind_method(D_METHOD("get_events"), &PlayGames::get_events);
+	ClassDB::bind_method(D_METHOD("increment_event", "event_id", "amount"), &PlayGames::increment_event);
+	ClassDB::bind_method(D_METHOD("reveal_achievement", "id"), &PlayGames::reveal_achievement);
+	ClassDB::bind_method(D_METHOD("get_player_stats"), &PlayGames::get_player_stats);
+	ClassDB::bind_method(D_METHOD("request_recall_access"), &PlayGames::request_recall_access);
+	ClassDB::bind_method(D_METHOD("get_leaderboards"), &PlayGames::get_leaderboards);
+	ClassDB::bind_method(D_METHOD("get_player_score", "leaderboard_id", "span", "friends"), &PlayGames::get_player_score);
+	ClassDB::bind_method(D_METHOD("get_save_limits"), &PlayGames::get_save_limits);
+	ClassDB::bind_method(D_METHOD("show_saved_games", "title"), &PlayGames::show_saved_games);
+	ClassDB::bind_method(D_METHOD("resolve_snapshot", "conflict_id", "use_second"), &PlayGames::resolve_snapshot);
+	ClassDB::bind_method(D_METHOD("get_next_scores", "count"), &PlayGames::get_next_scores);
+	ADD_SIGNAL(MethodInfo("authentication_changed"));
+	ADD_SIGNAL(MethodInfo("snapshot_conflict", PropertyInfo(Variant::DICTIONARY, "conflict")));
+	BIND_ENUM_CONSTANT(DAILY);
+	BIND_ENUM_CONSTANT(WEEKLY);
+	BIND_ENUM_CONSTANT(ALL_TIME);
 	ClassDB::bind_method(D_METHOD("is_available"), &PlayGames::is_available);
 	ClassDB::bind_method(D_METHOD("authenticate", "interactive"), &PlayGames::authenticate, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("is_authenticated"), &PlayGames::is_authenticated);
@@ -370,8 +593,8 @@ void PlayGames::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("increment_achievement", "id", "steps"), &PlayGames::increment_achievement);
 	ClassDB::bind_method(D_METHOD("set_achievement_steps", "id", "steps"), &PlayGames::set_achievement_steps);
 	ClassDB::bind_method(D_METHOD("get_achievements"), &PlayGames::get_achievements);
-	ClassDB::bind_method(D_METHOD("get_scores", "leaderboard_id", "scope", "count"), &PlayGames::get_scores, DEFVAL(SCOPE_GLOBAL), DEFVAL(10));
-	ClassDB::bind_method(D_METHOD("submit_score", "leaderboard_id", "score"), &PlayGames::submit_score);
+	ClassDB::bind_method(D_METHOD("get_scores", "leaderboard_id", "scope", "count", "span"), &PlayGames::get_scores, DEFVAL(SCOPE_GLOBAL), DEFVAL(10), DEFVAL(ALL_TIME));
+	ClassDB::bind_method(D_METHOD("submit_score", "leaderboard_id", "score", "tag"), &PlayGames::submit_score, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("show_achievements"), &PlayGames::show_achievements);
 	ClassDB::bind_method(D_METHOD("show_leaderboard", "leaderboard_id"), &PlayGames::show_leaderboard, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("load_friends"), &PlayGames::load_friends);

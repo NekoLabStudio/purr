@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AccessibilityPreferences" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Apple accessibility preferences and VoiceOver announcements.
+	</brief_description>
+	<description>
+		Use this singleton on macOS, iOS, iPadOS, tvOS and visionOS to adapt a menu to system preferences. No entitlement or permission is required. Use the preferences on the device and avoid logging or transmitting them.
+		Continue to provide [member Control.accessibility_name], [member Control.accessibility_description], keyboard shortcuts and visible focus. The accessibility tree depends on the engine's accessibility driver. tvOS lacks Godot's AccessKit driver. Test navigation and announcements separately.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="announce">
+			<return type="int" enum="Error" />
+			<param index="0" name="message" type="String" />
+			<description>
+				Requests a VoiceOver announcement from the main thread. Supply a short localised message. Returns [constant ERR_INVALID_PARAMETER] for blank text, [constant ERR_UNAVAILABLE] without VoiceOver or a usable presentation context, or [constant OK] when posted. The system decides whether to speak it. Avoid repeating text already spoken by focused controls.
+			</description>
+		</method>
+		<method name="get_preferences" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns a snapshot with booleans [code]voice_over[/code], [code]switch_control[/code], [code]increase_contrast[/code], [code]reduce_motion[/code], [code]reduce_transparency[/code] and [code]differentiate_without_color[/code]. macOS also reports [code]full_keyboard_access[/code] when available. UIKit adds [code]bold_text[/code] and, where available, [code]content_size_category[/code] and [code]text_scale[/code] for Dynamic Type. Multiply a base font size by the scale, never a previously scaled size.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="changed">
+			<description>
+				Emitted when a system notification or return to the foreground reveals changed preferences. Read [method get_preferences] again.
+			</description>
+		</signal>
+	</signals>
+</class>

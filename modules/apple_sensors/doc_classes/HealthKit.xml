@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HealthKit" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Optional Apple Health activity queries and recording.
+	</brief_description>
+	<description>
+		Available on supported iPhone and iPad devices. Enable [code]health/enabled[/code] and supply [code]health/read_description[/code]. Writing also requires [code]health/write_enabled[/code] and [code]health/write_description[/code]. Call on the main thread. All dates are Unix seconds. Await signals for [code]ok[/code] and on failure [code]error[/code] and [code]message[/code]. Never infer read permission from empty results. Keep health data out of logs, analytics and iCloud saves.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_samples">
+			<return type="Signal" />
+			<param index="0" name="metric" type="int" enum="HealthKit.Metric" />
+			<param index="1" name="start" type="float" />
+			<param index="2" name="end" type="float" />
+			<param index="3" name="limit" type="int" default="100" />
+			<description>
+				Returns [code]samples[/code] starting in the interval, newest first. Limit 1 to 1000. Entries contain start and end seconds plus value, or workout activity (native activity code) and duration in seconds. Use [method get_total] for cumulative data.
+			</description>
+		</method>
+		<method name="get_total">
+			<return type="Signal" />
+			<param index="0" name="metric" type="int" enum="HealthKit.Metric" />
+			<param index="1" name="start" type="float" />
+			<param index="2" name="end" type="float" />
+			<description>
+				Returns the cumulative [code]value[/code] for a quantity metric. No readable samples may return [code]no_data[/code].
+			</description>
+		</method>
+		<method name="get_write_status" qualifiers="const">
+			<return type="int" enum="HealthKit.WriteStatus" />
+			<param index="0" name="metric" type="int" enum="HealthKit.Metric" />
+			<description>
+				Returns write authorisation for one metric.
+			</description>
+		</method>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks device support, opt-in and the read usage description. A signed HealthKit entitlement and player consent are still required.
+			</description>
+		</method>
+		<method name="is_supported" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Checks whether Apple Health data is available on this device. Unsupported on Apple TV and Mac.
+			</description>
+		</method>
+		<method name="request_authorization">
+			<return type="Signal" />
+			<param index="0" name="read_metrics" type="int" />
+			<param index="1" name="write_metrics" type="int" default="0" />
+			<description>
+				Requests specific read and write permissions. Combine [enum Metric] flags with [code]|[/code]. Success indicates completion of the prompt, not consent. Apple hides read permission state. Check [method get_write_status] separately.
+			</description>
+		</method>
+		<method name="save_quantity">
+			<return type="Signal" />
+			<param index="0" name="metric" type="int" enum="HealthKit.Metric" />
+			<param index="1" name="value" type="float" />
+			<param index="2" name="start" type="float" />
+			<param index="3" name="end" type="float" />
+			<description>
+				Records a measured non-negative quantity for one metric. Step counts must be whole. Request write permission first. Only save real activity with informed consent.
+			</description>
+		</method>
+		<method name="save_workout">
+			<return type="Signal" />
+			<param index="0" name="activity" type="int" enum="HealthKit.Activity" />
+			<param index="1" name="start" type="float" />
+			<param index="2" name="end" type="float" />
+			<description>
+				Records the interval of a completed walking, running or cycling workout. Requires [constant WORKOUTS] write permission.
+			</description>
+		</method>
+		<method name="start_observing">
+			<return type="int" enum="Error" />
+			<param index="0" name="metric" type="int" enum="HealthKit.Metric" />
+			<description>
+				Registers for [signal samples_changed] while running. Requery on resume.
+			</description>
+		</method>
+		<method name="stop_observing">
+			<return type="void" />
+			<param index="0" name="metric" type="int" enum="HealthKit.Metric" />
+			<description>
+				Stops observing this metric.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="samples_changed">
+			<param index="0" name="metric" type="int" />
+			<param index="1" name="result" type="Dictionary" />
+			<description>
+				On success, query the metric again. No health data is attached. An error includes a code and message.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="CYCLING" value="13" enum="Activity">
+			Cycling.
+		</constant>
+		<constant name="RUNNING" value="37" enum="Activity">
+			Running.
+		</constant>
+		<constant name="WALKING" value="52" enum="Activity">
+			Walking.
+		</constant>
+		<constant name="STEPS" value="1" enum="Metric">
+			Step count.
+		</constant>
+		<constant name="WALKING_RUNNING_DISTANCE" value="2" enum="Metric">
+			Walking and running distance in metres.
+		</constant>
+		<constant name="ACTIVE_ENERGY" value="4" enum="Metric">
+			Active energy in kilocalories.
+		</constant>
+		<constant name="WORKOUTS" value="8" enum="Metric">
+			Recorded workouts.
+		</constant>
+		<constant name="WRITE_UNAVAILABLE" value="0" enum="WriteStatus">
+			Writing unavailable or disabled.
+		</constant>
+		<constant name="WRITE_UNDETERMINED" value="1" enum="WriteStatus">
+			No decision yet.
+		</constant>
+		<constant name="WRITE_DENIED" value="2" enum="WriteStatus">
+			The player declined writes.
+		</constant>
+		<constant name="WRITE_AUTHORIZED" value="3" enum="WriteStatus">
+			Writing authorised.
+		</constant>
+	</constants>
+</class>

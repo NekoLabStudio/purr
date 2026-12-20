@@ -1,0 +1,25 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1"]
+
+[node name="Main" type="VBoxContainer"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Consent" type="Button" parent="."]
+text = "Request location while in use"
+
+[node name="Location" type="Button" parent="."]
+text = "Check location accuracy"
+
+[node name="Health" type="Button" parent="."]
+text = "Request step access and check the last hour"
+
+[node name="Status" type="Label" parent="."]
+text = "Enable the relevant service before export."

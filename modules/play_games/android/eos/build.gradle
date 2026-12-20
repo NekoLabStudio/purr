@@ -5,7 +5,7 @@ plugins {
 apply from: '../../../../godot/platform/android/java/app/config.gradle'
 
 android {
-    namespace 'studio.nekolab.purr.eos'
+    namespace = 'studio.nekolab.purr.eos'
     compileSdk versions.compileSdk
     buildToolsVersion versions.buildTools
     defaultConfig {

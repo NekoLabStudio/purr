@@ -7,7 +7,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["GameCenter", "GameCenterMultiplayerPeer"]
+    return ["GameCenter", "GameCenterMultiplayerPeer", "GameCenterTurnBasedMatch"]
 
 
 def get_doc_path():

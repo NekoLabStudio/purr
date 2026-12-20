@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SystemDialogs" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Native document pickers, text sharing and app settings on Apple platforms.
+	</brief_description>
+	<description>
+		Present from the main thread in response to an explicit player action. Each action returns a signal with a [Dictionary] containing [code]ok[/code]. Failures include [code]error[/code] and [code]message[/code]. Handle [code]cancelled[/code] without displaying a failure alert. Retry [code]busy[/code] after the window becomes active or another sheet closes.
+		On sandboxed macOS exports, set [code]codesign/entitlements/app_sandbox/files_user_selected[/code] to Read-only for import or Read-write for both. Use [method DisplayServer.file_dialog_show] if the game needs native paths on desktop. tvOS lacks document pickers and sharing sheets.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="export_document">
+			<return type="Signal" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="data" type="PackedByteArray" />
+			<description>
+				Offers to save a copy of [param data] under the suggested file [param name]. Do not include a directory. The player chooses the destination.
+			</description>
+		</method>
+		<method name="import_document">
+			<return type="Signal" />
+			<param index="0" name="extensions" type="PackedStringArray" default="PackedStringArray()" />
+			<param index="1" name="max_bytes" type="int" default="16777216" />
+			<description>
+				Asks for one file and returns its [code]name[/code] and [PackedByteArray] in [code]data[/code]. Supply extensions without dots or leave empty for any data file. The default limit is 16 MiB. Larger files return [code]too_large[/code]. Validate imported content before use. A cloud provider may require connectivity.
+			</description>
+		</method>
+		<method name="open_app_settings">
+			<return type="Signal" />
+			<description>
+				Asks UIKit to open the game's settings. Success indicates the URL opened. Check permissions again after returning. Unavailable on macOS.
+			</description>
+		</method>
+		<method name="share_text">
+			<return type="Signal" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Offers non-empty text to the system sharing interface. The player chooses a service. Completion cannot confirm delivery to a recipient.
+			</description>
+		</method>
+		<method name="supports_app_settings" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the platform exposes the app settings URL. The installed app may have no settings.
+			</description>
+		</method>
+		<method name="supports_documents" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the platform provides document pickers.
+			</description>
+		</method>
+		<method name="supports_sharing" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the platform provides a sharing sheet.
+			</description>
+		</method>
+	</methods>
+</class>

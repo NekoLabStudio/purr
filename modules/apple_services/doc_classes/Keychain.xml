@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Keychain" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Device-local Apple Keychain storage for small game credentials.
+	</brief_description>
+	<description>
+		Requires a signed exported game with a bundle identifier. Uses the data protection keychain on macOS, iOS, iPadOS, tvOS and visionOS. No extra sharing group is requested. Items are available when unlocked and do not synchronise to other devices.
+		Calls run in submission order and return a signal with a [Dictionary] containing [code]ok[/code]. Failures include [code]error[/code] and [code]message[/code]. Handle [code]locked[/code] by waiting until the device is unlocked. Signing failures may produce [code]unconfigured[/code].
+		Use opaque account-specific keys. Keychain items can outlive an installation. Remove credentials at sign-out. Do not log returned bytes or embed service signing keys in the game.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether this is an exported application with a bundle identifier. Check individual results for signing, device lock or permission errors.
+			</description>
+		</method>
+		<method name="remove">
+			<return type="Signal" />
+			<param index="0" name="key" type="String" />
+			<description>
+				Deletes a credential. A missing key returns [code]not_found[/code].
+			</description>
+		</method>
+		<method name="retrieve">
+			<return type="Signal" />
+			<param index="0" name="key" type="String" />
+			<description>
+				Returns the credential as [PackedByteArray] in [code]data[/code]. A missing key returns [code]not_found[/code].
+			</description>
+		</method>
+		<method name="store">
+			<return type="Signal" />
+			<param index="0" name="key" type="String" />
+			<param index="1" name="data" type="PackedByteArray" />
+			<description>
+				Creates or replaces a non-empty credential under a non-empty key. Use [Saves] for game progression.
+			</description>
+		</method>
+	</methods>
+</class>

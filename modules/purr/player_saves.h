@@ -27,6 +27,8 @@ public:
 	static bool is_valid_slot(const String &p_slot);
 	Backend get_backend() const;
 	PackedStringArray get_slots() const;
+	bool remove(const String &p_slot);
+	Dictionary get_slot_info(const String &p_slot) const;
 	bool save(const String &p_slot, const Variant &p_data, const Dictionary &p_summary);
 	Variant load(const String &p_slot) const;
 	bool has(const String &p_slot) const;

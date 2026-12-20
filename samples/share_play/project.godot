@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+
+config/name="SharePlay counter"
+run/main_scene="res://main.tscn"
+
+[share_play]
+
+enabled=true

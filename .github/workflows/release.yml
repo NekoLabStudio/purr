@@ -538,8 +538,9 @@ jobs:
       - name: Upload to the release
         run: |
           mkdir -p dist/templates
+          python modules/play_games/android/package_template.py godot/bin/android_source.zip
           cp godot/bin/android_debug.apk godot/bin/android_release.apk godot/bin/android_source.zip dist/templates/
-          cp modules/play_games/android/build/purr/{purr_play_games,purr_eos}.aar dist/templates/
+          cp modules/play_games/android/build/purr/purr_*.aar dist/templates/
           python modules/purr/sdk_versions.py android dist/templates
           (cd dist/templates && zip -q -r "../purr-$VERSION-android-templates.zip" .)
           gh release upload "v$VERSION" "dist/purr-$VERSION-android-templates.zip"

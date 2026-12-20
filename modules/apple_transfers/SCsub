@@ -1,0 +1,7 @@
+#!/usr/bin/env python
+
+Import("env")
+Import("env_modules")
+
+env_transfers = env_modules.Clone()
+env_transfers.add_source_files(env.modules_sources, "*.mm")

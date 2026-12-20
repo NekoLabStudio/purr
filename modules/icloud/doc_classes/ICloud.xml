@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="ICloud" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
 	<brief_description>
-		Files in the player's iCloud, on macOS, iOS, tvOS and visionOS.
+		CloudKit files, application records, zones and sharing on Apple platforms.
 	</brief_description>
 	<description>
 		Keeps files in the player's private iCloud database through CloudKit. [Saves] uses this container for saves and local profiles.
@@ -12,17 +12,109 @@
 		&lt;key&gt;com.apple.developer.icloud-services&lt;/key&gt;
 		&lt;array&gt;&lt;string&gt;CloudKit&lt;/string&gt;&lt;/array&gt;
 		[/codeblock]
-		A Mac game distributed outside the App Store also needs [code]com.apple.developer.icloud-container-environment[/code] set to [code]Production[/code]. Purr's export warns when the entitlements are missing.
+		A Mac game distributed outside the App Store also needs [code]com.apple.developer.icloud-container-environment[/code] set to [code]Production[/code]. Export checks that the container and CloudKit service are in the signing entitlements. You must also include them in the provisioning profile.
 		Asynchronous calls return a signal that fires once with a [Dictionary] containing [code]ok[/code]. Failures include [code]error[/code] and [code]message[/code]. If the iCloud account changes during a call, the error is [code]account_changed[/code].
+		The first account check starts automatically. Wait for [method refresh_account] before accessing files. A temporary failure does not mean a new player. Use [method Saves.is_ready] to check for a successful restore. A known local cache may still be available offline. Without a confirmed account or a recognised local identity, signed-out saves stay separate from cloud data.
+		Native failures may include [code]native_domain[/code], [code]native_code[/code] and [code]retry_after[/code] in seconds. Respect the delay for [code]rate_limited[/code] responses. Handle [code]quota_exceeded[/code] by retaining local writes until the player frees space.
+		Declare extra container identifiers in [code]icloud/containers[/code] and add them to the signing profile. Pass [code]container[/code] in record, subscription, zone or change options to select one. The primary [code]icloud/container[/code] must still be configured. Save files and sharing management always use the primary container. Use [method fetch_container_user] to resolve each container's separate user identifier.
+		For application records, pass a [enum Database] and use [method fetch_records], [method query_records] and [method modify_records]. These use CloudKit directly. Keep pending offline edits locally and reconcile them before retrying. Only [Saves] synchronises automatically. Public reads can work without a signed-in user, subject to the container's security roles. Treat public data as visible to other players and client-supplied fields as untrusted.
+		A record dictionary contains [code]name[/code], [code]type[/code] and [code]fields[/code]. Returned records also include [code]creator[/code], [code]created[/code] and [code]modified[/code] in Unix milliseconds, [code]change_tag[/code] and an opaque [code]revision[/code] for conditional writes. Keep that revision when editing. Revisions and cursors belong to the current account, database and zone. Fetch again after relaunch.
+		Field values support strings, numbers, booleans, [PackedByteArray] and non-empty homogeneous arrays. Use [code]{"date": seconds}[/code] for Unix dates, [code]{"asset": bytes}[/code] for a [PackedByteArray] asset, [code]{"latitude": degrees, "longitude": degrees}[/code] for coordinates, or [code]{"reference": name, "delete_self": false}[/code] for a reference to a record in the same zone. Setting [code]delete_self[/code] makes CloudKit delete the referencing record when its target is deleted. Large assets use memory and temporary storage. Reading coordinates never requests device location access.
+		Pass [code]zone[/code] in options for custom zones. Shared records also require [code]owner[/code] from [method list_zones]. The private [code]Purr[/code] save zone is reserved. Batch failures may include [code]errors[/code] keyed by record name alongside the successful [code]records[/code]. Handle conflicts using [code]server_record[/code] and [code]client_record[/code] when provided. Reconcile with the server version before retrying.
+		To receive sharing invitations enable [code]icloud/sharing[/code] for export. Use a dedicated custom private zone for each group. Share dictionaries include [code]name[/code], [code]zone[/code], [code]owner[/code] (empty for private), [code]title[/code], [code]url[/code], [code]revision[/code], [code]role[/code], [code]permission[/code] and [code]participants[/code]. Each participant has an opaque [code]id[/code], [enum ShareRole], [enum SharePermission] and [enum ShareStatus] in [code]role[/code], [code]permission[/code] and [code]status[/code]. Keep invitation URLs and identifiers private. Check access again on resume. Owners may revoke access while participants are offline.
 	</description>
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="accept_share">
+			<return type="Signal" />
+			<param index="0" name="metadata" type="Dictionary" />
+			<description>
+				Accepts metadata from [method take_share_invitations] or [method fetch_share_metadata]. Ask the player first. Use the returned [code]share[/code] zone and owner with [constant DATABASE_SHARED].
+			</description>
+		</method>
+		<method name="can_show_share" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns whether the system sharing interface is supported and configured with an available account. Always [code]false[/code] on tvOS.
+			</description>
+		</method>
+		<method name="cancel_operation">
+			<return type="bool" />
+			<param index="0" name="operation" type="Signal" />
+			<description>
+				Requests cancellation of a running CloudKit record, zone or subscription operation. Returns [code]false[/code] if the request is preparing, finished, or cannot be cancelled. Always await the original result. Cancellation cannot undo committed changes.
+			</description>
+		</method>
+		<method name="create_share">
+			<return type="Signal" />
+			<param index="0" name="zone" type="String" />
+			<param index="1" name="title" type="String" />
+			<param index="2" name="root" type="Dictionary" default="{}" />
+			<description>
+				Creates an invitation-only [code]share[/code] in a dedicated custom private zone. An empty [param root] shares the entire zone including future contents (macOS 12 or later, iOS and iPadOS 15 or later, tvOS 15 or later). For a hierarchy, pass an existing fetched record with its revision. Records connected through [code]parent[/code] participate in the hierarchy.
+			</description>
+		</method>
 		<method name="delete_file">
 			<return type="Signal" />
 			<param index="0" name="name" type="String" />
 			<description>
 				Deletes the file called [param name].
+			</description>
+		</method>
+		<method name="discard_pending_changes">
+			<return type="Signal" />
+			<param index="0" name="id" type="String" />
+			<description>
+				Permanently removes a local batch after the game reconciles it or the player discards it. Does not undo committed changes. Returns [code]busy[/code] while sending.
+			</description>
+		</method>
+		<method name="fetch_container_user">
+			<return type="Signal" />
+			<param index="0" name="container" type="String" />
+			<description>
+				Returns [code]user_record_id[/code] scoped to the selected container. An empty [param container] uses the primary container. An undeclared or unentitled container returns [code]unconfigured[/code]. Keep identifiers private.
+			</description>
+		</method>
+		<method name="fetch_database_changes">
+			<return type="Signal" />
+			<param index="0" name="database" type="int" enum="ICloud.Database" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Returns [code]changed[/code] and [code]deleted[/code] arrays of custom application zones in private or shared databases. Each entry contains [code]zone[/code] and, for shared data, [code]owner[/code]. Fetch each changed zone with [method fetch_zone_changes]. Only store the returned [code]token[/code] after applying all changes. Pass it back in [param options] as [code]token[/code] next time. Persist it with binary Variant serialisation, separately for each account and database. A missing token starts a full listing. On [code]invalid_token[/code] or [code]token_expired[/code], retry without the token and rebuild the index after success. Never erase pending edits on failure.
+			</description>
+		</method>
+		<method name="fetch_records">
+			<return type="Signal" />
+			<param index="0" name="database" type="int" enum="ICloud.Database" />
+			<param index="1" name="names" type="Array" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Fetches distinct record names in a single zone. Set [code]fields[/code] to an array of field names to limit downloads. The [code]records[/code] array has no guaranteed order.
+			</description>
+		</method>
+		<method name="fetch_share">
+			<return type="Signal" />
+			<param index="0" name="zone" type="String" />
+			<param index="1" name="name" type="String" default="&quot;&quot;" />
+			<param index="2" name="owner" type="String" default="&quot;&quot;" />
+			<description>
+				Loads the latest [code]share[/code]. Leave [param name] empty for zone sharing or provide the share record name from the share or a root record’s [code]share_name[/code]. Supply [param owner] only when accessing the shared database as a participant.
+			</description>
+		</method>
+		<method name="fetch_share_metadata">
+			<return type="Signal" />
+			<param index="0" name="url" type="String" />
+			<description>
+				Looks up a CloudKit invitation link. The returned [code]metadata[/code] contains the title, zone, owner, participant status, role, permission and an invitation handle for [method accept_share].
+			</description>
+		</method>
+		<method name="fetch_zone_changes">
+			<return type="Signal" />
+			<param index="0" name="database" type="int" enum="ICloud.Database" />
+			<param index="1" name="options" type="Dictionary" />
+			<description>
+				Returns [code]records[/code], deleted record names in [code]deleted[/code], and a [code]token[/code] for a custom [code]zone[/code]. Shared zones also require [code]owner[/code]. Each token is scoped to its own user, database, container and zone. Pass it back as [code]token[/code] in [param options] after committing the corresponding changes. Use the same recovery procedure as [method fetch_database_changes]. Share metadata must be refreshed separately. Public databases and default zones require queries instead.
 			</description>
 		</method>
 		<method name="get_account_key" qualifiers="const">
@@ -31,10 +123,31 @@
 				Returns an opaque key for separating local caches on this device, or an empty string without an iCloud identity.
 			</description>
 		</method>
+		<method name="get_account_status" qualifiers="const">
+			<return type="int" enum="ICloud.AccountStatus" />
+			<description>
+				Returns the last known CloudKit account status.
+			</description>
+		</method>
 		<method name="get_container" qualifiers="const">
 			<return type="String" />
 			<description>
 				The game's iCloud container, from [code]icloud/container[/code].
+			</description>
+		</method>
+		<method name="get_user_record_id" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the signed-in user's record name in this container, or an empty string if unavailable. Keep it private. Game Center uses a separate identity.
+			</description>
+		</method>
+		<method name="invite_to_share">
+			<return type="Signal" />
+			<param index="0" name="share" type="Dictionary" />
+			<param index="1" name="email" type="String" />
+			<param index="2" name="permission" type="int" enum="ICloud.SharePermission" default="2" />
+			<description>
+				Adds an iCloud participant by email. Use only with permission to provide the address to Apple. The result contains the updated [code]share[/code]. Deliver its URL securely to the participant. This method does not send a message.
 			</description>
 		</method>
 		<method name="is_available" qualifiers="const">
@@ -47,6 +160,29 @@
 			<return type="Signal" />
 			<description>
 				Lists the files without downloading them: the result's [code]files[/code] is an [Array] of dictionaries with [code]name[/code], [code]modified[/code] (when it was last saved, in milliseconds since 1970, by iCloud's clock) and [code]metadata[/code].
+				Each successful call returns the complete listing. Purr caches metadata and a CloudKit change token together for each account and container. After cache eviction or token expiry, it fetches the listing again. A failed request does not establish that the account is empty.
+			</description>
+		</method>
+		<method name="list_pending_changes">
+			<return type="Signal" />
+			<description>
+				Returns [code]changes[/code] in submission order for the active account. Each batch has an [code]id[/code], [code]database[/code], [code]options[/code], [code]records[/code] and [code]deleted[/code]. An unreadable batch stays on disk and appears with its ID and [code]error[/code] set to [code]corrupt[/code]. Never assume a failed listing means the queue is empty.
+			</description>
+		</method>
+		<method name="list_subscriptions">
+			<return type="Signal" />
+			<param index="0" name="database" type="int" enum="ICloud.Database" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Returns [code]subscriptions[/code], a list of subscription identifiers for this user. The [code]details[/code] dictionary maps each ID to its query type and event flags, custom zone or an empty dictionary for a database subscription.
+			</description>
+		</method>
+		<method name="list_zones">
+			<return type="Signal" />
+			<param index="0" name="database" type="int" enum="ICloud.Database" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<description>
+				Returns custom [code]zones[/code] with zone names, atomic and sharing capabilities, and the owner for shared zones. Public databases only support the default zone.
 			</description>
 		</method>
 		<method name="load_file">
@@ -54,6 +190,64 @@
 			<param index="0" name="name" type="String" />
 			<description>
 				Downloads the file called [param name]: the result has its [code]data[/code], [code]modified[/code] and [code]metadata[/code].
+			</description>
+		</method>
+		<method name="modify_records">
+			<return type="Signal" />
+			<param index="0" name="database" type="int" enum="ICloud.Database" />
+			<param index="1" name="records" type="Array" />
+			<param index="2" name="deleted" type="Array" default="[]" />
+			<param index="3" name="options" type="Dictionary" default="{}" />
+			<description>
+				Saves records and deletes the names in [param deleted] within one zone. Set a field to [code]null[/code] to clear it. Optional [code]parent[/code] names a parent in the same zone, or [code]null[/code] to detach. Options include [code]policy[/code] (default [constant SAVE_IF_UNCHANGED]) and [code]atomic[/code] (default [code]false[/code], supported only in capable custom zones). Inspect [code]records[/code] and [code]deleted[/code] even on partial failure.
+			</description>
+		</method>
+		<method name="modify_zones">
+			<return type="Signal" />
+			<param index="0" name="create" type="PackedStringArray" />
+			<param index="1" name="delete" type="PackedStringArray" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Creates and deletes custom private zones by name. Deleting a zone removes all its records. Inspect [code]created[/code] and [code]deleted[/code] for the successful changes.
+			</description>
+		</method>
+		<method name="parse_notification" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="payload" type="Dictionary" />
+			<description>
+				Parses the [code]data[/code] of a remote event from [method Notifications.take_events]. On success [code]container[/code], [code]subscription[/code], [code]database[/code], [code]pruned[/code] and [code]event[/code] identify what to refresh. Events include [code]created[/code], [code]updated[/code], [code]deleted[/code], [code]zone[/code] and [code]database[/code]. A record [code]name[/code], [code]zone[/code] and [code]owner[/code] may be present. Verify the current account and refresh from CloudKit. Never apply the payload directly as a record change.
+			</description>
+		</method>
+		<method name="query_records">
+			<return type="Signal" />
+			<param index="0" name="database" type="int" enum="ICloud.Database" />
+			<param index="1" name="record_type" type="String" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Returns [code]records[/code] and, when more results exist, a [code]cursor[/code]. Repeat with the same database, type, zone, selected fields and cursor. The cursor carries the original filter and ordering. Set [code]limit[/code] (default 100), [code]fields[/code], [code]sort[/code] (field names prefixed with [code]-[/code] for descending order) and [code]filters[/code] (an array of [code][field, operator, value][/code] triples joined by AND). Operators are [code]==[/code], [code]!=[/code], [code]&lt;[/code], [code]&lt;=[/code], [code]&gt;[/code], [code]&gt;=[/code], [code]begins_with[/code] and [code]in[/code]. Configure queryable and sortable indexes in CloudKit Console. CloudKit restricts which operators work with each field type.
+			</description>
+		</method>
+		<method name="queue_record_changes">
+			<return type="Signal" />
+			<param index="0" name="database" type="int" enum="ICloud.Database" />
+			<param index="1" name="records" type="Array" />
+			<param index="2" name="deleted" type="Array" default="[]" />
+			<param index="3" name="options" type="Dictionary" default="{}" />
+			<description>
+				Writes one account-specific batch to local storage and returns its [code]id[/code]. Requires an identified local account. Accepts [method modify_records] arguments with [constant SAVE_IF_UNCHANGED] only. Include all fields needed to reconstruct the change and retain the fetched revision. Deletions use names without change tags. On tvOS local storage is evictable. Set [code]allow_eviction[/code] to [code]true[/code] only for recoverable changes. Use [method send_pending_changes] to upload explicitly.
+			</description>
+		</method>
+		<method name="refresh_account">
+			<return type="Signal" />
+			<description>
+				Checks the account and fetches the current user's record identifier. Concurrent callers share the same request. Await the result and check [code]ok[/code] before accessing the private database. Returns [code]unconfigured[/code] without an entitled container.
+			</description>
+		</method>
+		<method name="remove_share">
+			<return type="Signal" />
+			<param index="0" name="share" type="Dictionary" />
+			<description>
+				Stops sharing as the owner or leaves as a participant. After success discard cached shared copies and invitation links.
 			</description>
 		</method>
 		<method name="save_file">
@@ -65,5 +259,150 @@
 				Saves [param data] as the file called [param name], replacing any file with that name, with [param metadata] (small, JSON-compatible) alongside it. The result has [code]modified[/code].
 			</description>
 		</method>
+		<method name="send_pending_changes">
+			<return type="Signal" />
+			<param index="0" name="id" type="String" />
+			<description>
+				Uploads the oldest pending batch and removes it locally after success. Pass its ID from [method list_pending_changes]. Concurrent sends return [code]busy[/code]. Handle partial failure or interrupted acknowledgement by checking the server before retrying or discarding. A local cleanup failure returns [code]committed[/code] set to [code]true[/code]. Conflicting or failed batches stay queued.
+			</description>
+		</method>
+		<method name="set_share_participant">
+			<return type="Signal" />
+			<param index="0" name="share" type="Dictionary" />
+			<param index="1" name="participant_id" type="String" />
+			<param index="2" name="permission" type="int" enum="ICloud.SharePermission" />
+			<description>
+				Changes access for an existing private participant. Use [constant SHARE_NONE] to remove them. Retain the returned [code]share[/code] for subsequent edits.
+			</description>
+		</method>
+		<method name="show_share">
+			<return type="int" enum="Error" />
+			<param index="0" name="share" type="Dictionary" />
+			<description>
+				Presents the native sharing interface for an existing share. [constant OK] means presentation was requested. Listen for [signal sharing_changed] and refresh the share when returning to the game. Returns [constant ERR_UNAVAILABLE] on tvOS.
+			</description>
+		</method>
+		<method name="subscribe">
+			<return type="Signal" />
+			<param index="0" name="database" type="int" enum="ICloud.Database" />
+			<param index="1" name="id" type="String" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Registers a silent change subscription. Supply [code]type[/code] and optional [code]filters[/code] as in [method query_records] for public or private query events. Query flags [code]creation[/code], [code]update[/code] and [code]deletion[/code] default to true. Alternatively supply [code]zone[/code] for a private custom zone. Without either option, subscribes to a private or shared database. Delivery requires APNs registration and the appropriate entitlements. Refresh on resume because notifications can be delayed or missed.
+			</description>
+		</method>
+		<method name="take_share_invitations">
+			<return type="Array" />
+			<description>
+				Returns and clears queued invitations including those received during launch. Wait for [method is_available] before calling. While unavailable this returns an empty array without consuming invitations. Connect [signal share_invitation_received] for later arrivals.
+			</description>
+		</method>
+		<method name="unsubscribe">
+			<return type="Signal" />
+			<param index="0" name="database" type="int" enum="ICloud.Database" />
+			<param index="1" name="id" type="String" />
+			<param index="2" name="options" type="Dictionary" default="{}" />
+			<description>
+				Removes the named subscription for this user.
+			</description>
+		</method>
 	</methods>
+	<signals>
+		<signal name="account_changed">
+			<description>
+				Emitted when CloudKit reports an account change or a check reveals a different status or identity. Check [method get_account_status] before resuming transfers.
+			</description>
+		</signal>
+		<signal name="share_invitation_received">
+			<description>
+				Emitted when a new share invitation is queued. Call [method take_share_invitations] after the account becomes available.
+			</description>
+		</signal>
+		<signal name="sharing_changed">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				Emitted when the native sharing interface saves changes, stops sharing or reports an error. Check [code]ok[/code] and [code]stopped[/code].
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="DATABASE_PRIVATE" value="0" enum="Database">
+			The current user’s private database.
+		</constant>
+		<constant name="DATABASE_PUBLIC" value="1" enum="Database">
+			The container’s public database.
+		</constant>
+		<constant name="DATABASE_SHARED" value="2" enum="Database">
+			Records other users have shared with this user.
+		</constant>
+		<constant name="SAVE_IF_UNCHANGED" value="0" enum="SavePolicy">
+			Requires the original revision to match. Without a revision, attempts creation.
+		</constant>
+		<constant name="SAVE_CHANGED_FIELDS" value="1" enum="SavePolicy">
+			Writes changed fields without checking the server revision.
+		</constant>
+		<constant name="SAVE_ALL_FIELDS" value="2" enum="SavePolicy">
+			Replaces the server record without checking its revision. Avoid when only selected fields were fetched.
+		</constant>
+		<constant name="SHARE_ROLE_UNKNOWN" value="0" enum="ShareRole">
+			Unknown role.
+		</constant>
+		<constant name="SHARE_ROLE_OWNER" value="1" enum="ShareRole">
+			Owner of the shared records.
+		</constant>
+		<constant name="SHARE_ROLE_ADMINISTRATOR" value="2" enum="ShareRole">
+			Administrator on supported systems from OS 26.
+		</constant>
+		<constant name="SHARE_ROLE_PRIVATE" value="3" enum="ShareRole">
+			Invited participant.
+		</constant>
+		<constant name="SHARE_ROLE_PUBLIC" value="4" enum="ShareRole">
+			Participant with public access.
+		</constant>
+		<constant name="SHARE_STATUS_UNKNOWN" value="0" enum="ShareStatus">
+			Unknown invitation status.
+		</constant>
+		<constant name="SHARE_STATUS_PENDING" value="1" enum="ShareStatus">
+			Awaiting acceptance.
+		</constant>
+		<constant name="SHARE_STATUS_ACCEPTED" value="2" enum="ShareStatus">
+			Invitation accepted.
+		</constant>
+		<constant name="SHARE_STATUS_REMOVED" value="3" enum="ShareStatus">
+			Access was revoked.
+		</constant>
+		<constant name="SHARE_PERMISSION_UNKNOWN" value="0" enum="SharePermission">
+			CloudKit has not determined access.
+		</constant>
+		<constant name="SHARE_NONE" value="1" enum="SharePermission">
+			Remove an existing private participant.
+		</constant>
+		<constant name="SHARE_READ" value="2" enum="SharePermission">
+			Read access.
+		</constant>
+		<constant name="SHARE_READ_WRITE" value="3" enum="SharePermission">
+			Read and write access.
+		</constant>
+		<constant name="ACCOUNT_UNCONFIGURED" value="0" enum="AccountStatus">
+			The game has no configured container or lacks its entitlement.
+		</constant>
+		<constant name="ACCOUNT_CHECKING" value="1" enum="AccountStatus">
+			The account is being identified.
+		</constant>
+		<constant name="ACCOUNT_AVAILABLE" value="2" enum="AccountStatus">
+			The private database has a confirmed user.
+		</constant>
+		<constant name="ACCOUNT_SIGNED_OUT" value="3" enum="AccountStatus">
+			No iCloud account is signed in.
+		</constant>
+		<constant name="ACCOUNT_RESTRICTED" value="4" enum="AccountStatus">
+			Restrictions prevent access to iCloud.
+		</constant>
+		<constant name="ACCOUNT_TEMPORARILY_UNAVAILABLE" value="5" enum="AccountStatus">
+			The account cannot be used yet. Keep cached data.
+		</constant>
+		<constant name="ACCOUNT_UNKNOWN" value="6" enum="AccountStatus">
+			CloudKit could not determine the account or retrieve the user record.
+		</constant>
+	</constants>
 </class>

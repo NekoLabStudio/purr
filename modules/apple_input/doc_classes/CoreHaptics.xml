@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CoreHaptics" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Plays haptic patterns on supported Apple hardware and controllers.
+	</brief_description>
+	<description>
+		Use the main thread. The default target (-1) is built-in hardware. For a controller use a [GameController] connection ID and optionally a locality from [method GameController.get_info]. One pattern can play per output. Await playback requests for [code]ok[/code] indicating startup or [code]error[/code] and [code]message[/code] on failure. Possible failures include unavailable, unsupported, busy, invalid_parameter, invalid_pattern, timeout and cancelled. Use [signal finished] for completion. The next request rebuilds the engine after interruption.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_available" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="controller" type="int" default="-1" />
+			<description>
+				Returns whether the selected output has haptic hardware.
+			</description>
+		</method>
+		<method name="play">
+			<return type="Signal" />
+			<param index="0" name="intensity" type="float" />
+			<param index="1" name="sharpness" type="float" default="0.5" />
+			<param index="2" name="duration" type="float" default="0.0" />
+			<param index="3" name="controller" type="int" default="-1" />
+			<param index="4" name="locality" type="String" default="&quot;&quot;" />
+			<description>
+				Plays a transient pulse at zero duration or a continuous effect for up to 30 seconds. Intensity and sharpness each range from 0 to 1.
+			</description>
+		</method>
+		<method name="play_ahap">
+			<return type="Signal" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="controller" type="int" default="-1" />
+			<param index="2" name="locality" type="String" default="&quot;&quot;" />
+			<description>
+				Loads a haptics-only AHAP JSON file up to 1 MiB, including from a packed project. Include *.ahap in the export preset’s non-resource file filters.
+			</description>
+		</method>
+		<method name="play_pattern">
+			<return type="Signal" />
+			<param index="0" name="pattern" type="Dictionary" />
+			<param index="1" name="controller" type="int" default="-1" />
+			<param index="2" name="locality" type="String" default="&quot;&quot;" />
+			<description>
+				Plays a haptics-only Apple Haptic and Audio Pattern dictionary, including event parameters and curves. Maximum JSON size is 1 MiB.
+			</description>
+		</method>
+		<method name="seek">
+			<return type="int" enum="Error" />
+			<param index="0" name="seconds" type="float" />
+			<param index="1" name="controller" type="int" default="-1" />
+			<description>
+				Moves to a non-negative offset in the pattern.
+			</description>
+		</method>
+		<method name="set_parameters">
+			<return type="int" enum="Error" />
+			<param index="0" name="intensity" type="float" />
+			<param index="1" name="sharpness" type="float" />
+			<param index="2" name="controller" type="int" default="-1" />
+			<description>
+				Updates the running pattern. Intensity is a multiplier from 0 to 1 and sharpness is an offset from -1 to 1.
+			</description>
+		</method>
+		<method name="set_paused">
+			<return type="int" enum="Error" />
+			<param index="0" name="paused" type="bool" />
+			<param index="1" name="controller" type="int" default="-1" />
+			<description>
+				Pauses or resumes a running pattern.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="int" enum="Error" />
+			<param index="0" name="controller" type="int" default="-1" />
+			<description>
+				Cancels pending startup or stops an active pattern on the selected output.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="finished">
+			<param index="0" name="controller" type="int" />
+			<param index="1" name="result" type="Dictionary" />
+			<description>
+				Emitted when a started effect finishes, stops or is interrupted. Check [code]result.ok[/code]. Decide whether to replay after an interruption.
+			</description>
+		</signal>
+	</signals>
+</class>

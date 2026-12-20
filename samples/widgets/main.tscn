@@ -1,0 +1,10 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[node name="Status" type="VBoxContainer"]
+script = ExtResource("1")
+[node name="Message" type="Label" parent="."]
+text = "Export with a Widget Group to share game status."
+[node name="Publish" type="Button" parent="."]
+text = "Publish destinations"
+[node name="Activity" type="Button" parent="."]
+text = "Advance expedition"

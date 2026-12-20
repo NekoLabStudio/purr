@@ -1,0 +1,13 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[node name="Menu" type="VBoxContainer"]
+script = ExtResource("1")
+[node name="Status" type="Label" parent="."]
+[node name="Find" type="Button" parent="."]
+text = "Find opponent"
+[node name="Invite" type="Button" parent="."]
+text = "Invite a friend"
+[node name="Wave" type="Button" parent="."]
+text = "Wave"
+[node name="Leave" type="Button" parent="."]
+text = "Leave"

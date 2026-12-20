@@ -36,6 +36,32 @@
 				Loads the player's achievements. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]achievements[/code], [code]{id: {"unlocked", "current_steps", "total_steps"}}[/code], the steps [code]0[/code] for achievements that aren't incremental.
 			</description>
 		</method>
+		<method name="get_events">
+			<return type="Signal" />
+			<description>
+				Returns event definitions and values keyed by event ID.
+			</description>
+		</method>
+		<method name="get_leaderboards">
+			<return type="Signal" />
+			<description>
+				Returns leaderboard names, ordering and optional icon URI keyed by ID.
+			</description>
+		</method>
+		<method name="get_next_scores">
+			<return type="Signal" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Requests up to 25 more rows from the most recent rankings, until scores is empty.
+			</description>
+		</method>
+		<method name="get_player">
+			<return type="Signal" />
+			<param index="0" name="player_id" type="String" />
+			<description>
+				Loads a profile including optional avatar URI, friend status and visibility.
+			</description>
+		</method>
 		<method name="get_player_id" qualifiers="const">
 			<return type="String" />
 			<description>
@@ -48,13 +74,35 @@
 				The signed-in player's Play Games name, or an empty string.
 			</description>
 		</method>
+		<method name="get_player_score">
+			<return type="Signal" />
+			<param index="0" name="leaderboard_id" type="String" />
+			<param index="1" name="span" type="int" enum="PlayGames.TimeSpan" />
+			<param index="2" name="friends" type="bool" />
+			<description>
+				Returns the player's entry for a time span, empty when unranked.
+			</description>
+		</method>
+		<method name="get_player_stats">
+			<return type="Signal" />
+			<description>
+				Returns Play Games session and purchase statistics when available.
+			</description>
+		</method>
+		<method name="get_save_limits">
+			<return type="Signal" />
+			<description>
+				Returns the maximum data and cover sizes in bytes.
+			</description>
+		</method>
 		<method name="get_scores">
 			<return type="Signal" />
 			<param index="0" name="leaderboard_id" type="String" />
 			<param index="1" name="scope" type="int" enum="PlayGames.Scope" default="0" />
 			<param index="2" name="count" type="int" default="10" />
+			<param index="3" name="span" type="int" enum="PlayGames.TimeSpan" default="2" />
 			<description>
-				Loads up to [param count] all-time scores (25 at most), as [param scope] says. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]scores[/code], each with [code]rank[/code], [code]name[/code], [code]score[/code] and [code]player[/code].
+				Loads up to [param count] scores for [param span] (25 at most), as [param scope] says. Await it: the result is a [Dictionary] with [code]ok[/code] and [code]scores[/code], each with [code]rank[/code], [code]name[/code], [code]score[/code] and [code]player[/code].
 			</description>
 		</method>
 		<method name="increment_achievement">
@@ -63,6 +111,14 @@
 			<param index="1" name="steps" type="int" />
 			<description>
 				Adds [param steps] to an incremental achievement. Play Games sends it when it can.
+			</description>
+		</method>
+		<method name="increment_event">
+			<return type="void" />
+			<param index="0" name="event_id" type="String" />
+			<param index="1" name="amount" type="int" />
+			<description>
+				Queues a positive event increment.
 			</description>
 		</method>
 		<method name="is_authenticated" qualifiers="const">
@@ -102,10 +158,31 @@
 				The player's Play Games friends. Await it: the result has [code]ok[/code] and [code]friends[/code], an [Array] of [Dictionary] with [code]id[/code] (their player ID) and [code]name[/code]. The first time, Play Games asks the player whether to share their friends with the game, and the result comes once they've answered ([code]error[/code] [code]"cancelled"[/code] if they said no).
 			</description>
 		</method>
+		<method name="request_recall_access">
+			<return type="Signal" />
+			<description>
+				Returns a sensitive session_id for the trusted Recall backend.
+			</description>
+		</method>
 		<method name="request_server_auth_code">
 			<return type="Signal" />
 			<description>
 				Asks Google for a one-time code a server exchanges to confirm who the player is, for the OAuth client in [code]play_games/server_client_id[/code]. Await it: the result has [code]code[/code] takes.
+			</description>
+		</method>
+		<method name="resolve_snapshot">
+			<return type="Signal" />
+			<param index="0" name="conflict_id" type="String" />
+			<param index="1" name="use_second" type="bool" />
+			<description>
+				Chooses one of the two versions returned by a manual snapshot conflict. Another conflict may need resolution.
+			</description>
+		</method>
+		<method name="reveal_achievement">
+			<return type="void" />
+			<param index="0" name="id" type="String" />
+			<description>
+				Reveals a hidden achievement.
 			</description>
 		</method>
 		<method name="save_file">
@@ -114,7 +191,7 @@
 			<param index="1" name="data" type="PackedByteArray" />
 			<param index="2" name="metadata" type="Dictionary" default="{}" />
 			<description>
-				Writes a file to the player's saved games, replacing one with the same name, with [param metadata] kept beside it. When two devices write the same file, Play Games keeps the newest. Await it: the result has [code]modified[/code].
+				Writes a file to the player's saved games, replacing one with the same name, with [param metadata] kept beside it. Optional played_ms and progress update native metadata. Supply cover_png as encoded bytes within [method get_save_limits] and four megapixels. By default Play Games keeps the newest version. Set [code]play_games/conflict_policy[/code] to Manual to handle [signal snapshot_conflict]. Await it: the result has [code]modified[/code].
 			</description>
 		</method>
 		<method name="set_achievement_steps">
@@ -138,12 +215,27 @@
 				Shows a leaderboard, or all of the game's leaderboards when [param leaderboard_id] is empty.
 			</description>
 		</method>
+		<method name="show_player">
+			<return type="void" />
+			<param index="0" name="player_id" type="String" />
+			<description>
+				Opens the native comparison interface for a player.
+			</description>
+		</method>
+		<method name="show_saved_games">
+			<return type="Signal" />
+			<param index="0" name="title" type="String" />
+			<description>
+				Opens the native saved game picker. Returns the selected name or new_slot.
+			</description>
+		</method>
 		<method name="submit_score">
 			<return type="void" />
 			<param index="0" name="leaderboard_id" type="String" />
 			<param index="1" name="score" type="int" />
+			<param index="2" name="tag" type="String" default="&quot;&quot;" />
 			<description>
-				Submits a score to a leaderboard. Play Games sends it when it can.
+				Submits a score with an optional [param tag] to a leaderboard. Play Games sends it when it can.
 			</description>
 		</method>
 		<method name="unlock_achievement">
@@ -154,7 +246,29 @@
 			</description>
 		</method>
 	</methods>
+	<signals>
+		<signal name="authentication_changed">
+			<description>
+				The authenticated player changed or signed out. Refresh player-specific data.
+			</description>
+		</signal>
+		<signal name="snapshot_conflict">
+			<param index="0" name="conflict" type="Dictionary" />
+			<description>
+				Emitted with name, conflict_id, first and second when the manual policy detects a conflict. Inspect the versions before calling [method resolve_snapshot].
+			</description>
+		</signal>
+	</signals>
 	<constants>
+		<constant name="DAILY" value="0" enum="TimeSpan">
+			Today's scores.
+		</constant>
+		<constant name="WEEKLY" value="1" enum="TimeSpan">
+			This week's scores.
+		</constant>
+		<constant name="ALL_TIME" value="2" enum="TimeSpan">
+			All recorded scores.
+		</constant>
 		<constant name="SCOPE_GLOBAL" value="0" enum="Scope">
 			The best scores.
 		</constant>

@@ -1,5 +1,5 @@
 def can_build(env, platform):
-    env.module_add_dependencies("purr", ["controls", "options"])
+    env.module_add_dependencies("purr", ["controls", "options"] + (["zip"] if env.editor_build else []))
     return True
 
 

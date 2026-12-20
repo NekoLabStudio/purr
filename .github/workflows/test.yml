@@ -99,6 +99,39 @@ jobs:
         run: |
           godot/bin/godot.macos.editor.arm64 --headless --path samples/platform_sdks -s test.gd
           python3 modules/purr/tests/sdk_exports.py godot/bin/godot.macos.editor.arm64
+      - name: Apple services without credentials
+        run: |
+          editor=godot/bin/godot.macos.editor.arm64
+          "$editor" --headless --path samples/game_center -s test.gd
+          "$editor" --headless --path samples/app_store -s test.gd
+          "$editor" --headless --path samples/saves -s icloud_test.gd
+          "$editor" --headless --path samples/app_links -s test.gd --uri=examplegame://menu/help --uri=examplegame://menu/start
+          clang++ -std=c++17 -fobjc-arc -framework Foundation modules/icloud/tests/zone_cache.mm -o "$RUNNER_TEMP/zone-cache"
+          "$RUNNER_TEMP/zone-cache"
+          clang++ -std=c++17 -fobjc-arc -framework CoreLocation -framework Foundation modules/apple_sensors/tests/location_request.mm -o "$RUNNER_TEMP/location-request"
+          "$RUNNER_TEMP/location-request"
+          modules/app_store/tests/run.sh
+          clang++ -std=c++17 modules/purr/tests/save_retry.cpp -o "$RUNNER_TEMP/save-retry"
+          "$RUNNER_TEMP/save-retry"
+          clang++ -std=c++17 modules/game_center/tests/rules.cpp -o "$RUNNER_TEMP/game-rules"
+          "$RUNNER_TEMP/game-rules"
+          clang++ -std=c++17 modules/nearby/tests/invitation.cpp -o "$RUNNER_TEMP/invitation"
+          "$RUNNER_TEMP/invitation"
+          for test in mutation_store record_revision record_list; do
+            clang++ -std=c++17 -fobjc-arc -framework CloudKit -framework Foundation "modules/icloud/tests/$test.mm" -o "$RUNNER_TEMP/$test"
+            "$RUNNER_TEMP/$test"
+          done
+          xcrun swiftc -swift-version 5 modules/share_play/share_play.swift modules/share_play/tests/inactive.swift -o "$RUNNER_TEMP/share-play"
+          "$RUNNER_TEMP/share-play"
+          for sample in apple_transfers notifications turn_based cloudkit apple_sign_in apple_sensors apple_services apple_input apple_system widgets nearby share_play; do
+            "$editor" --headless --path "samples/$sample" --check-only -s main.gd
+            "$editor" --headless --path "samples/$sample" -s test.gd
+          done
+          for sample in cloud_saves real_time; do
+            "$editor" --headless --path "samples/$sample" --check-only -s main.gd
+          done
+          python3 modules/purr/tests/apple_exports.py "$editor"
+          python3 modules/purr/tests/embedded_exports.py "$editor"
 
       - name: WebRTC
         run: godot/bin/godot.macos.editor.arm64 --headless --path samples/webrtc -s test.gd
@@ -136,6 +169,8 @@ jobs:
         run: godot/bin/godot.macos.editor.arm64 --headless --path samples/options -s test.gd
       - name: Saves and local players
         run: godot/bin/godot.macos.editor.arm64 --headless --path samples/saves -s test.gd
+      - name: Android service fallbacks and TV input
+        run: godot/bin/godot.macos.editor.arm64 --headless --path samples/android_tv -s test.gd
 
       - name: MCP server
         run: godot/bin/godot.macos.editor.arm64 --headless --path samples/mcp -s test.gd
@@ -316,3 +351,7 @@ jobs:
       # The Android side of modules/play_games, built against the runner's Android SDK.
       - name: Build
         run: godot/platform/android/java/gradlew -p modules/play_games/android copyAar
+      - name: Check subscription and purchase entitlements
+        run: modules/play_games/tests/billing/run.sh
+      - name: Check optional Android archives
+        run: python3 modules/play_games/tests/archives.py

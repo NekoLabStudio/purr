@@ -16,6 +16,8 @@ class PurrSaveStore {
 public:
 	void setup(const String &p_owner, bool p_no_other_copy);
 
+	bool preserve(const String &p_name) const;
+	bool exists(const String &p_name) const;
 	PackedByteArray read(const String &p_name) const;
 	bool write(const String &p_name, const PackedByteArray &p_data, bool p_pending = false) const;
 	PackedStringArray list() const;

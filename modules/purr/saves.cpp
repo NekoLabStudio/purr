@@ -11,6 +11,19 @@ Ref<PlayerSaves> Saves::player_saves() const {
 	return player.is_valid() ? player->get_saves() : Ref<PlayerSaves>();
 }
 
+bool Saves::remove(const String &p_slot) {
+	return player_saves()->remove(p_slot);
+}
+
+Dictionary Saves::get_slot_info(const String &p_slot) const {
+	return player_saves()->get_slot_info(p_slot);
+}
+
+Dictionary Saves::get_sync_status() const {
+	Purr::get_singleton()->ensure();
+	return Purr::get_singleton()->sync_status();
+}
+
 bool Saves::save(const String &p_slot, const Variant &p_data, const Dictionary &p_summary) {
 	const Ref<PlayerSaves> saves = player_saves();
 	return saves->save(p_slot, p_data, p_summary);
@@ -62,6 +75,9 @@ PlayerSaves::Backend Saves::get_backend() const {
 }
 
 void Saves::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_sync_status"), &Saves::get_sync_status);
+	ClassDB::bind_method(D_METHOD("remove", "slot"), &Saves::remove);
+	ClassDB::bind_method(D_METHOD("get_slot_info", "slot"), &Saves::get_slot_info);
 	ClassDB::bind_method(D_METHOD("save", "slot", "data", "summary"), &Saves::save, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("load", "slot"), &Saves::load);
 	ClassDB::bind_method(D_METHOD("has", "slot"), &Saves::has);

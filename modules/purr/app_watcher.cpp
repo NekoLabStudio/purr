@@ -25,7 +25,7 @@ void PurrAppWatcher::_notification(int p_what) {
 		case NOTIFICATION_INTERNAL_PROCESS:
 			EpicOnlineServices::get_singleton()->tick();
 			elapsed += get_process_delta_time();
-			if (elapsed < 30.0) {
+			if (elapsed < 30.0 && !Purr::get_singleton()->retry_due()) {
 				break;
 			}
 			[[fallthrough]];

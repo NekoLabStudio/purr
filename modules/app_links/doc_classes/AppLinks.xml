@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AppLinks" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		Incoming URLs for Apple games.
+	</brief_description>
+	<description>
+		On iOS, iPadOS and tvOS, receives custom URLs and web links delivered to the game through UIKit scenes. On macOS, reads the [code]--uri[/code] arguments forwarded by the application delegate. Opening a URL while a Mac game is running may launch a second instance. Universal links, Handoff destinations and Continue Game shortcuts also enter this queue.
+		Connect [signal links_available] and then call [method take_pending] once at startup. Treat all URLs as untrusted input. Check the scheme, host and path before acting and never use a link alone to grant access or purchases.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="begin_handoff">
+			<return type="int" enum="Error" />
+			<param index="0" name="type" type="String" />
+			<param index="1" name="title" type="String" />
+			<param index="2" name="link" type="String" />
+			<description>
+				Advertises a destination using a type declared in Application &gt; Handoff Types. Use a public URL with no account data. Call on the main thread. Returns [constant ERR_UNCONFIGURED] for undeclared types. Delivery requires compatible devices using the same Apple Account with Handoff enabled.
+			</description>
+		</method>
+		<method name="end_handoff">
+			<return type="void" />
+			<description>
+				Stops advertising the current activity on the main thread.
+			</description>
+		</method>
+		<method name="get_group_directory" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="group" type="String" />
+			<description>
+				Returns the local directory for a group listed in Entitlements &gt; App Groups, or an empty string if unavailable. Only share data intended for every member of the group. On Apple TV use the caches subdirectory and expect eviction.
+			</description>
+		</method>
+		<method name="take_pending">
+			<return type="PackedStringArray" />
+			<description>
+				Returns all URLs queued in this process and empties the queue. The queue is held in memory until consumed or the game exits.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="links_available">
+			<description>
+				Emitted after a URL arrives. A previous call to [method take_pending] may already have consumed it.
+			</description>
+		</signal>
+	</signals>
+</class>

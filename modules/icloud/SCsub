@@ -9,4 +9,4 @@ env_icloud.add_source_files(env.modules_sources, "*.cpp")
 
 # On iOS and tvOS the exported Xcode project links CloudKit (Purr's export plugin adds it).
 if env["platform"] == "macos":
-    env.Append(LINKFLAGS=["-framework", "CloudKit"])
+    env.Append(LINKFLAGS=["-framework", "CloudKit", "-framework", "CoreLocation"])
