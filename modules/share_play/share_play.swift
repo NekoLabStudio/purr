@@ -14,11 +14,13 @@ private struct SharedGame: GroupActivity {
 	var metadata: GroupActivityMetadata {
 		var metadata = GroupActivityMetadata()
 		metadata.title = title
+		metadata.type = .generic
+		// Xcode 26's macOS SDK lacks this member despite its runtime availability.
+		#if compiler(>=6.4)
 		if #available(iOS 16.2, macOS 13.1, tvOS 16.2, *) {
 			metadata.type = .playTogether
-		} else {
-			metadata.type = .generic
 		}
+		#endif
 		return metadata
 	}
 }
