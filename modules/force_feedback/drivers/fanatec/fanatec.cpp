@@ -118,8 +118,12 @@ bool FanatecDriver::set_force(double force) {
     if (command == sent_force_) {
         return true;
     }
+    if (!send(command)) {
+        sent_force_.clear();  // Whether the base applied it is unknown.
+        return false;
+    }
     sent_force_ = command;
-    return send(command);
+    return true;
 }
 
 bool FanatecDriver::set_damper(double damper) {
@@ -127,8 +131,12 @@ bool FanatecDriver::set_damper(double damper) {
     if (command == sent_damper_) {
         return true;
     }
+    if (!send(command)) {
+        sent_damper_.clear();  // Whether the base applied it is unknown.
+        return false;
+    }
     sent_damper_ = command;
-    return send(command);
+    return true;
 }
 
 bool FanatecDriver::set_friction(double friction) {
@@ -136,8 +144,12 @@ bool FanatecDriver::set_friction(double friction) {
     if (command == sent_friction_) {
         return true;
     }
+    if (!send(command)) {
+        sent_friction_.clear();  // Whether the base applied it is unknown.
+        return false;
+    }
     sent_friction_ = command;
-    return send(command);
+    return true;
 }
 
 bool FanatecDriver::send_range(int degrees) {

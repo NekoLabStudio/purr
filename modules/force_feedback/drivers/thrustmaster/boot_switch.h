@@ -10,7 +10,7 @@
 // wValue the switch value, no data). The TMX and the TX start elsewhere and
 // switch in two steps, passing through B65D.
 //
-// Facts from the kernel's drivers/hid/hid-thrustmaster.c (the model table),
+// Facts from hid-thrustmaster.c and Kimplul/hid-tminit (the base and rim),
 // her001/tmdrv (the TMX, TX and TS-XW steps) and renaudallard/crossover-wheel
 // (docs/PROTOCOL.md, src/mac/bootswitch.c), which does this on macOS without
 // root. The kernel also sends five packets on the interrupt OUT endpoint
@@ -21,11 +21,13 @@
 #include "../wheel_driver.h"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 
 namespace thrustmaster {
 
 constexpr std::uint16_t kVendor = 0x044F;
+constexpr std::uint16_t kAdvanced = 0xB696;
 constexpr std::uint16_t kBoot = 0xB65D;
 constexpr std::uint16_t kTmxBoot = 0xB67E;
 constexpr std::uint16_t kTxBoot = 0xB664;
@@ -43,10 +45,31 @@ bool is_boot(std::uint16_t product);
 // The switch value for a wheel starting at `product` other than B65D.
 std::optional<std::uint16_t> first_step(std::uint16_t product);
 // The switch value at B65D for the model the wheel gave, or for the wheel
-// whose first step was taken from `came_from` (0 if none).
+// whose first step was taken from `came_from` (0 if none) when it gave no reply.
 std::optional<std::uint16_t> switch_at_boot(const Bytes& model_reply, std::uint16_t came_from);
 // The model reply's wheel type, as hid-thrustmaster.c reads it: the
 // little-endian 16 bits at byte 6 (byte 6 the attachment, byte 7 the model).
 std::uint16_t wheel_type(const Bytes& model_reply);
+
+// A TX and a TMX both return at B65D. Only the port of the wheel we just
+// switched can identify it if the model query doesn't.
+class BootSteps {
+public:
+    using Clock = std::chrono::steady_clock;
+    void sent(std::uint32_t port, std::uint16_t product, Clock::time_point now);
+    // Bind the first step to the B65D device that appeared next, including
+    // retries for that same device if it didn't leave the bus.
+    std::optional<std::uint16_t> resolve(std::uint32_t port, std::uint64_t entry, const Bytes& model,
+                                         Clock::time_point now);
+
+private:
+    std::uint16_t came_from(std::uint32_t port, std::uint64_t entry, Clock::time_point now);
+    struct Step {
+        std::uint16_t product;
+        Clock::time_point at;
+        std::uint64_t entry = 0;
+    };
+    std::map<std::uint32_t, Step> ports_;
+};
 
 }  // namespace thrustmaster

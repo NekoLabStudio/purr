@@ -1,8 +1,10 @@
 #include "hid_device.h"
 
 #include "../wheel_log.h"
+#include "usb_device.h"
 
 #include <IOKit/hid/IOHIDKeys.h>
+#include <IOKit/hid/IOHIDUsageTables.h>
 
 #include <algorithm>
 #include <string>
@@ -11,11 +13,6 @@ namespace {
 
 // Input reports kept for a reader; older ones go first.
 constexpr std::size_t kQueuedInputs = 256;
-
-constexpr std::uint32_t kGenericDesktop = 0x01;
-constexpr std::uint32_t kJoystick = 0x04;
-constexpr std::uint32_t kGamePad = 0x05;
-constexpr std::uint32_t kMultiAxisController = 0x08;
 
 long number(IOHIDDeviceRef device, CFStringRef key) {
     const CFTypeRef value = IOHIDDeviceGetProperty(device, key);
@@ -72,6 +69,29 @@ IOHIDReportType report_type(ReportType type) {
     return kIOHIDReportTypeOutput;
 }
 
+// Follow the interface to its own USB device, even with two identical bases.
+std::uint16_t advanced_wheel_type(io_service_t service) {
+    io_service_t parent = IO_OBJECT_NULL;
+    IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent);
+    while (parent) {
+        if (IOObjectConformsTo(parent, "IOUSBHostDevice") || IOObjectConformsTo(parent, "IOUSBDevice")) {
+            const auto [vendor, product] = usb_device::ids(parent);
+            std::optional<Bytes> model;
+            if (vendor == thrustmaster::kVendor && product == thrustmaster::kAdvanced) {
+                model = usb_device::request_in(parent, thrustmaster::kModelRequestType,
+                                               thrustmaster::kModelRequest, thrustmaster::kModelLength);
+            }
+            IOObjectRelease(parent);
+            return model ? thrustmaster::wheel_type(*model) : 0;
+        }
+        io_service_t next = IO_OBJECT_NULL;
+        IORegistryEntryGetParentEntry(parent, kIOServicePlane, &next);
+        IOObjectRelease(parent);
+        parent = next;
+    }
+    return 0;
+}
+
 }  // namespace
 
 FoundDevice describe(IOHIDDeviceRef device) {
@@ -104,15 +124,18 @@ HidManager::HidManager(bool controllers, std::function<void(FoundDevice&)> arriv
         CFArrayAppendValue(criteria, criterion);
         CFRelease(criterion);
     }
-    for (const std::uint32_t usage : {kJoystick, kGamePad, kMultiAxisController}) {
-        if (!controllers) {
-            break;
-        }
-        CFMutableDictionaryRef criterion = matching();
-        add_number(criterion, CFSTR(kIOHIDDeviceUsagePageKey), kGenericDesktop);
-        add_number(criterion, CFSTR(kIOHIDDeviceUsageKey), usage);
-        CFArrayAppendValue(criteria, criterion);
-        CFRelease(criterion);
+    if (controllers) {
+        const auto add_usage = [criteria](std::uint32_t page, std::uint32_t usage) {
+            CFMutableDictionaryRef criterion = matching();
+            add_number(criterion, CFSTR(kIOHIDDeviceUsagePageKey), page);
+            add_number(criterion, CFSTR(kIOHIDDeviceUsageKey), usage);
+            CFArrayAppendValue(criteria, criterion);
+            CFRelease(criterion);
+        };
+        add_usage(kHIDPage_GenericDesktop, kHIDUsage_GD_Joystick);
+        add_usage(kHIDPage_GenericDesktop, kHIDUsage_GD_GamePad);
+        add_usage(kHIDPage_GenericDesktop, kHIDUsage_GD_MultiAxisController);
+        add_usage(kHIDPage_Simulation, kHIDUsage_Sim_AutomobileSimulationDevice);
     }
     IOHIDManagerSetDeviceMatchingMultiple(manager_, criteria);
     CFRelease(criteria);
@@ -158,6 +181,11 @@ std::vector<FoundDevice> HidManager::devices() {
     CFSetGetValues(set, refs.data());
     for (const void* ref : refs) {
         found.push_back(describe(static_cast<IOHIDDeviceRef>(const_cast<void*>(ref))));
+        FoundDevice& device = found.back();
+        if (device.facts.vendor == thrustmaster::kVendor && device.facts.product == thrustmaster::kAdvanced &&
+            device.facts.max_output_report >= t300::kBuffer + 1) {
+            device.facts.wheel_type = advanced_wheel_type(device.service);
+        }
     }
     CFRelease(set);
     // A stable order (IOKit's set has none), so the same wheel is chosen each time.
@@ -192,13 +220,18 @@ bool HidDevice::open(bool listen, std::size_t max_input_report) {
         return false;
     }
     open_ = true;
-    if (listen && max_input_report > 0) {
-        buffer_.assign(max_input_report, 0);
+    if (listen) {
         queue_ = dispatch_queue_create("force_feedback.hid", DISPATCH_QUEUE_SERIAL);
         cancelled_ = dispatch_semaphore_create(0);
         dispatch_semaphore_t cancelled = cancelled_;
-        IOHIDDeviceRegisterInputReportCallback(device_, buffer_.data(), static_cast<CFIndex>(buffer_.size()),
-                                               &HidDevice::on_input, this);
+        IOHIDDeviceRegisterRemovalCallback(device_, [](void* context, IOReturn, void*) {
+            static_cast<HidDevice*>(context)->removed_ = true;
+        }, this);
+        if (max_input_report > 0) {
+            buffer_.assign(max_input_report, 0);
+            IOHIDDeviceRegisterInputReportCallback(device_, buffer_.data(), static_cast<CFIndex>(buffer_.size()),
+                                                   &HidDevice::on_input, this);
+        }
         IOHIDDeviceSetDispatchQueue(device_, queue_);
         IOHIDDeviceSetCancelHandler(device_, ^{
           dispatch_semaphore_signal(cancelled);
@@ -251,7 +284,7 @@ std::optional<Bytes> HidDevice::latest_input(std::uint8_t report_id) {
 }
 
 bool HidDevice::send(ReportType type, std::uint8_t id, const Bytes& report) {
-    if (!open_ || report.empty()) {
+    if (!open_ || removed_ || report.empty()) {
         return false;
     }
     ++sent_;

@@ -144,12 +144,15 @@ public:
         if (value == sent_force_) {
             return true;
         }
-        sent_force_ = value;
         DICONSTANTFORCE force{value};
         DIEFFECT effect = describe();
         effect.cbTypeSpecificParams = sizeof(force);
         effect.lpvTypeSpecificParams = &force;
-        return update(constant_, effect);
+        if (!update(constant_, effect)) {
+            return false;
+        }
+        sent_force_ = value;
+        return true;
     }
 
     bool set_damper(double level) override { return set_condition(damper_, sent_damper_, level); }
@@ -239,14 +242,17 @@ private:
         if (value == sent) {
             return true;
         }
-        sent = value;
         DICONDITION condition{};
         condition.lPositiveCoefficient = condition.lNegativeCoefficient = value;
         condition.dwPositiveSaturation = condition.dwNegativeSaturation = kNominal;
         DIEFFECT parameters = describe();
         parameters.cbTypeSpecificParams = sizeof(condition);
         parameters.lpvTypeSpecificParams = &condition;
-        return update(effect, parameters);
+        if (!update(effect, parameters)) {
+            return false;
+        }
+        sent = value;
+        return true;
     }
 
     bool update(IDirectInputEffect* effect, DIEFFECT& parameters) {

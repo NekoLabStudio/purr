@@ -1,10 +1,8 @@
 #pragma once
 
 // Where a wheel's steering sits in its input reports, by its report
-// descriptor: the first variable input field with Generic Desktop X, as
-// joypad input (SDL, which the game reads it through) takes it. Read at the
-// force feedback's own rate, the steering's damping works on a fresh
-// position rather than the game's, a frame or two old.
+// descriptor: Simulation Steering or, as on most wheels, Generic Desktop X.
+// The force feedback thread reads it directly for damping between frames.
 
 #include "report_descriptor.h"
 
@@ -17,6 +15,7 @@ struct SteeringAxis {
     std::uint32_t size = 0;
     std::int32_t logical_min = 0;
     std::int32_t logical_max = 0;
+    std::size_t report_length = 0;
 };
 
 std::optional<SteeringAxis> steering_axis(const ReportDescriptor& descriptor);

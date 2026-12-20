@@ -447,8 +447,11 @@ bool PidDriver::set_force(double force) {
     if (magnitude == sent_force_) {
         return true;
     }
+    if (!send_constant(magnitude)) {
+        return false;
+    }
     sent_force_ = magnitude;
-    return send_constant(magnitude);
+    return true;
 }
 
 bool PidDriver::set_damper(double damper) {
@@ -457,8 +460,11 @@ bool PidDriver::set_damper(double damper) {
     if (coefficient == sent_damper_) {
         return true;
     }
+    if (!send_condition(damper_, damper)) {
+        return false;
+    }
     sent_damper_ = coefficient;
-    return send_condition(damper_, damper);
+    return true;
 }
 
 bool PidDriver::set_friction(double friction) {
@@ -470,8 +476,11 @@ bool PidDriver::set_friction(double friction) {
     if (coefficient == sent_friction_) {
         return true;
     }
+    if (!send_condition(friction_, friction)) {
+        return false;
+    }
     sent_friction_ = coefficient;
-    return send_condition(friction_, friction);
+    return true;
 }
 
 void PidDriver::stop() {

@@ -224,17 +224,24 @@ bool HidppDriver::start_effects() {
 // kernel does for every update (hidpp_ff_find_effect); no reply is awaited.
 bool HidppDriver::send_effect(Effect effect) {
     Pending& one = pending_[effect];
-    one.sent = one.wanted;
+    Bytes params;
     switch (effect) {
     case force:
-        return post(hidpp::kDownloadEffect, hidpp::constant_effect(slots_[force], one.wanted));
-    case damper:
-        return post(hidpp::kDownloadEffect, hidpp::damper_effect(slots_[damper], one.wanted));
-    case friction:
-        return post(hidpp::kDownloadEffect, hidpp::friction_effect(slots_[friction], one.wanted));
-    case effects:
+        params = hidpp::constant_effect(slots_[force], one.wanted);
         break;
+    case damper:
+        params = hidpp::damper_effect(slots_[damper], one.wanted);
+        break;
+    case friction:
+        params = hidpp::friction_effect(slots_[friction], one.wanted);
+        break;
+    case effects:
+        return false;
     }
+    if (!post(hidpp::kDownloadEffect, params)) {
+        return false;
+    }
+    one.sent = one.wanted;
     return true;
 }
 

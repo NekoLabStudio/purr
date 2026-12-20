@@ -27,6 +27,7 @@
 //   of its 30-byte joystick report (0 full left, 0x8000 the centre, 0xFFFF
 //   full right, across its rotation).
 
+#include "../steering_axis.h"
 #include "../wheel_driver.h"
 
 #include <chrono>
@@ -56,8 +57,6 @@ std::uint16_t force_value(double force);
 Bytes force_packet(std::uint8_t sequence, double force);
 // A short HID++ request.
 Bytes request(std::uint8_t feature_index, std::uint8_t function, const Bytes& params);
-// The wheel's position from its joystick report, -1 (full left) to 1.
-std::optional<double> position(const Bytes& report);
 
 }  // namespace logitech_stream
 
@@ -66,8 +65,9 @@ public:
     // `forces` is the force interface; `hidpp` the HID++ one and `input` the
     // joystick one, either missing (nullptr) if they weren't found.
     LogitechStreamDriver(Transport& forces, Transport* hidpp, Transport* input,
+                         std::optional<SteeringAxis> axis = std::nullopt,
                          std::function<logitech_stream::Clock::time_point()> clock = logitech_stream::Clock::now)
-        : forces_(forces), hidpp_(hidpp), input_(input), clock_(std::move(clock)) {}
+        : forces_(forces), hidpp_(hidpp), input_(input), axis_(axis), clock_(std::move(clock)) {}
 
     bool open() override;
     bool set_force(double force) override;
@@ -92,6 +92,7 @@ private:
     Transport& forces_;
     Transport* hidpp_;
     Transport* input_;
+    std::optional<SteeringAxis> axis_;
     std::function<logitech_stream::Clock::time_point()> clock_;
     std::uint8_t sequence_ = 0;
     double force_ = 0.0;

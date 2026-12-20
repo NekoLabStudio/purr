@@ -40,6 +40,8 @@ struct AnsweringHidpp : RecordingTransport {
 };
 
 // A joystick report with the wheel at `raw` (0 full left, 0xFFFF full right).
+constexpr SteeringAxis kAxis{0x08, true, 32, 16, 0, 65535, 30};
+
 Bytes joystick(int raw) {
     Bytes report = padded({0x08, 0x00, 0x00, 0x00}, 30);
     report[4] = static_cast<std::uint8_t>(raw & 0xFF);
@@ -130,7 +132,7 @@ TEST(stream_damper_and_friction_from_the_wheels_position) {
     AnsweringHidpp hidpp;
     RecordingTransport input;
     Clock::time_point now{};
-    LogitechStreamDriver driver(forces, &hidpp, &input, [&now] { return now; });
+    LogitechStreamDriver driver(forces, &hidpp, &input, kAxis, [&now] { return now; });
     driver.open();
     const double counts_a_tick = 500.0 * 0.001 / 540.0 * 32768.0;
     double raw = 0x8000;
@@ -166,7 +168,7 @@ TEST(stream_rotation_change_follows_the_wheel_afresh) {
     AnsweringHidpp hidpp;
     RecordingTransport input;
     Clock::time_point now{};
-    LogitechStreamDriver driver(forces, &hidpp, &input, [&now] { return now; });
+    LogitechStreamDriver driver(forces, &hidpp, &input, kAxis, [&now] { return now; });
     driver.open();
     for (int tick = 0; tick < 20; ++tick) {
         now += std::chrono::milliseconds(1);
@@ -180,4 +182,26 @@ TEST(stream_rotation_change_follows_the_wheel_afresh) {
         driver.play(0.0, 1.0, 1.0);
         CHECK_EQ(wire_force(forces.sent.back().report), std::uint16_t{0x8000});
     }
+}
+
+TEST(stream_only_damps_motion_in_the_described_steering_report) {
+    RecordingTransport forces, input;
+    Clock::time_point now{};
+    const SteeringAxis axis{2, true, 8, 8, 0, 255, 7};
+    LogitechStreamDriver driver(forces, nullptr, &input, axis, [&now] { return now; });
+    CHECK(driver.open());
+    input.queue_input({2, 128, 0, 0, 0, 0, 0});
+    driver.play(0, 1, 1);
+    for (const Bytes& report : std::vector<Bytes>{{3, 255, 0, 0, 255, 255, 0},
+                                                   {2, 255, 0, 0, 255, 255},
+                                                   {2, 128, 0, 0, 255, 255, 0}}) {
+        now += std::chrono::milliseconds(1);
+        input.queue_input(report);
+        driver.play(0, 1, 1);
+        CHECK_EQ(wire_force(forces.sent.back().report), 0x8000);
+    }
+    now += std::chrono::milliseconds(1);
+    input.queue_input({2, 255, 0, 0, 255, 255, 0});
+    driver.play(0, 1, 1);
+    CHECK(wire_force(forces.sent.back().report) < 0x8000);
 }

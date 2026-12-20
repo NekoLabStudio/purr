@@ -205,9 +205,12 @@ bool Lg4ffDriver::set_force(double force) {
         return true;
     }
     const std::uint8_t op = constant_playing_ ? lg4ff::kRefresh : lg4ff::kDownload;
+    if (!send(lg4ff::constant_force(op, level))) {
+        return false;
+    }
     sent_force_ = level;
     constant_playing_ = true;
-    return send(lg4ff::constant_force(op, level));
+    return true;
 }
 
 bool Lg4ffDriver::update(Bytes& sent, int slot, double share, bool as_friction) {
@@ -223,8 +226,11 @@ bool Lg4ffDriver::update(Bytes& sent, int slot, double share, bool as_friction) 
     if (as_sent == sent) {
         return true;
     }
+    if (!send(command)) {
+        return false;
+    }
     sent = as_sent;
-    return send(command);
+    return true;
 }
 
 bool Lg4ffDriver::set_damper(double damper) {
@@ -240,8 +246,11 @@ bool Lg4ffDriver::set_leds(std::uint32_t leds) {
     if (!model_.leds || sent_leds_ == mask) {
         return true;
     }
+    if (!send(lg4ff::leds(mask))) {
+        return false;
+    }
     sent_leds_ = mask;
-    return send(lg4ff::leds(mask));
+    return true;
 }
 
 bool Lg4ffDriver::apply_range(int degrees) {
@@ -273,7 +282,9 @@ int Lg4ffDriver::set_rotation(int degrees) {
 }
 
 void Lg4ffDriver::stop() {
-    send(lg4ff::stop_all());
+    if (!send(lg4ff::stop_all())) {
+        return;
+    }
     constant_playing_ = false;
     sent_force_ = 0;
     sent_damper_ = lg4ff::damper(lg4ff::kDamperSlot, lg4ff::kStop, 0);

@@ -14,8 +14,6 @@ constexpr std::uint8_t kGain = 0x40;
 constexpr std::uint8_t kStart = 0x01;
 constexpr std::uint8_t kStop = 0x03;
 constexpr std::uint16_t kEndless = 0xFFFF;
-// The longest packet, a condition's.
-constexpr std::size_t kLongest = 15;
 
 void put16(Bytes& out, int value) {
     const auto v = static_cast<std::uint16_t>(static_cast<std::int16_t>(value));
@@ -76,7 +74,7 @@ bool SimagicDriver::send(const Bytes& packet) {
 
 bool SimagicDriver::open() {
     sent_force_ = sent_damper_ = sent_friction_ = 0;
-    if (report_length_ < simagic::kLongest + (report_id_ != 0 ? 1 : 0)) {
+    if (report_length_ < simagic::kConditionLength + (report_id_ != 0 ? 1 : 0)) {
         wheel_log("its output report is too short for Simagic's packets; not opened");
         return false;
     }
@@ -108,8 +106,11 @@ bool SimagicDriver::set_force(double force) {
     if (magnitude == sent_force_) {
         return true;
     }
+    if (!send(simagic::set_constant(magnitude))) {
+        return false;
+    }
     sent_force_ = magnitude;
-    return send(simagic::set_constant(magnitude));
+    return true;
 }
 
 bool SimagicDriver::set_damper(double damper) {
@@ -117,8 +118,11 @@ bool SimagicDriver::set_damper(double damper) {
     if (coefficient == sent_damper_) {
         return true;
     }
+    if (!send(simagic::set_condition(simagic::kDamperBlock, coefficient))) {
+        return false;
+    }
     sent_damper_ = coefficient;
-    return send(simagic::set_condition(simagic::kDamperBlock, coefficient));
+    return true;
 }
 
 bool SimagicDriver::set_friction(double friction) {
@@ -126,8 +130,11 @@ bool SimagicDriver::set_friction(double friction) {
     if (coefficient == sent_friction_) {
         return true;
     }
+    if (!send(simagic::set_condition(simagic::kFrictionBlock, coefficient))) {
+        return false;
+    }
     sent_friction_ = coefficient;
-    return send(simagic::set_condition(simagic::kFrictionBlock, coefficient));
+    return true;
 }
 
 void SimagicDriver::stop() {

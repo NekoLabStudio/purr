@@ -34,6 +34,7 @@ public:
     ~MacWheelOutput() override { close(); }
 
     std::optional<FoundWheel> find(std::uint16_t vendor, std::uint16_t product) override {
+        ModeSwitches::shared().poll_usb();
         std::vector<FoundDevice> found = devices().devices();
         for (const std::size_t i : order(found, vendor, product)) {
             const Choice choice = wheel_registry::choose(found[i].facts);
@@ -46,6 +47,7 @@ public:
 
     bool open(std::uintptr_t, std::uint16_t vendor, std::uint16_t product) override {
         close();
+        ModeSwitches::shared().poll_usb();
         std::vector<FoundDevice> found = devices().devices();
         for (const std::size_t i : order(found, vendor, product)) {
             FoundDevice& device = found[i];
@@ -79,6 +81,7 @@ public:
             driver_->close();
         }
         driver_.reset();
+        steering_device_ = nullptr;
         siblings_.clear();
         device_.reset();
         wheel_.reset();
@@ -91,17 +94,17 @@ public:
     bool set_damper(double damper) override { return driver_ && driver_->set_damper(damper); }
     bool set_friction(double friction) override { return driver_ && driver_->set_friction(friction); }
     bool play(double force, double damper, double friction) override {
-        return driver_ && driver_->play(force, damper, friction);
+        return driver_ && !device_->removed() && driver_->play(force, damper, friction);
     }
     int set_rotation(int degrees) override { return driver_ ? driver_->set_rotation(degrees) : 0; }
     int rotation() const override { return driver_ ? driver_->rotation() : 0; }
     int update_hz() const override { return driver_ ? driver_->max_update_hz() : WheelOutput::update_hz(); }
     bool set_leds(std::uint32_t leds) override { return driver_ && driver_->set_leds(leds); }
     std::optional<double> position() override {
-        if (!device_ || !steering_) {
+        if (!steering_device_ || !steering_ || steering_device_->removed()) {
             return std::nullopt;
         }
-        const std::optional<Bytes> report = device_->latest_input(steering_->numbered ? steering_->report_id : 0);
+        const std::optional<Bytes> report = steering_device_->latest_input(steering_->report_id);
         return report ? read_steering(*steering_, *report) : std::nullopt;
     }
     OutputCounts counts() const override {
@@ -141,6 +144,9 @@ private:
     // A wheel's other interfaces its driver needs, opened to listen.
     wheel_registry::Siblings open_siblings(const FoundDevice& wheel, const std::vector<FoundDevice>& found) {
         wheel_registry::Siblings siblings;
+        if (!wheel.facts.location) {
+            return siblings;  // No way to tell two identical wheels apart.
+        }
         for (const FoundDevice& other : found) {
             if (other.service == wheel.service || other.facts.vendor != wheel.facts.vendor ||
                 other.facts.product != wheel.facts.product || other.facts.location != wheel.facts.location) {
@@ -155,6 +161,13 @@ private:
             }
             auto device = std::make_unique<HidDevice>(other.service);
             if (device->open(true, other.max_input_report)) {
+                if (role == wheel_registry::Sibling::input) {
+                    siblings.axis = steering_axis(other.facts.descriptor);
+                    if (!steering_) {
+                        steering_ = siblings.axis;
+                        steering_device_ = device.get();
+                    }
+                }
                 *slot = device.get();
                 siblings_.push_back(std::move(device));
             }
@@ -178,11 +191,17 @@ private:
         if (choice.family == wheel_registry::Family::pid && !choice.verified) {
             wheel_log(choice.name + " (" + id + ") report descriptor: " + hex_bytes(found.descriptor));
         }
-        const wheel_registry::Siblings siblings =
-            wheel_registry::needs_siblings(choice.family) ? open_siblings(found, all) : wheel_registry::Siblings{};
+        steering_ = steering_axis(facts.descriptor);
+        steering_device_ = device.get();
+        wheel_registry::Siblings siblings;
+        if (wheel_registry::needs_siblings(choice.family, steering_.has_value())) {
+            siblings = open_siblings(found, all);
+        }
         std::unique_ptr<WheelDriver> driver = wheel_registry::make_driver(choice, facts, *device, siblings);
         if (!driver || !driver->open()) {
             wheel_log(choice.name + " (" + id + ", " + family + ") didn't start");
+            steering_device_ = nullptr;
+            steering_.reset();
             siblings_.clear();
             return false;
         }
@@ -193,7 +212,6 @@ private:
         device_ = std::move(device);
         driver_ = std::move(driver);
         wheel_ = found_wheel(choice, facts);
-        steering_ = steering_axis(ReportDescriptor::parse(found.descriptor));
         if (!steering_) {
             wheel_log(choice.name + ": its reports don't show the steering, so the game damps it");
         }
@@ -205,6 +223,7 @@ private:
     std::vector<std::unique_ptr<HidDevice>> siblings_;
     std::unique_ptr<WheelDriver> driver_;
     std::optional<FoundWheel> wheel_;
+    HidDevice* steering_device_ = nullptr;  // the force interface or its joystick sibling
     std::optional<SteeringAxis> steering_;
     std::map<io_service_t, Clock::time_point> failed_;
 };

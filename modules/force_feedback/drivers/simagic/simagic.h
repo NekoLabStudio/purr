@@ -34,6 +34,7 @@ constexpr std::uint8_t kConstantBlock = 0x01;
 constexpr std::uint8_t kDamperBlock = 0x05;
 constexpr std::uint8_t kFrictionBlock = 0x07;
 constexpr int kFull = 10000;
+constexpr std::size_t kConditionLength = 15;  // the longest packet
 
 // Each is the packet's own bytes, before the report's padding.
 Bytes set_effect(std::uint8_t block);

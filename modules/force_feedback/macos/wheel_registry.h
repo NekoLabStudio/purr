@@ -10,6 +10,7 @@
 
 #include "../known_wheels.h"
 #include "../drivers/report_descriptor.h"
+#include "../drivers/steering_axis.h"
 #include "../drivers/thrustmaster/t300.h"
 #include "../drivers/wheel_driver.h"
 
@@ -22,8 +23,6 @@
 
 namespace wheel_registry {
 
-
-
 // What IOKit says about one HID device (one interface of a wheel).
 struct Device {
     std::uint16_t vendor = 0;
@@ -35,6 +34,8 @@ struct Device {
     std::string product_name;
     std::size_t max_output_report = 0;
     ReportDescriptor descriptor;
+    // Model query on the shared Thrustmaster advanced-mode product.
+    std::uint16_t wheel_type = 0;
 };
 
 // What to do with a device.
@@ -53,7 +54,7 @@ std::vector<std::pair<std::uint16_t, std::uint16_t>> products();
 Choice choose(const Device& device);
 
 // The order to try devices in: those with the game's wheel's vendor and
-// product IDs first (when it names one: not 0), then the rest as they are.
+// product IDs first, then other devices, with those still starting last.
 std::vector<std::size_t> preferred_order(const std::vector<Device>& devices, std::uint16_t vendor,
                                          std::uint16_t product);
 
@@ -67,18 +68,19 @@ struct UsbSwitch {
     std::uint16_t native_product = 0;
 };
 std::optional<UsbSwitch> usb_switch(std::uint16_t vendor, std::uint16_t product);
-// The USB vendor and product IDs those start as, for watching.
+// The USB devices to watch for Logitech endpoint writes and Thrustmaster control requests.
 std::vector<std::pair<std::uint16_t, std::uint16_t>> usb_switch_products();
 
 // The other interfaces of a wheel that a driver needs besides the one it
-// plays forces on (the direct-drive Logitechs').
+// plays forces on (Logitech wheels with separate steering and force interfaces).
 enum class Sibling { none, hidpp, input };
-bool needs_siblings(Family family);
+bool needs_siblings(Family family, bool has_steering);
 // What another interface of the same wheel is to its driver.
 Sibling sibling(const Device& device);
 struct Siblings {
     Transport* hidpp = nullptr;
     Transport* input = nullptr;
+    std::optional<SteeringAxis> axis;
 };
 
 // The driver for a device `choose` said to drive.

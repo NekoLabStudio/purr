@@ -16,7 +16,9 @@ struct FakeState {
     std::atomic<int> led_sends{0};
     std::atomic<std::uint32_t> leds{0};
     std::atomic<bool> answering{true};
-    std::atomic<bool> closed{false};
+    std::atomic<int> closes{0};
+    std::atomic<double> force{0};
+    std::atomic<bool> fail_lights{false};
 };
 
 class FakeOutput : public WheelOutput {
@@ -24,23 +26,27 @@ public:
     explicit FakeOutput(FakeState& state) : state_(state) {}
     std::optional<FoundWheel> find(std::uint16_t, std::uint16_t) override { return FoundWheel{"Fake wheel"}; }
     bool open(std::uintptr_t, std::uint16_t, std::uint16_t) override { return true; }
-    void close() override { state_.closed = true; }
+    void close() override {
+        stop();
+        ++state_.closes;
+    }
     std::optional<FoundWheel> wheel() const override { return FoundWheel{"Fake wheel"}; }
     bool set_force(double) override { return state_.answering; }
     bool set_damper(double) override { return state_.answering; }
     bool set_friction(double) override { return state_.answering; }
-    bool play(double, double, double) override {
+    bool play(double force, double, double) override {
+        state_.force = force;
         ++state_.plays;
         return state_.answering;
     }
     bool set_leds(std::uint32_t leds) override {
         ++state_.led_sends;
         state_.leds = leds;
-        return state_.answering;
+        return state_.answering && !state_.fail_lights;
     }
     std::optional<double> position() override { return 0.0; }
     int update_hz() const override { return 1000; }
-    void stop() override {}
+    void stop() override { state_.force = 0.0; }
 
 private:
     FakeState& state_;
@@ -66,7 +72,7 @@ TEST(session_plays_the_wheel_on_its_own_thread) {
     CHECK(session.reads_position());
     session.close();
     CHECK(!session.is_open());
-    CHECK(state.closed);
+    CHECK_EQ(int(state.closes), 1);
 }
 
 TEST(session_sends_the_rev_lights_once_as_they_change) {
@@ -91,6 +97,29 @@ TEST(session_stops_once_the_wheel_stops_answering) {
     state.answering = false;
     wait_for([&] { return !session.is_open(); });
     CHECK(!session.is_open());
+    CHECK_EQ(int(state.closes), 1);
+    session.close();
+    CHECK_EQ(int(state.closes), 1);
+}
+
+TEST(session_releases_a_running_force_immediately_on_a_failed_light_write) {
+    FakeState state;
+    WheelSession session(std::make_unique<FakeOutput>(state));
+    CHECK(session.open());
+    session.set_force(0.5);
+    wait_for([&] { return state.force > 0.0; });
+    CHECK(state.force > 0.0);
+    state.fail_lights = true;
+    session.set_leds(1);
+    wait_for([&] { return !session.is_open(); });
+    CHECK_EQ(int(state.closes), 1);
+    CHECK_EQ(double(state.force), 0.0);
+    state.fail_lights = false;
+    CHECK(session.open());
+    wait_for([&] { return state.led_sends >= 2; });
+    CHECK(session.is_open());
+    session.close();
+    CHECK_EQ(int(state.closes), 2);
 }
 
 TEST(session_rev_lights_light_from_the_first) {

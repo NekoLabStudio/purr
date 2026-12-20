@@ -34,9 +34,12 @@ Bytes header(std::uint8_t effect, std::uint8_t command) {
 }
 
 // t300rs_fill_timing: endless, no delay.
-void timing(Bytes& out) {
+void timing(Bytes& out, bool duration_only = false) {
     out.push_back(0x4F);
     put16(out, 0xFFFF);
+    if (duration_only) {
+        return;
+    }
     out.insert(out.end(), {0x00, 0x00});
     put16(out, 0);
     out.push_back(0x00);
@@ -57,6 +60,9 @@ void condition(Bytes& out, int coefficient) {
 }  // namespace
 
 Bytes packet(std::size_t buffer, const Bytes& payload) {
+    if (payload.size() > buffer) {
+        return {};
+    }
     Bytes report{kReport};
     report.insert(report.end(), payload.begin(), payload.end());
     report.resize(buffer + 1, 0x00);
@@ -94,7 +100,9 @@ Bytes damper_upload(std::size_t buffer, std::uint8_t effect, int coefficient) {
     put16(out, kDamperSaturation);
     put16(out, kDamperSaturation);
     out.push_back(kDamperType);
-    timing(out);
+    // The PS4 report ends with the duration. Keep hid-tmff2's 31-byte
+    // payload explicitly, without silently clipping a longer packet.
+    timing(out, buffer == kPs4Buffer);
     return packet(buffer, out);
 }
 
@@ -131,6 +139,9 @@ bool T300Driver::open() {
     sent_force_ = sent_damper_ = 0;
     rotation_ = 0;
     rotation_changed_ = false;
+    if (opening_ == t300::Opening::two_step && buffer_ != t300::kBuffer) {
+        return false;
+    }
     if (max_output_report_ < buffer_ + 1) {
         wheel_log("its output report holds " + std::to_string(max_output_report_) + " bytes, its packets need " +
                   std::to_string(buffer_ + 1) + "; not opened");
@@ -138,6 +149,23 @@ bool T300Driver::open() {
     }
     std::vector<Bytes> start;
     if (opening_ == t300::Opening::two_step) {
+        // hid-tmff2's post-switch interrupt setup, before opening the effects.
+        // Some HID stacks reject undeclared report IDs. Try the normal open
+        // even then, without taking the USB interface away from the game.
+        const Bytes setup[] = {{0x42, 0x01},             {0x0A, 0x04, 0x90, 0x03},
+                               {0x0A, 0x04, 0x00, 0x0C}, {0x0A, 0x04, 0x12, 0x10},
+                               {0x0A, 0x04, 0x00, 0x06}, {0x0A, 0x04, 0x00, 0x0E},
+                               {0x0A, 0x04, 0x00, 0x0E, 0x01}};
+        bool ready = true;
+        for (Bytes report : setup) {
+            report.resize(t300::kBuffer + 1, 0);
+            if (!transport_.send(ReportType::output, report.front(), report)) {
+                ready = false;
+            }
+        }
+        if (!ready) {
+            wheel_log("the wheel refused part of its USB setup; trying its force reports");
+        }
         start.push_back(t300::packet(buffer_, {0x01, 0x04}));
     }
     start.push_back(t300::packet(buffer_, {0x01, 0x05}));
@@ -149,11 +177,16 @@ bool T300Driver::open() {
     start.push_back(t300::play(buffer_, t300::kConstantEffect));
     start.push_back(t300::damper_upload(buffer_, t300::kDamperEffect, 0));
     start.push_back(t300::play(buffer_, t300::kDamperEffect));
+    bool opened = false;
     for (const Bytes& report : start) {
-        if (!send(report)) {
+        if (report.empty() || !send(report)) {
+            if (opened) {
+                close();
+            }
             wheel_log("the wheel refused its start packets");
             return false;
         }
+        opened = true;
     }
     return true;
 }
@@ -164,8 +197,11 @@ bool T300Driver::set_force(double force) {
     if (level == sent_force_) {
         return true;
     }
+    if (!send(t300::constant_update(buffer_, t300::kConstantEffect, level))) {
+        return false;
+    }
     sent_force_ = level;
-    return send(t300::constant_update(buffer_, t300::kConstantEffect, level));
+    return true;
 }
 
 bool T300Driver::set_damper(double damper) {
@@ -173,8 +209,11 @@ bool T300Driver::set_damper(double damper) {
     if (coefficient == sent_damper_) {
         return true;
     }
+    if (!send(t300::damper_update(buffer_, t300::kDamperEffect, coefficient))) {
+        return false;
+    }
     sent_damper_ = coefficient;
-    return send(t300::damper_update(buffer_, t300::kDamperEffect, coefficient));
+    return true;
 }
 
 int T300Driver::set_rotation(int degrees) {
