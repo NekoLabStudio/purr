@@ -293,6 +293,9 @@ jobs:
       - name: Optional platform SDKs
         run: |
           godot/bin/godot.windows.editor.x86_64.console.exe --headless --path samples/platform_sdks -s test.gd
+          python modules/purr/party/build.py dist/party --compiler g++
+          test -s dist/party/purr_party.dll
+          test ! -e dist/party/PartyWin.dll
           python modules/purr/tests/playfab.py godot/bin/godot.windows.editor.x86_64.console.exe
 
       - name: WebRTC

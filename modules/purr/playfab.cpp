@@ -96,6 +96,10 @@ void PlayFab::start(const String &p_route, const String &p_body, int p_auth, uin
 		StoreCall::finish(failure("superseded", "The player changed."), p_call);
 		return;
 	}
+	if (p_route.begins_with("Event/") && !bool(GLOBAL_GET("playfab/telemetry_enabled"))) {
+		StoreCall::finish(failure("disabled", "Telemetry is disabled."), p_call);
+		return;
+	}
 	SceneTree *tree = SceneTree::get_singleton();
 	if (!tree || !tree->get_root()) {
 		StoreCall::finish(failure("unavailable", "A running scene tree is required."), p_call);
@@ -160,7 +164,7 @@ void PlayFab::completed(int p_result, int p_status, const PackedStringArray &p_h
 			code = "rate_limited";
 		} else if (p_status >= 500) {
 			code = "unavailable";
-		} else if (p_status == 401 || error == "InvalidSessionTicket" || error == "EntityTokenExpired") {
+		} else if (p_status == 401 || error == "InvalidSessionTicket" || error == "EntityTokenExpired" || error == "EntityTokenInvalid" || error == "EntityTokenRevoked" || error == "AuthTokenExpired") {
 			code = "session_expired";
 		} else if (error.contains("VersionMismatch") || error.contains("ConcurrentEdit")) {
 			code = "conflict";
@@ -323,7 +327,7 @@ void PlayFab::logged_in(const Dictionary &p_result, Ref<StoreCall> p_call) {
 	const Dictionary data = object(p_result, "data");
 	const Dictionary auth = object(data, "EntityToken");
 	const Dictionary key = object(auth, "Entity");
-	if (field(data, "PlayFabId").is_empty() || field(data, "SessionTicket").is_empty() || field(auth, "EntityToken").is_empty() || field(key, "Id").is_empty() || field(key, "Type") != "title_player_account" || (!player_id.is_empty() && player_id != field(data, "PlayFabId"))) {
+	if (field(data, "PlayFabId").is_empty() || field(data, "SessionTicket").is_empty() || field(auth, "EntityToken").is_empty() || field(key, "Id").is_empty() || field(key, "Type") != "title_player_account" || (!player_id.is_empty() && (player_id != field(data, "PlayFabId") || entity_id != field(key, "Id")))) {
 		StoreCall::finish(failure("invalid_response", "Expected a session for the same title player. Sign out to switch players."), p_call);
 		return;
 	}
@@ -411,6 +415,10 @@ void PlayFab::tick() {
 	if (deadline && now >= deadline) {
 		steam_ticket(ticket, 0, 0, PackedByteArray());
 	}
+	if (!events.is_empty() && !bool(GLOBAL_GET("playfab/telemetry_enabled"))) {
+		events.clear();
+		flush_at = 0;
+	}
 	if (!events.is_empty() && (now >= flush_at || events.size() >= CLAMP(int(GLOBAL_GET("playfab/event_batch_size")), 1, 100))) {
 		flush_events().connect(callable_mp(this, &PlayFab::flushed).bind(generation), CONNECT_ONE_SHOT);
 	}
@@ -435,6 +443,11 @@ void PlayFab::listed(const Dictionary &p_result, Ref<StoreCall> p_call) {
 	}
 	Dictionary corrupt = failure("corrupt", "Invalid PlayFab save snapshot.");
 	const Dictionary data = object(p_result, "data");
+	const Dictionary owner = object(data, "Entity");
+	if (data.has("Entity") && (field(owner, "Type") != "title_player_account" || field(owner, "Id") != entity_id)) {
+		StoreCall::finish(failure("account_changed", "The PlayFab save snapshot belongs to another player."), p_call);
+		return;
+	}
 	const Dictionary objects = object(data, "Objects");
 	const Dictionary snapshot = object(object(objects, "PurrSaves"), "DataObject");
 	if (data.get("Objects", Variant()).get_type() != Variant::DICTIONARY || data.get("ProfileVersion", Variant()).get_type() != Variant::FLOAT || double(data["ProfileVersion"]) < 0 || double(data["ProfileVersion"]) > INT32_MAX || double(data["ProfileVersion"]) != int64_t(data["ProfileVersion"]) || (objects.has("PurrSaves") && snapshot.is_empty())) {

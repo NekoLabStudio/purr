@@ -116,17 +116,11 @@ struct Network {
 				}
 				break;
 			}
-			case PARTY_STATE_CHANGE_TYPE_CHAT_CONTROL_CREATED: {
-				auto other = reinterpret_cast<const PARTY_CHAT_CONTROL_CREATED_STATE_CHANGE *>(state)->chatControl;
-				if (other == chat) {
-					break;
-				}
-				uint32_t permissions = PARTY_CHAT_PERMISSION_OPTIONS_RECEIVE_TEXT;
-				if (voice) {
-					permissions |= PARTY_CHAT_PERMISSION_OPTIONS_SEND_MICROPHONE_AUDIO | PARTY_CHAT_PERMISSION_OPTIONS_RECEIVE_AUDIO;
-				}
-				if (PartyChatControlSetPermissions(chat, other, static_cast<PARTY_CHAT_PERMISSION_OPTIONS>(permissions))) {
-					return false;
+			case PARTY_STATE_CHANGE_TYPE_CHAT_CONTROL_JOINED_NETWORK: {
+				auto other = reinterpret_cast<const PARTY_CHAT_CONTROL_JOINED_NETWORK_STATE_CHANGE *>(state)->chatControl;
+				PartyString id = nullptr;
+				if (other != chat && !PartyChatControlGetEntityId(other, &id) && id) {
+					callback(context, PartyBridge::CHAT_JOIN, id, nullptr, 0);
 				}
 				break;
 			}
@@ -183,6 +177,34 @@ bool send_packet(void *handle, const char *target, const void *bytes, uint32_t s
 	return false;
 }
 
+// Party defaults to no communication. Grant permissions only after the game
+// accepts the endpoint, regardless of whether chat or the endpoint joined first.
+bool allow_chat(void *handle, const char *target, bool allowed) {
+	auto *net = static_cast<Network *>(handle);
+	uint32_t count = 0;
+	const PARTY_CHAT_CONTROL_HANDLE *controls = nullptr;
+	if (PartyNetworkGetChatControls(net->network, &count, &controls)) {
+		return false;
+	}
+	uint32_t permissions = allowed ? PARTY_CHAT_PERMISSION_OPTIONS_RECEIVE_TEXT : PARTY_CHAT_PERMISSION_OPTIONS_NONE;
+	if (allowed && net->voice) {
+		permissions |= PARTY_CHAT_PERMISSION_OPTIONS_SEND_MICROPHONE_AUDIO | PARTY_CHAT_PERMISSION_OPTIONS_RECEIVE_AUDIO;
+	}
+	for (uint32_t i = 0; i < count; i++) {
+		if (controls[i] == net->chat) {
+			continue;
+		}
+		PartyString id = nullptr;
+		if (PartyChatControlGetEntityId(controls[i], &id) || !id) {
+			return false;
+		}
+		if (!std::strcmp(id, target) && PartyChatControlSetPermissions(net->chat, controls[i], static_cast<PARTY_CHAT_PERMISSION_OPTIONS>(permissions))) {
+			return false;
+		}
+	}
+	return true;
+}
+
 bool send_text(void *handle, const char *text) {
 	auto *net = static_cast<Network *>(handle);
 	uint32_t count = 0;
@@ -193,6 +215,11 @@ bool send_text(void *handle, const char *text) {
 	bool sent = false;
 	for (uint32_t i = 0; i < count; i++) {
 		if (controls[i] == net->chat) {
+			continue;
+		}
+		// Party requires the sender to filter text recipients explicitly.
+		PARTY_CHAT_PERMISSION_OPTIONS permissions = PARTY_CHAT_PERMISSION_OPTIONS_NONE;
+		if (PartyChatControlGetPermissions(net->chat, controls[i], &permissions) || !(permissions & PARTY_CHAT_PERMISSION_OPTIONS_RECEIVE_TEXT)) {
 			continue;
 		}
 		if (PartyChatControlSendText(net->chat, 1, controls + i, text, 0, nullptr)) {
@@ -213,7 +240,7 @@ void close_party(void *handle) {
 }
 } //namespace
 
-extern "C" __declspec(dllexport) const PartyBridge *purr_party_v1() {
-	static const PartyBridge bridge = { open_party, close_party, poll_party, send_packet, send_text, mute };
+extern "C" __declspec(dllexport) const PartyBridge *purr_party_v2() {
+	static const PartyBridge bridge = { open_party, close_party, poll_party, send_packet, send_text, mute, allow_chat };
 	return &bridge;
 }

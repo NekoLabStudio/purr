@@ -502,7 +502,7 @@ void Purr::bindings_changed(const String &p_name, const Dictionary &p_profile) {
 }
 
 void Purr::apply_preferences(const String &p_key, bool p_reset) {
-	if (provider.is_empty() || applying_preferences) {
+	if ((provider.is_empty() && account != "playfab_signed_out") || applying_preferences) {
 		return;
 	}
 	const bool controls = p_key == "m-purr_controls" || (p_key.begins_with("g") && p_key.substr(26) == "purr_controls");

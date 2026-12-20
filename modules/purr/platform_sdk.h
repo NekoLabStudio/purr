@@ -48,6 +48,7 @@ inline String binary(const String &p_root, const String &p_os, bool p_steam) {
 	return p_os == "ios" && !path.is_empty() ? path.path_join("ios-arm64/EOSSDK.framework/EOSSDK") : path;
 }
 
+String party_runtime();
 String minimum(const String &p_os, bool p_steam);
 String root(const String &p_path, const String &p_os, bool p_steam);
 String version(const String &p_root, const String &p_os, bool p_steam);

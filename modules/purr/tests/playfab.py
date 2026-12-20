@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,9 @@ class Service(BaseHTTPRequestHandler):
         key = {"Id": user, "Type": "title_player_account"}
         if self.path == "/Object/GetObjects":
             assert body["Entity"] == key
+            if user == "D":
+                return 200, {"Entity": {"Id": "A", "Type": "title_player_account"},
+                             "ProfileVersion": self.version, "Objects": self.objects["A"]}
             if user == "C":
                 return 200, {"ProfileVersion": self.version, "Objects": {"PurrSaves": {}}}
             if self.restoring:
@@ -74,7 +78,7 @@ class Service(BaseHTTPRequestHandler):
                     slots = self.objects[user]["PurrSaves"]["DataObject"]
                     slots["purr_m-one"] = slots["purr_m-two"]
                     Service.version += 1
-            return 200, {"ProfileVersion": self.version, "Objects": self.objects.get(user, {})}
+            return 200, {"Entity": key, "ProfileVersion": self.version, "Objects": self.objects.get(user, {})}
         if self.path == "/Object/SetObjects":
             assert body["Entity"] == key and body["ExpectedProfileVersion"] == self.version
             Service.version += 1
@@ -86,6 +90,8 @@ class Service(BaseHTTPRequestHandler):
             assert len(obj["DataObject"]) == 2
             self.objects[user] = {"PurrSaves": obj}
             return 200, {"SetResults": [{"SetResult": "Created"}]}
+        if self.path == "/Statistic/UpdateStatistics":
+            return 400, "EntityTokenRevoked"
         if self.path == "/Lobby/CreateLobby":
             assert not body["UseConnections"] and body["Owner"] == key
             assert body["Members"] == [{"MemberEntity": key}]
@@ -111,16 +117,28 @@ title_id="0000000000000000"
 [saves]
 backend="playfab"
 sync_controls=false
+synced_options=PackedStringArray("game/subtitles")
+[options]
+game/subtitles=false
 ''')
     (project / "test.gd").write_bytes(Path(__file__).with_suffix(".gd").read_bytes())
     env = {**os.environ, "PURR_PLAYFAB_TEST_PORT": str(server.server_port)}
+    editor = sys.argv[1] if len(sys.argv) > 1 else "purr"
     if os.name == "nt":
-        # Test the Windows loader and packet handling without the Microsoft runtime.
-        library = project / "purr_party.dll"
+        # Keep the fixture beside an isolated copy of the editor. The runtime
+        # comes from a different directory, just as in a release installation.
+        source = Path(shutil.which(editor) or editor).resolve()
+        binary = source.with_name(source.name.replace(".console.exe", ".exe"))
+        tools = project / "tools"
+        tools.mkdir()
+        (tools / ".gdignore").touch()
+        shutil.copy2(binary, tools)
+        editor = shutil.copy2(source, tools) if source != binary else tools / binary.name
+        library = tools / "purr_party.dll"
         subprocess.run(["g++", "-std=c++17", "-static", "-shared", Path(__file__).with_name("party_fixture.cpp"),
                         "-o", library], check=True)
+        shutil.copy2(library, project / "PartyWin.dll")
         env["PLAYFAB_PARTY_PATH"] = temp
-    editor = sys.argv[1] if len(sys.argv) > 1 else "purr"
     result = subprocess.run([editor, "--headless", "--path", temp, "-s", "test.gd"],
                             env=env, timeout=35, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     print(result.stdout)

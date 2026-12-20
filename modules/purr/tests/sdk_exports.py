@@ -112,7 +112,16 @@ platforms/epic_online_services={str(use_eos).lower()}
         if platform == "Windows":
             eos_libs.append(eos / "x64/xaudio2_9redist.dll")
         party = folder / "party"
-        party_libs = [party / "purr_party.dll", party / "PartyWin.dll"] if platform == "Windows" else []
+        party_libs = [folder / "purr_party.dll", party / "build/native/lib/x64/release/PartyWin.dll"] if platform == "Windows" else []
+        if party_libs:
+            # A stale adapter in the SDK must never override the template's.
+            put(party / "purr_party.dll", b"wrong adapter")
+            put(party_libs[0], b"template adapter")
+            preset(platform, template, False, False, True)
+            missing = subprocess.run([editor, "--headless", "--path", project, "--export-debug", "Check", folder / output],
+                                     env={**os.environ, "PLAYFAB_PARTY_PATH": str(party)},
+                                     text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
+            assert missing.returncode and "PartyWin.dll" in missing.stdout, missing.stdout
         for lib in [steam_lib, *eos_libs, *party_libs]:
             put(lib, f"test {lib.name}".encode())
         for use_steam, use_eos, use_party in itertools.product([True, False], [True, False], [True, False] if party_libs else [False]):

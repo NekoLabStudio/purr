@@ -1,6 +1,7 @@
 #include "playfab_multiplayer_peer.h"
 
 #include "playfab.h"
+#include "platform_sdk.h"
 
 #include "core/io/file_access.h"
 #include "core/os/os.h"
@@ -49,21 +50,28 @@ Error PlayFabMultiplayerPeer::start(int p_capacity, const String &p_host, const 
 	if (os->get_name() != "Windows" || sizeof(void *) != 8) {
 		return ERR_UNAVAILABLE;
 	}
-	String directory = os->get_executable_path().get_base_dir();
+	const String directory = os->get_executable_path().get_base_dir();
+	const String path = directory.path_join("purr_party.dll");
 #ifdef TOOLS_ENABLED
-	directory = os->get_environment("PLAYFAB_PARTY_PATH");
-	if (!directory.is_absolute_path()) {
+	const String dependency = PlatformSDK::party_runtime();
+	if (dependency.is_empty()) {
 		return ERR_UNCONFIGURED;
 	}
+#else
+	const String dependency = directory.path_join("PartyWin.dll");
 #endif
-	const String path = directory.path_join("purr_party.dll");
+	// Load the selected runtime first. In the editor it lives outside the
+	// executable directory and Windows resolves adapter imports by name.
 	OS::GDExtensionData options;
 	options.also_set_library_path = true;
-	if (!FileAccess::exists(path) || os->open_dynamic_library(path, library, &options) != OK) {
+	if (!FileAccess::exists(path) || !FileAccess::exists(dependency) ||
+			os->open_dynamic_library(dependency, runtime, &options) != OK ||
+			os->open_dynamic_library(path, library, &options) != OK) {
+		close();
 		return ERR_UNAVAILABLE;
 	}
 	void *entry = nullptr;
-	if (os->get_dynamic_library_symbol_handle(library, "purr_party_v1", entry) == OK) {
+	if (os->get_dynamic_library_symbol_handle(library, "purr_party_v2", entry) == OK) {
 		bridge = reinterpret_cast<const PartyBridge *(*)()>(entry)();
 	}
 	if (bridge) {
@@ -140,6 +148,10 @@ void PlayFabMultiplayerPeer::apply(const Event &p_event) {
 			}
 			players[id] = p_event.user;
 			if (status == CONNECTION_CONNECTED) {
+				if (!bridge->allow_chat(network, p_event.user.utf8().get_data(), true)) {
+					close();
+					return;
+				}
 				emit_signal("peer_connected", id);
 			}
 			break;
@@ -147,6 +159,12 @@ void PlayFabMultiplayerPeer::apply(const Event &p_event) {
 			if (players.has(id) && players[id] == p_event.user) {
 				disconnect_peer(id, false);
 				ignored.erase(id);
+			}
+			return;
+		case PartyBridge::CHAT_JOIN:
+			if (status == CONNECTION_CONNECTED && players.has(id) && players[id] == p_event.user &&
+					!bridge->allow_chat(network, p_event.user.utf8().get_data(), true)) {
+				close();
 			}
 			return;
 		case PartyBridge::TEXT:
@@ -180,6 +198,10 @@ void PlayFabMultiplayerPeer::apply(const Event &p_event) {
 		}
 		for (int peer : ids) {
 			if (players.has(peer)) {
+				if (!bridge->allow_chat(network, players[peer].utf8().get_data(), true)) {
+					close();
+					return;
+				}
 				emit_signal("peer_connected", peer);
 			}
 		}
@@ -242,9 +264,12 @@ Error PlayFabMultiplayerPeer::put_packet(const uint8_t *p_buffer, int p_buffer_s
 }
 
 void PlayFabMultiplayerPeer::disconnect_peer(int p_peer, bool p_force) {
-	if (!players.erase(p_peer)) {
+	if (!players.has(p_peer)) {
 		return;
 	}
+	const bool announced = status == CONNECTION_CONNECTED;
+	const bool revoked = !announced || bridge->allow_chat(network, players[p_peer].utf8().get_data(), false);
+	players.erase(p_peer);
 	ignored.insert(p_peer);
 	for (auto *item = packets.front(); item;) {
 		auto *next = item->next();
@@ -253,10 +278,10 @@ void PlayFabMultiplayerPeer::disconnect_peer(int p_peer, bool p_force) {
 		}
 		item = next;
 	}
-	if (p_peer == 1) {
+	if (p_peer == 1 || !revoked) {
 		close();
 	}
-	if (!p_force) {
+	if (announced && !p_force) {
 		emit_signal("peer_disconnected", p_peer);
 	}
 }
@@ -267,6 +292,10 @@ void PlayFabMultiplayerPeer::close() {
 	}
 	if (library) {
 		OS::get_singleton()->close_dynamic_library(library);
+	}
+	if (runtime) {
+		OS::get_singleton()->close_dynamic_library(runtime);
+		runtime = nullptr;
 	}
 	PlayFab *api = PlayFab::get_singleton();
 	if (api && api->peer == this) {

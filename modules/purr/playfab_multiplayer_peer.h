@@ -27,6 +27,7 @@ class PlayFabMultiplayerPeer : public MultiplayerPeer {
 	bool overflow = false;
 	uint64_t expires = 0;
 	ConnectionStatus status = CONNECTION_DISCONNECTED;
+	void *runtime = nullptr;
 	void *library = nullptr;
 	const PartyBridge *bridge = nullptr;
 	void *network = nullptr;

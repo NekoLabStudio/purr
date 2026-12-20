@@ -6,7 +6,7 @@
 class PurrExportPlugin : public EditorExportPlugin {
 	GDSOFTCLASS(PurrExportPlugin, EditorExportPlugin);
 
-	void _export_sdks();
+	void _export_sdks(bool p_debug);
 	bool _play_games_export(const Ref<EditorExportPlatform> &p_platform) const;
 	bool _google_play_export(const Ref<EditorExportPlatform> &p_platform) const;
 

@@ -29,6 +29,18 @@ String templates_dir() {
 }
 
 const char *PARTY = "platforms/playfab_party";
+String party_adapter(const Ref<EditorExportPreset> &p_preset, bool p_debug) {
+	const String custom = p_preset->get(p_debug ? "custom_template/debug" : "custom_template/release");
+	const String directory = custom.is_empty() ? templates_dir() : custom.get_base_dir();
+	for (const String &root : { directory, templates_dir(), OS::get_singleton()->get_executable_path().get_base_dir() }) {
+		const String path = root.path_join("purr_party.dll");
+		if (!root.is_empty() && FileAccess::exists(path) && FileAccess::get_size(path) > 0) {
+			return path;
+		}
+	}
+	return String();
+}
+
 const char *STEAM = "platforms/steam";
 const char *EOS = "platforms/epic_online_services";
 
@@ -567,7 +579,7 @@ Dictionary PurrExportPlugin::_get_export_options_overrides(const Ref<EditorExpor
 }
 
 void PurrExportPlugin::_export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) {
-	_export_sdks();
+	_export_sdks(p_debug);
 
 	const bool apple = p_features.has("macos") || p_features.has("ios") || p_features.has("tvos") || p_features.has("visionos");
 	const String icloud_container = apple ? save_container(get_export_preset()) : String();
@@ -1007,9 +1019,11 @@ String PurrExportPlugin::_get_export_option_warning(const Ref<EditorExportPlatfo
 		if (String(preset->get("binary_format/architecture")) != "x86_64") {
 			return "PlayFab Party requires Windows x86_64.";
 		}
-		const String folder = OS::get_singleton()->get_environment("PLAYFAB_PARTY_PATH");
-		if (!folder.is_absolute_path() || !FileAccess::exists(folder.path_join("purr_party.dll")) || !FileAccess::exists(folder.path_join("PartyWin.dll"))) {
-			return "Select the folder containing purr_party.dll and PartyWin.dll in Editor Settings > platforms/playfab/party_path.";
+		if (PlatformSDK::party_runtime().is_empty()) {
+			return "Select the extracted Party SDK or the folder containing PartyWin.dll in Editor Settings > platforms/playfab/party_path.";
+		}
+		if (party_adapter(preset, true).is_empty() || party_adapter(preset, false).is_empty()) {
+			return "Install the Windows templates with purr_party.dll or put the adapter beside each custom template.";
 		}
 	}
 	if ((p_name != STEAM && p_name != EOS) || preset.is_null() || !bool(preset->get(p_name))) {
@@ -1049,7 +1063,7 @@ String PurrExportPlugin::_get_export_option_warning(const Ref<EditorExportPlatfo
 	return String();
 }
 
-void PurrExportPlugin::_export_sdks() {
+void PurrExportPlugin::_export_sdks(bool p_debug) {
 	const Ref<EditorExportPreset> preset = get_export_preset();
 	if (preset.is_null()) {
 		return;
@@ -1061,10 +1075,8 @@ void PurrExportPlugin::_export_sdks() {
 	if (os == "windows" && bool(preset->get(PARTY))) {
 		const String warning = _get_export_option_warning(preset->get_platform(), PARTY);
 		if (warning.is_empty()) {
-			const String folder = OS::get_singleton()->get_environment("PLAYFAB_PARTY_PATH");
-			for (const char *library : { "purr_party.dll", "PartyWin.dll" }) {
-				add_shared_object(folder.path_join(library), Vector<String>());
-			}
+			add_shared_object(party_adapter(preset, p_debug), Vector<String>());
+			add_shared_object(PlatformSDK::party_runtime(), Vector<String>());
 		} else {
 			ERR_PRINT(warning);
 		}

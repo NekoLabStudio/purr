@@ -80,8 +80,10 @@ Purr creates REST lobbies with `UseConnections` false and owner migration disabl
 
 The optional [PlayFabMultiplayerPeer](../reference/PlayFabMultiplayerPeer.md) uses Party for relayed game packets, text chat and optional voice on Windows x86_64. Enable Party on the title. The adapter requires Microsoft's [Windows Party package](https://www.nuget.org/packages/Microsoft.PlayFab.PlayFabParty.Cpp.Windows/1.10.27) and an active PlayFab account. Check Microsoft's terms before redistribution.
 
-1. Extract the NuGet package outside the game project. From the Purr source root in an x64 Visual Studio developer prompt, run `python modules/purr/party/build.py EXTRACTED_PACKAGE OUTPUT_DIRECTORY`. For a cross-build, pass `--compiler x86_64-w64-mingw32-g++`.
-2. Set Editor Settings > `platforms/playfab/party_path` or `PLAYFAB_PARTY_PATH` to the absolute output directory containing `purr_party.dll` and `PartyWin.dll`. Enable `platforms/playfab_party` on the Windows preset.
+Purr includes its adapter, `purr_party.dll`, with the Windows editor and Windows export templates. You supply Microsoft's `PartyWin.dll`. The editor and exported games load these libraries only when starting a Party network.
+
+1. Install the matching Windows templates, including when exporting from macOS or Linux. Extract Microsoft's NuGet package outside the game project.
+2. Set Editor Settings > `platforms/playfab/party_path` or `PLAYFAB_PARTY_PATH` to the absolute path of the extracted package or the directory containing the x64 `PartyWin.dll`. Enable `platforms/playfab_party` on the Windows preset. Purr copies both libraries beside the exported executable.
 3. After login, create a host or join an existing network. Assign the peer to start polling. Handle connection failure and disconnection. Only one Party peer can be active.
 
 ```gdscript
@@ -99,4 +101,8 @@ func join_host(host_entity_id: String, descriptor: String, invitation: String) -
 
 Implement `share_privately(descriptor, invitation)` to send those strings and the host's `PlayFab.entity_id` to authorised players. The host is peer 1. A lobby and a Party network have separate membership. Treat the invitation as a credential. Closing the host ends the game session.
 
-Use `send_text()` and `text_received` for chat. Pass true as the last argument to `create_host()` or `join()` only after the player opts into voice. The default audio devices are used and the microphone starts muted. Call `set_microphone_muted(false)` to transmit. Handle `audio_failed` and provide mute controls.
+Only accepted peers can exchange chat. Disconnecting a peer revokes local chat permissions. Use `send_text()` and `text_received` for chat. Pass true as the last argument to `create_host()` or `join()` only after the player opts into voice. The default audio devices are used and the microphone starts muted. Call `set_microphone_muted(false)` to transmit. Handle `audio_failed` and provide mute controls.
+
+### Building from source
+
+To build the adapter yourself, run `python modules/purr/party/build.py OUTPUT_DIRECTORY` in an x64 Visual Studio developer prompt from the Purr source root. This fetches the pinned SDK and verifies its checksum. For an offline build, insert the extracted package directory before the output directory. For a cross-build, append `--compiler x86_64-w64-mingw32-g++`. Put the resulting `purr_party.dll` beside the Windows editor and any custom Windows templates. Rebuild the adapter when updating the engine.
