@@ -13,7 +13,7 @@ Read a slot with `Saves.load("journey")`. An absent slot loads as `null`. Use `S
 
 ## Where saves go
 
-In Project Settings, `saves/backend` defaults to `automatic`. An initialised [Steam](../platforms/steam.md) client takes priority, followed by a configured [iCloud](../platforms/apple.md#icloud-saves) container or [Play Games](../platforms/android.md#saved-games) saved games. Otherwise the game uses local storage. Choose `steam`, `icloud`, `play_games` or `local` to restrict the choice. Changing backend or account selects a separate cache.
+In Project Settings, `saves/backend` defaults to `automatic`. An initialised [Steam](../platforms/steam.md) client takes priority, followed by a configured [iCloud](../platforms/apple.md#icloud-saves) container or [Play Games](../platforms/android.md#saved-games) saved games. Otherwise the game uses local storage. Choose `steam`, `icloud`, `play_games` or `local` to restrict the choice. Choose [PlayFab](../platforms/playfab.md#cloud-saves) explicitly with `playfab` and sign in before saving. Changing backend or account selects a separate cache.
 
 Purr syncs on startup, after writes, on returning to the game and periodically while it runs. If a transfer fails, changes stay pending for retry. `Saves.has_pending_uploads()` covers profiles and their saves too. On Steam, acknowledgement means Steam accepted the file locally. Steam handles the network transfer.
 

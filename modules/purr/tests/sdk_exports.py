@@ -1,4 +1,5 @@
 """Check SDK detection, preflight and exported desktop files without private SDKs."""
+import itertools
 import os
 from pathlib import Path
 import runpy
@@ -37,7 +38,7 @@ with tempfile.TemporaryDirectory() as temp:
 
     project = folder / "project"
     put(project / "project.godot", b'config_version=5\n[application]\nconfig/name="SDK validation"\n')
-    def preset(platform, template, use_steam, use_eos):
+    def preset(platform, template, use_steam, use_eos, use_party=False):
         name = "Windows Desktop" if platform == "Windows" else platform
         arch = "universal" if platform == "macOS" else "x86_64"
         (project / "export_presets.cfg").write_text(f'''[preset.0]
@@ -55,6 +56,7 @@ custom_template/release="{folder / template}"
 codesign/codesign=0
 application/modify_resources=false
 binary_format/architecture="{arch}"
+platforms/playfab_party={str(use_party).lower()}
 platforms/steam={str(use_steam).lower()}
 platforms/epic_online_services={str(use_eos).lower()}
 ''')
@@ -109,22 +111,24 @@ platforms/epic_online_services={str(use_eos).lower()}
         eos_libs = [eos / eos_name]
         if platform == "Windows":
             eos_libs.append(eos / "x64/xaudio2_9redist.dll")
-        for lib in [steam_lib, *eos_libs]:
+        party = folder / "party"
+        party_libs = [party / "purr_party.dll", party / "PartyWin.dll"] if platform == "Windows" else []
+        for lib in [steam_lib, *eos_libs, *party_libs]:
             put(lib, f"test {lib.name}".encode())
-        for use_steam, use_eos in [(True, False), (False, True), (True, True), (False, False)]:
-            directory = folder / f"{platform}-{use_steam}-{use_eos}"
+        for use_steam, use_eos, use_party in itertools.product([True, False], [True, False], [True, False] if party_libs else [False]):
+            directory = folder / f"{platform}-{use_steam}-{use_eos}-{use_party}"
             directory.mkdir()
-            preset(platform, template, use_steam, use_eos)
+            preset(platform, template, use_steam, use_eos, use_party)
             mode = "release" if use_steam and use_eos else "debug"
             result = subprocess.run([editor, "--headless", "--path", project, "--export-" + mode, "Check", directory / output],
-                                    env={**os.environ, "STEAMWORKS_SDK_PATH": str(steam), "EOS_SDK_PATH": str(packages)},
+                                    env={**os.environ, "PLAYFAB_PARTY_PATH": str(party), "STEAMWORKS_SDK_PATH": str(steam), "EOS_SDK_PATH": str(packages)},
                                     text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
             assert not result.returncode and (directory / output).exists(), result.stdout
             destination = directory / output / "Contents/MacOS" if platform == "macOS" else directory
-            for lib in [steam_lib, *eos_libs]:
-                enabled = use_steam if lib == steam_lib else use_eos
+            for lib in [steam_lib, *eos_libs, *party_libs]:
+                enabled = use_party if lib in party_libs else use_steam if lib == steam_lib else use_eos
                 exported = list(directory.rglob(lib.name))
                 assert exported == ([destination / lib.name] if enabled else []), (directory.name, lib.name, exported, result.stdout)
                 if enabled:
                     assert exported[0].read_bytes() == lib.read_bytes(), exported
-        print("PASS", platform, "Steamworks and EOS library packaging")
+        print("PASS", platform, "optional library packaging")

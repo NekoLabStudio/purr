@@ -109,5 +109,8 @@
 		<constant name="BACKEND_PLAY_GAMES" value="3" enum="Backend">
 			Google Play Games saved games.
 		</constant>
+		<constant name="BACKEND_PLAYFAB" value="4" enum="Backend">
+			Small saves in the signed-in [PlayFab] player’s entity profile.
+		</constant>
 	</constants>
 </class>

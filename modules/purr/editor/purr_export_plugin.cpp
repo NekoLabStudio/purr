@@ -28,6 +28,7 @@ String templates_dir() {
 	return EditorPaths::get_singleton()->get_export_templates_dir().path_join(GODOT_VERSION_FULL_CONFIG);
 }
 
+const char *PARTY = "platforms/playfab_party";
 const char *STEAM = "platforms/steam";
 const char *EOS = "platforms/epic_online_services";
 
@@ -40,6 +41,7 @@ constexpr SDKPath paths[] = {
 	{ "platforms/epic_online_services/sdk_path", "EOS_SDK_PATH" },
 	{ "platforms/epic_online_services/android_sdk_path", "EOS_ANDROID_SDK_PATH" },
 	{ "platforms/epic_online_services/ios_sdk_path", "EOS_IOS_SDK_PATH" },
+	{ "platforms/playfab/party_path", "PLAYFAB_PARTY_PATH" },
 };
 
 const SDKPath &sdk_path(const String &p_os, bool p_steam) {
@@ -135,6 +137,9 @@ public:
 		for (const SDKPath &path : paths) {
 			if (p_path != path.setting) {
 				continue;
+			}
+			if (&path == &paths[4]) {
+				break;
 			}
 			const bool steam = &path == &paths[0];
 			if (steam || &path == &paths[1]) {
@@ -481,6 +486,13 @@ void add_list(String &r_extra, const String &p_key, const PackedStringArray &p_v
 Dictionary PurrExportPlugin::_get_export_options_overrides(const Ref<EditorExportPlatform> &p_platform) const {
 	Dictionary overrides;
 	const Ref<EditorExportPreset> preset = get_export_preset();
+	if (preset.is_valid() && !service_text(preset, "playfab/title_id").is_empty()) {
+		if (p_platform->get_os_name() == "Android") {
+			overrides["permissions/internet"] = true;
+		} else if (p_platform->get_os_name() == "macOS") {
+			overrides["codesign/entitlements/app_sandbox/network_client"] = true;
+		}
+	}
 	if (preset.is_null() || !apple_platform(p_platform->get_os_name())) {
 		return overrides;
 	}
@@ -818,6 +830,9 @@ void PurrExportPlugin::_get_export_options(const Ref<EditorExportPlatform> &p_pl
 		}
 	}
 	const bool desktop = os == "macOS" || os == "Windows" || os == "Linux";
+	if (os == "Windows") {
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, PARTY), false, true, true));
+	}
 	if (desktop) {
 		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, STEAM), false, true, true));
 	}
@@ -988,6 +1003,15 @@ String PurrExportPlugin::_get_export_option_warning(const Ref<EditorExportPlatfo
 		}
 		return String();
 	}
+	if (p_name == PARTY && preset.is_valid() && bool(preset->get(PARTY))) {
+		if (String(preset->get("binary_format/architecture")) != "x86_64") {
+			return "PlayFab Party requires Windows x86_64.";
+		}
+		const String folder = OS::get_singleton()->get_environment("PLAYFAB_PARTY_PATH");
+		if (!folder.is_absolute_path() || !FileAccess::exists(folder.path_join("purr_party.dll")) || !FileAccess::exists(folder.path_join("PartyWin.dll"))) {
+			return "Select the folder containing purr_party.dll and PartyWin.dll in Editor Settings > platforms/playfab/party_path.";
+		}
+	}
 	if ((p_name != STEAM && p_name != EOS) || preset.is_null() || !bool(preset->get(p_name))) {
 		return String();
 	}
@@ -1033,6 +1057,17 @@ void PurrExportPlugin::_export_sdks() {
 	const String os = preset->get_platform()->get_os_name().to_lower();
 	if (os != "macos" && os != "linux" && os != "windows" && os != "android" && os != "ios") {
 		return;
+	}
+	if (os == "windows" && bool(preset->get(PARTY))) {
+		const String warning = _get_export_option_warning(preset->get_platform(), PARTY);
+		if (warning.is_empty()) {
+			const String folder = OS::get_singleton()->get_environment("PLAYFAB_PARTY_PATH");
+			for (const char *library : { "purr_party.dll", "PartyWin.dll" }) {
+				add_shared_object(folder.path_join(library), Vector<String>());
+			}
+		} else {
+			ERR_PRINT(warning);
+		}
 	}
 	for (const char *option : { STEAM, EOS }) {
 		if ((option == STEAM && (os == "ios" || os == "android")) || !bool(preset->get(option))) {

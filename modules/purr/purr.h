@@ -40,6 +40,7 @@ class Purr : public Object {
 	void refresh_profiles();
 	void listed(const Dictionary &p_result, uint64_t p_generation);
 	void transferred(const Dictionary &p_result, uint64_t p_generation, const String &p_key, const String &p_revision, bool p_upload);
+	void uploaded(const Dictionary &p_result, uint64_t p_generation, const Dictionary &p_revisions);
 	void finish();
 	void notify_slot(const String &p_key, const Dictionary &p_remote = Dictionary());
 	void schedule();

@@ -8,7 +8,7 @@ def configure(env):
 
 
 def get_doc_classes():
-    return ["EpicOnlineServices", "EOSMultiplayerPeer", "LocalPlayers", "LocalPlayer", "Saves", "PlayerSaves"]
+    return ["PlayFab", "PlayFabMultiplayerPeer", "EpicOnlineServices", "EOSMultiplayerPeer", "LocalPlayers", "LocalPlayer", "Saves", "PlayerSaves"]
 
 
 def get_doc_path():

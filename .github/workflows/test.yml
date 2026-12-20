@@ -97,6 +97,7 @@ jobs:
 
       - name: Optional platform SDKs
         run: |
+          python3 modules/purr/tests/playfab.py godot/bin/godot.macos.editor.arm64
           godot/bin/godot.macos.editor.arm64 --headless --path samples/platform_sdks -s test.gd
           python3 modules/purr/tests/sdk_exports.py godot/bin/godot.macos.editor.arm64
       - name: Apple services without credentials
@@ -290,7 +291,9 @@ jobs:
         run: scons platform=windows arch=x86_64 profile=../build/purr.py custom_modules=../modules module_godotsteam_enabled=no "cache_path=$GITHUB_WORKSPACE/.scons_cache" cache_limit=6 "-j$NUMBER_OF_PROCESSORS" target=editor
 
       - name: Optional platform SDKs
-        run: godot/bin/godot.windows.editor.x86_64.console.exe --headless --path samples/platform_sdks -s test.gd
+        run: |
+          godot/bin/godot.windows.editor.x86_64.console.exe --headless --path samples/platform_sdks -s test.gd
+          python modules/purr/tests/playfab.py godot/bin/godot.windows.editor.x86_64.console.exe
 
       - name: WebRTC
         run: godot/bin/godot.windows.editor.x86_64.console.exe --headless --path samples/webrtc -s test.gd

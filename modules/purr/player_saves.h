@@ -13,6 +13,7 @@ public:
 		BACKEND_STEAM,
 		BACKEND_ICLOUD,
 		BACKEND_PLAY_GAMES,
+		BACKEND_PLAYFAB,
 	};
 
 private:

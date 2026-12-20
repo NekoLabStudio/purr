@@ -2,14 +2,17 @@
 
 #include "app_watcher.h"
 #include "local_players.h"
+#include "playfab.h"
 #include "saves.h"
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
-#include "core/io/marshalls.h"
+#include "core/core_bind.h"
 #include "core/io/dir_access.h"
+#include "core/io/marshalls.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
+
 #include "modules/controls/input_bindings.h"
 #include "modules/options/options.h"
 
@@ -91,7 +94,7 @@ bool dirty(const Dictionary &p_record) {
 
 Purr::Purr() {
 	singleton = this;
-	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "saves/backend", PROPERTY_HINT_ENUM, "automatic,steam,icloud,play_games,local"), "automatic");
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "saves/backend", PROPERTY_HINT_ENUM, "automatic,steam,icloud,play_games,local,playfab"), "automatic");
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "play_games/app_id", PROPERTY_HINT_PLACEHOLDER_TEXT, "123456789012"), "");
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "play_games/server_client_id"), "");
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "play_games/saved_games"), false);
@@ -136,6 +139,14 @@ void Purr::play_games_identity(const String &p_player, bool p_offline) {
 String Purr::identify(String &r_provider) {
 	const String setting = GLOBAL_GET("saves/backend");
 	r_provider = "";
+	if (setting == "playfab") {
+		PlayFab *playfab = PlayFab::get_singleton();
+		if (playfab->get_player_id().is_empty()) {
+			return "playfab_signed_out";
+		}
+		r_provider = "PlayFab";
+		return playfab->account_key();
+	}
 	if (setting == "automatic" || setting == "steam") {
 		Object *steam = service("Steam");
 		if (steam) {
@@ -178,6 +189,9 @@ Object *Purr::platform() const {
 	if (!api) {
 		return nullptr;
 	}
+	if (provider == "PlayFab") {
+		return PlayFab::get_singleton()->is_authenticated() ? api : nullptr;
+	}
 	if (provider == "ICloud" && String(api->call("get_account_key")).is_empty()) {
 		return nullptr;
 	}
@@ -193,6 +207,9 @@ PlayerSaves::Backend Purr::backend() const {
 	}
 	if (provider == "ICloud") {
 		return PlayerSaves::BACKEND_ICLOUD;
+	}
+	if (provider == "PlayFab") {
+		return PlayerSaves::BACKEND_PLAYFAB;
 	}
 	return provider == "PlayGames" ? PlayerSaves::BACKEND_PLAY_GAMES : PlayerSaves::BACKEND_LOCAL;
 }
@@ -242,7 +259,7 @@ void Purr::ensure() {
 	}
 	apply_preferences("m-purr_options", true);
 	refresh_profiles();
-	restored = provider.is_empty();
+	restored = provider.is_empty() && account != "playfab_signed_out";
 	schedule();
 	if (switching_account) {
 		switching_account = false;
@@ -369,7 +386,7 @@ Dictionary Purr::read(const String &p_key) const {
 bool Purr::save(const String &p_key, const Variant &p_value, const Dictionary &p_summary, bool p_deleted) {
 	// Restoring bindings, options and profiles emits signals before player_changed.
 	// An autosave from those handlers can still belong to the previous session.
-	if (switching_account) {
+	if (switching_account || account == "playfab_signed_out") {
 		return false;
 	}
 	ERR_FAIL_COND_V(!valid_key(p_key), false);
@@ -433,7 +450,7 @@ void Purr::record_failure(const Dictionary &p_result) {
 	if (last_error.is_empty() || code == "quota_exceeded") {
 		last_error = code;
 	}
-	if (provider != "ICloud") {
+	if (provider != "ICloud" && provider != "PlayFab") {
 		return;
 	}
 	const double suggested = p_result.get("retry_after", 0.0);
@@ -561,12 +578,12 @@ void Purr::begin() {
 			Signal auth = service(provider)->call("authenticate", false);
 			auth.connect(callable_mp(this, &Purr::authenticated), CONNECT_ONE_SHOT);
 		} else {
-			Saves::get_singleton()->emit_signal(SNAME("sync_finished"), provider.is_empty());
+			Saves::get_singleton()->emit_signal(SNAME("sync_finished"), provider.is_empty() && account != "playfab_signed_out");
 		}
 		return;
 	}
 	if (provider != "Steam") {
-		Signal list = api->call("list_files");
+		Signal list = provider == "PlayFab" ? PlayFab::get_singleton()->list_files() : Signal(api->call("list_files"));
 		list.connect(callable_mp(this, &Purr::listed).bind(generation), CONNECT_ONE_SHOT);
 		return;
 	}
@@ -595,6 +612,9 @@ void Purr::listed(const Dictionary &p_result, uint64_t p_generation) {
 		return;
 	}
 	const bool steam = provider == "Steam";
+	const bool playfab = provider == "PlayFab";
+	Dictionary snapshot = p_result.get("snapshot", Dictionary());
+	Dictionary uploads;
 	Dictionary files;
 	for (const Variant &entry : Array(p_result["files"])) {
 		if (entry.get_type() != Variant::DICTIONARY || String(Dictionary(entry).get("name", "")).is_empty()) {
@@ -604,6 +624,12 @@ void Purr::listed(const Dictionary &p_result, uint64_t p_generation) {
 		}
 		const Dictionary file = entry;
 		const String name = file["name"];
+		if (playfab && (!valid_key(name.substr(5)) || !valid_download(name.substr(5), unpack(file["bytes"]), Dictionary(file["metadata"])["revision"]))) {
+			last_error = "corrupt";
+			failed = true;
+			finish();
+			return;
+		}
 		if (name.begins_with("purr_") && valid_key(name.substr(5))) {
 			if (files.has(name.substr(5))) {
 				failed = true;
@@ -676,7 +702,20 @@ void Purr::listed(const Dictionary &p_result, uint64_t p_generation) {
 		if (upload) {
 			bytes = pack(local);
 		}
-		if (steam) {
+		if (playfab) {
+			if (upload) {
+				Dictionary slot;
+				slot["revision"] = revision;
+				slot["contents"] = CoreBind::Marshalls::get_singleton()->raw_to_base64(bytes);
+				snapshot[name] = slot;
+				uploads[key] = revision;
+			} else {
+				Dictionary downloaded;
+				downloaded["ok"] = true;
+				downloaded["data"] = file["bytes"];
+				transferred(downloaded, generation, key, remote, false);
+			}
+		} else if (steam) {
 			Dictionary result;
 			result["ok"] = !upload || bool(api->call("fileWrite", name, bytes, bytes.size()));
 			result["data"] = bytes;
@@ -689,8 +728,21 @@ void Purr::listed(const Dictionary &p_result, uint64_t p_generation) {
 			done.connect(callable_mp(this, &Purr::transferred).bind(generation, key, upload ? revision : remote, upload), CONNECT_ONE_SHOT);
 		}
 	}
+	if (generation == p_generation && !uploads.is_empty()) {
+		Signal done = PlayFab::get_singleton()->upload(snapshot, p_result["version"]);
+		done.connect(callable_mp(this, &Purr::uploaded).bind(generation, uploads), CONNECT_ONE_SHOT);
+	}
 	if (generation == p_generation && --pending == 0) {
 		finish();
+	}
+}
+
+void Purr::uploaded(const Dictionary &p_result, uint64_t p_generation, const Dictionary &p_revisions) {
+	for (const KeyValue<Variant, Variant> &item : p_revisions) {
+		if (generation != p_generation) {
+			return;
+		}
+		transferred(p_result, p_generation, item.key, item.value, true);
 	}
 }
 
