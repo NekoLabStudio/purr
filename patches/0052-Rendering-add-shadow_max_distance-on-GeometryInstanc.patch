@@ -243,7 +243,7 @@ index b9c4f558..ca1797b4 100644
  	virtual void instance_geometry_set_material_overlay(RID p_instance, RID p_material) = 0;
  
 diff --git a/godot/servers/rendering/rendering_server.cpp b/godot/servers/rendering/rendering_server.cpp
-index b00d1301..4ed1b256 100644
+index 4032a936..a4bb1234 100644
 --- a/godot/servers/rendering/rendering_server.cpp
 +++ b/godot/servers/rendering/rendering_server.cpp
 @@ -3250,6 +3250,7 @@ void RenderingServer::_bind_methods() {
@@ -255,10 +255,10 @@ index b00d1301..4ed1b256 100644
  	ClassDB::bind_method(D_METHOD("instance_geometry_set_material_overlay", "instance", "material"), &RenderingServer::instance_geometry_set_material_overlay);
  	ClassDB::bind_method(D_METHOD("instance_geometry_set_visibility_range", "instance", "min", "max", "min_margin", "max_margin", "fade_mode"), &RenderingServer::instance_geometry_set_visibility_range);
 diff --git a/godot/servers/rendering/rendering_server.h b/godot/servers/rendering/rendering_server.h
-index 50c2688e..c7dac14e 100644
+index 8f8bdee3..d49034d4 100644
 --- a/godot/servers/rendering/rendering_server.h
 +++ b/godot/servers/rendering/rendering_server.h
-@@ -774,6 +774,7 @@ public:
+@@ -772,6 +772,7 @@ public:
  
  	virtual void instance_geometry_set_flag(RID p_instance, RSE::InstanceFlags p_flags, bool p_enabled) = 0;
  	virtual void instance_geometry_set_cast_shadows_setting(RID p_instance, RSE::ShadowCastingSetting p_shadow_casting_setting) = 0;
@@ -267,7 +267,7 @@ index 50c2688e..c7dac14e 100644
  	virtual void instance_geometry_set_material_overlay(RID p_instance, RID p_material) = 0;
  	virtual void instance_geometry_set_visibility_range(RID p_instance, float p_min, float p_max, float p_min_margin, float p_max_margin, RSE::VisibilityRangeFadeMode p_fade_mode) = 0;
 diff --git a/godot/servers/rendering/rendering_server_default.h b/godot/servers/rendering/rendering_server_default.h
-index 0d7e5688..e965d78c 100644
+index c58c170f..5e47e3d4 100644
 --- a/godot/servers/rendering/rendering_server_default.h
 +++ b/godot/servers/rendering/rendering_server_default.h
 @@ -976,6 +976,7 @@ public:

@@ -412,7 +412,7 @@ index bad78532..ed7e1965 100644
  
  - (void)startRendering;
 diff --git a/godot/drivers/apple_embedded/godot_view_apple_embedded.mm b/godot/drivers/apple_embedded/godot_view_apple_embedded.mm
-index aaf3c160..cf02685b 100644
+index 3b3768b0..3ec72442 100644
 --- a/godot/drivers/apple_embedded/godot_view_apple_embedded.mm
 +++ b/godot/drivers/apple_embedded/godot_view_apple_embedded.mm
 @@ -37,17 +37,23 @@
@@ -519,7 +519,7 @@ index aaf3c160..cf02685b 100644
  	self.contentScaleFactor = [UIScreen mainScreen].scale;
  #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
  	if (@available(iOS 27.1, *)) {
-@@ -144,6 +189,7 @@ - (void)godot_commonInit {
+@@ -145,6 +190,7 @@ - (void)godot_commonInit {
  		[self registerForTraitChanges:@[ [UITraitUserInterfaceStyle class] ] withTarget:self action:@selector(traitCollectionDidChangeWithView:previousTraitCollection:)];
  	}
  
@@ -527,7 +527,7 @@ index aaf3c160..cf02685b 100644
  	[self clearTouches];
  
  	self.multipleTouchEnabled = YES;
-@@ -158,6 +204,7 @@ - (void)godot_commonInit {
+@@ -159,6 +205,7 @@ - (void)godot_commonInit {
  			self.motionManager = nil;
  		}
  	}
@@ -535,7 +535,7 @@ index aaf3c160..cf02685b 100644
  }
  
  - (void)system_theme_changed {
-@@ -169,7 +216,7 @@ - (void)system_theme_changed {
+@@ -170,7 +217,7 @@ - (void)system_theme_changed {
  
  - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
  	if (@available(iOS 13.0, *)) {
@@ -544,7 +544,7 @@ index aaf3c160..cf02685b 100644
  		[super traitCollectionDidChange:previousTraitCollection];
  #endif
  		[self traitCollectionDidChangeWithView:self
-@@ -202,7 +249,9 @@ - (void)stopRendering {
+@@ -203,7 +250,9 @@ - (void)stopRendering {
  		self.animationTimer = nil;
  	}
  
@@ -554,7 +554,7 @@ index aaf3c160..cf02685b 100644
  }
  
  - (void)startRendering {
-@@ -262,11 +311,17 @@ - (void)drawView {
+@@ -263,11 +312,17 @@ - (void)drawView {
  		}
  	}
  
@@ -572,7 +572,7 @@ index aaf3c160..cf02685b 100644
  		if (last_edr_headroom != edr_headroom) {
  			last_edr_headroom = edr_headroom;
  			if (DisplayServerAppleEmbedded::get_singleton()) {
-@@ -299,6 +354,32 @@ - (void)setPreferredFrameRate:(float)preferredFrameRate {
+@@ -300,6 +355,32 @@ - (void)setPreferredFrameRate:(float)preferredFrameRate {
  	}
  }
  
@@ -605,7 +605,7 @@ index aaf3c160..cf02685b 100644
  - (void)layoutSubviews {
  	[super layoutSubviews];
  	[self layoutRenderingLayer];
-@@ -319,6 +400,8 @@ - (void)layoutRenderingLayer {
+@@ -320,6 +401,8 @@ - (void)layoutRenderingLayer {
  
  // MARK: Touches
  
@@ -614,7 +614,7 @@ index aaf3c160..cf02685b 100644
  - (int)getTouchIDForTouch:(UITouch *)p_touch {
  	int first = -1;
  	for (int i = 0; i < max_touches; i++) {
-@@ -502,4 +585,6 @@ - (void)handleMotion {
+@@ -503,4 +586,6 @@ - (void)handleMotion {
  	}
  }
  

@@ -24,7 +24,7 @@ Not for upstream. Policy: https://godotengine.org/trademark/
  2 files changed, 5 insertions(+), 5 deletions(-)
 
 diff --git a/godot/editor/settings/editor_settings.cpp b/godot/editor/settings/editor_settings.cpp
-index cc970083..efeda1f1 100644
+index 8c5d97ed..de10bd45 100644
 --- a/godot/editor/settings/editor_settings.cpp
 +++ b/godot/editor/settings/editor_settings.cpp
 @@ -624,7 +624,7 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {

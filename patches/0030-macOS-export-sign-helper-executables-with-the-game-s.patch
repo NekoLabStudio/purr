@@ -16,7 +16,7 @@ ones get the helper entitlements; libraries still get none.
  1 file changed, 8 insertions(+)
 
 diff --git a/godot/platform/macos/export/export_plugin.cpp b/godot/platform/macos/export/export_plugin.cpp
-index 966b9522..2e15af29 100644
+index 0159e165..3d392c86 100644
 --- a/godot/platform/macos/export/export_plugin.cpp
 +++ b/godot/platform/macos/export/export_plugin.cpp
 @@ -1400,6 +1400,10 @@ void EditorExportPlatformMacOS::_code_sign_directory(const Ref<EditorExportPrese

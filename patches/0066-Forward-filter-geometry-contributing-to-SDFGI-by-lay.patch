@@ -49,10 +49,10 @@ index fd2f75d1..647f90d4 100644
  
  	mutable RID_Owner<Instance, true> instance_owner{ 65536, 4194304 };
 diff --git a/godot/servers/rendering/rendering_server.cpp b/godot/servers/rendering/rendering_server.cpp
-index dcaaa038..27ae3b25 100644
+index 0ec83175..ecb0fd6f 100644
 --- a/godot/servers/rendering/rendering_server.cpp
 +++ b/godot/servers/rendering/rendering_server.cpp
-@@ -3821,6 +3821,7 @@ void RenderingServer::init() {
+@@ -3819,6 +3819,7 @@ void RenderingServer::init() {
  	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/primitive_meshes/texel_size", PROPERTY_HINT_RANGE, "0.001,100,0.001"), 0.2);
  	GLOBAL_DEF("rendering/lightmapping/lightmap_gi/use_bicubic_filter", true);
  
