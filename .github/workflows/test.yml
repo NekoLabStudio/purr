@@ -74,6 +74,9 @@ jobs:
       - name: Install SCons
         run: python -m pip install -q scons zstandard
 
+      - name: Install the Vulkan SDK
+        run: support/install-vulkan-sdk-macos.sh
+
       - name: Cache SCons build
         uses: actions/cache@v6
         with:

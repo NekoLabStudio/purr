@@ -19,7 +19,7 @@ Then, from the repository:
 
 The binaries end up in `godot/bin/`. `build.sh` applies Purr's patches to the Godot source for the build and removes them afterwards, so `godot/` always matches the Godot release.
 
-The editor uses Metal. To build the Vulkan renderer as well, install the Vulkan SDK first with `sh godot/misc/scripts/install_vulkan_sdk_macos.sh`.
+The editor uses Metal. To build the Vulkan renderer as well, install the Vulkan SDK first with `support/install-vulkan-sdk-macos.sh`.
 
 ## Optional SDK headers
 

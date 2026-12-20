@@ -667,18 +667,16 @@ func _time_of_day() -> void:
 
 	var hours: Array[int] = []
 	day.hour_changed.connect(func(hour: int) -> void: hours.append(hour))
-	day.time = 12.99
-	day.day_length = 1.0  # A day a second: an hour in 0.04 s.
-	await create_timer(0.2).timeout
-	check("the clock runs and says when an hour passes", day.time > 13.0 and hours.size() > 0 and hours[0] == 13, [day.time, hours])
+	# process_frame runs before the clock ticks, with this frame's delta already set.
+	day.time = 12.5
+	day.day_length = day.get_process_delta_time() * 24.0  # One hour this frame.
+	await process_frame
+	check("the clock runs and says when an hour passes", is_equal_approx(day.time, 13.5) and hours == [13], [day.time, hours])
 	hours.clear()
-	day.day_length = 0.1  # Several hours a frame.
-	await frames(3)
-	day.day_length = 0.0
-	var in_order := hours.size() > 3
-	for i in range(1, hours.size()):
-		in_order = in_order and hours[i] == (hours[i - 1] + 1) % 24
-	check("an hour isn't skipped when a frame spans several", in_order, hours)
+	day.time = 21.5
+	day.day_length = day.get_process_delta_time() * 6.0  # Four hours this frame.
+	await process_frame
+	check("an hour isn't skipped when a frame spans midnight", hours == [22, 23, 0, 1], hours)
 	day.day_length = 0.0
 	day.time = 0.0
 	root.remove_child(day)

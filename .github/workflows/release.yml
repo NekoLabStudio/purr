@@ -107,11 +107,11 @@ jobs:
           eos-sdk-url: ${{ secrets.EOS_SDK_URL }}
 
       - name: Install the Vulkan SDK
-        run: sh godot/misc/scripts/install_vulkan_sdk_macos.sh
+        run: support/install-vulkan-sdk-macos.sh
 
       - name: Build
         working-directory: godot
-        run: scons platform=macos arch=arm64 profile=../build/purr.py custom_modules=../modules "module_godotsteam_enabled=$STEAM" "-j$(sysctl -n hw.ncpu)" target=editor
+        run: scons platform=macos arch=arm64 "vulkan_sdk_path=$VULKAN_SDK_PATH" profile=../build/purr.py custom_modules=../modules "module_godotsteam_enabled=$STEAM" "-j$(sysctl -n hw.ncpu)" target=editor
 
       # Purr's OpenXR runtime (bin/libvr_runtime.dylib, from SCons) streams through this helper.
       - name: Build the VR streamer
@@ -211,12 +211,12 @@ jobs:
           eos-sdk-url: ${{ secrets.EOS_SDK_URL }}
 
       - name: Install the Vulkan SDK
-        run: sh godot/misc/scripts/install_vulkan_sdk_macos.sh
+        run: support/install-vulkan-sdk-macos.sh
 
       - name: Build
         working-directory: godot
         run: |
-          flags=(platform=macos arch=arm64 profile=../build/purr.py custom_modules=../modules "module_godotsteam_enabled=$STEAM" "-j$(sysctl -n hw.ncpu)")
+          flags=(platform=macos arch=arm64 "vulkan_sdk_path=$VULKAN_SDK_PATH" profile=../build/purr.py custom_modules=../modules "module_godotsteam_enabled=$STEAM" "-j$(sysctl -n hw.ncpu)")
           scons "${flags[@]}" target=template_debug
           scons "${flags[@]}" target=template_release production=yes lto=full
 
@@ -268,7 +268,8 @@ jobs:
           eos-sdk-url: ${{ matrix.platform == 'ios' && secrets.EOS_IOS_SDK_URL || '' }}
 
       - name: Install the Vulkan SDK
-        run: sh godot/misc/scripts/install_vulkan_sdk_macos.sh
+        if: matrix.platform == 'ios'
+        run: support/install-vulkan-sdk-macos.sh
 
       # Devices only, for every Apple platform: a simulator build has neither Metal nor Vulkan
       # (Godot turns them off there) and Purr leaves out the Compatibility renderer, so a
@@ -277,6 +278,7 @@ jobs:
         working-directory: godot
         run: |
           flags=(platform=${{ matrix.platform }} arch=arm64 profile=../build/purr.py custom_modules=../modules "-j$(sysctl -n hw.ncpu)")
+          if [ "${{ matrix.platform }}" = ios ]; then flags+=("vulkan_sdk_path=$VULKAN_SDK_PATH"); fi
           scons "${flags[@]}" target=template_debug
           scons "${flags[@]}" target=template_release production=yes lto=full
           scons "${flags[@]}" target=template_release production=yes lto=full generate_bundle=yes
