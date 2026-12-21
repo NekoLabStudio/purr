@@ -533,7 +533,7 @@ index a236d11d..2360c6e1 100644
  	virtual RSE::EnvironmentToneMapper environment_get_tone_mapper(RID p_env) const = 0;
  	virtual float environment_get_exposure(RID p_env) const = 0;
 diff --git a/godot/servers/rendering/rendering_server.cpp b/godot/servers/rendering/rendering_server.cpp
-index 319e83c7..65c92909 100644
+index 9883103d..c5826297 100644
 --- a/godot/servers/rendering/rendering_server.cpp
 +++ b/godot/servers/rendering/rendering_server.cpp
 @@ -3086,6 +3086,7 @@ void RenderingServer::_bind_methods() {
@@ -553,10 +553,10 @@ index 319e83c7..65c92909 100644
  	BIND_ENUM_CONSTANT(RSE::ENV_SSR_ROUGHNESS_QUALITY_DISABLED);
  	BIND_ENUM_CONSTANT(RSE::ENV_SSR_ROUGHNESS_QUALITY_LOW);
 diff --git a/godot/servers/rendering/rendering_server.h b/godot/servers/rendering/rendering_server.h
-index 07791137..7fad954f 100644
+index d2491d2c..310b2a36 100644
 --- a/godot/servers/rendering/rendering_server.h
 +++ b/godot/servers/rendering/rendering_server.h
-@@ -675,6 +675,7 @@ public:
+@@ -673,6 +673,7 @@ public:
  
  	virtual void environment_set_tonemap(RID p_env, RSE::EnvironmentToneMapper p_tone_mapper, float p_exposure, float p_white) = 0;
  	virtual void environment_set_tonemap_agx_contrast(RID p_env, float p_agx_contrast) = 0;
@@ -565,7 +565,7 @@ index 07791137..7fad954f 100644
  
  	virtual void environment_set_ssr(RID p_env, bool p_enable, int p_max_steps, float p_fade_in, float p_fade_out, float p_depth_tolerance) = 0;
 diff --git a/godot/servers/rendering/rendering_server_default.h b/godot/servers/rendering/rendering_server_default.h
-index 811858e4..3259873c 100644
+index 5f3e947b..dab94276 100644
 --- a/godot/servers/rendering/rendering_server_default.h
 +++ b/godot/servers/rendering/rendering_server_default.h
 @@ -882,6 +882,7 @@ public:

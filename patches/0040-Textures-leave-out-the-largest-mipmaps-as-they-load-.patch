@@ -63,10 +63,10 @@ index 5db54a3f..d23f1fe4 100644
  }
  
 diff --git a/godot/servers/rendering/rendering_server.cpp b/godot/servers/rendering/rendering_server.cpp
-index 785f7d6f..b00d1301 100644
+index 08cf7d9c..4032a936 100644
 --- a/godot/servers/rendering/rendering_server.cpp
 +++ b/godot/servers/rendering/rendering_server.cpp
-@@ -3683,6 +3683,7 @@ void RenderingServer::init() {
+@@ -3681,6 +3681,7 @@ void RenderingServer::init() {
  	GLOBAL_DEF("rendering/textures/vram_compression/cache_gpu_compressor", true);
  
  	GLOBAL_DEF("rendering/textures/lossless_compression/force_png", false);

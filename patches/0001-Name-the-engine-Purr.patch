@@ -61,7 +61,7 @@ index 3dca5ad6..af8e87ad 100644
  
      def get_files(path):
 diff --git a/godot/version.py b/godot/version.py
-index cb5ef303..edac1d40 100644
+index da7927ea..4ac6d9fe 100644
 --- a/godot/version.py
 +++ b/godot/version.py
 @@ -1,9 +1,9 @@
@@ -72,11 +72,11 @@ index cb5ef303..edac1d40 100644
  major = 4
  minor = 8
  patch = 0
- status = "rc"
+ status = "stable"
  module_config = ""
 -website = "https://godotengine.org"
 +website = "https://oss.nekolab.studio/purr"
- docs = "latest"
+ docs = "4.8"
 -- 
 2.54.0 (Apple Git-157)
 

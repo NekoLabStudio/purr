@@ -138,10 +138,10 @@ index 657ba3f6..da5ff597 100644
  			ambient_out.rgb *= ambient_out.a;
  			ambient_accum += ambient_out;
 diff --git a/godot/servers/rendering/rendering_server.cpp b/godot/servers/rendering/rendering_server.cpp
-index 4ed1b256..dcaaa038 100644
+index a4bb1234..0ec83175 100644
 --- a/godot/servers/rendering/rendering_server.cpp
 +++ b/godot/servers/rendering/rendering_server.cpp
-@@ -3728,6 +3728,8 @@ void RenderingServer::init() {
+@@ -3726,6 +3726,8 @@ void RenderingServer::init() {
  	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/reflections/sky_reflections/ggx_samples", PROPERTY_HINT_RANGE, "0,256,1"), 32);
  	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/reflections/sky_reflections/ggx_samples.mobile", PROPERTY_HINT_RANGE, "0,128,1"), 16);
  	GLOBAL_DEF("rendering/reflections/sky_reflections/fast_filter_high_quality", false);

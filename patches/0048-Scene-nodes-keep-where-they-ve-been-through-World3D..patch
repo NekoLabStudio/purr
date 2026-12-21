@@ -221,10 +221,10 @@ index 313e659a..277bdaaf 100644
  	void set_node_a(const NodePath &p_node_a);
  	NodePath get_node_a() const;
 diff --git a/godot/scene/3d/trail_3d.cpp b/godot/scene/3d/trail_3d.cpp
-index 92c4486f..c309abe3 100644
+index eba9b779..171a2481 100644
 --- a/godot/scene/3d/trail_3d.cpp
 +++ b/godot/scene/3d/trail_3d.cpp
-@@ -417,6 +417,15 @@ real_t Trail3D::_calc_current_length() const {
+@@ -421,6 +421,15 @@ real_t Trail3D::_calc_current_length() const {
  	return length;
  }
  
