@@ -207,3 +207,23 @@ Both services are disabled initially. Use `samples/apple_sensors` on a test devi
 - Set `location/enabled` and `location/usage_description` for [CoreLocation](../reference/CoreLocation.md). On iPhone and iPad background access requires `location/background_enabled`, `location/background_description` and an explicit request. Check reduced accuracy, revocation, sensor availability and timeouts. On TV use one-shot requests. Do not depend on events replaying before the manager is created.
 
 Follow [HealthKit privacy requirements](https://developer.apple.com/documentation/healthkit/protecting-user-privacy) and [Core Location authorisation guidance](https://developer.apple.com/documentation/corelocation/requesting-authorization-to-use-location-services). Review the generated privacy manifest, capability list and App Store privacy disclosures for your use of data before distribution.
+
+### Active view divisions
+
+On iOS 27.1 and later, read the active divisions of the game view when the scene opens and again on changes. Keep interactive content clear of these regions. Recalculate after resizing even if the proportions stay the same. No special entitlement is required.
+
+```gdscript
+func _ready() -> void:
+    DeviceStatus.view_divisions_changed.connect(update_layout)
+    get_viewport().size_changed.connect(update_layout)
+    update_layout()
+
+func update_layout() -> void:
+    var size := Vector2(DisplayServer.window_get_size())
+    var to_canvas := get_viewport().get_screen_transform().affine_inverse()
+    for division in DeviceStatus.get_view_divisions():
+        var rect := to_canvas * Rect2(division.position * size, division.size * size)
+        print(rect)
+```
+
+An empty array means the full view is available subject to normal safe areas. Avoid inferring posture from an empty array or from a window's aspect ratio.
