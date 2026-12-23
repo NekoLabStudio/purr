@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Wed, 23 Dec 2026 22:05:10 +0000
+Subject: [PATCH] Apple: default automatic Release signing to Apple Development
+
+Xcode rejects a distribution identity with automatic provisioning. Resolve the Release profile before choosing the default, use the Release UUID environment variable, and share the result with library signing. Keep explicit identities and manual profile defaults intact.
+---
+ .../editor_export_platform_apple_embedded.cpp | 10 +++-------
+ .../editor_export_platform_apple_embedded.h   | 19 ++++++++++---------
+ .../doc_classes/EditorExportPlatformIOS.xml   |  2 +-
+ .../doc_classes/EditorExportPlatformTVOS.xml  |  2 +-
+ .../EditorExportPlatformVisionOS.xml          |  2 +-
+ 5 files changed, 16 insertions(+), 19 deletions(-)
+
+diff --git a/godot/editor/export/editor_export_platform_apple_embedded.cpp b/godot/editor/export/editor_export_platform_apple_embedded.cpp
+index a19c7ee3..0de7ec74 100644
+--- a/godot/editor/export/editor_export_platform_apple_embedded.cpp
++++ b/godot/editor/export/editor_export_platform_apple_embedded.cpp
+@@ -275,7 +275,7 @@ void EditorExportPlatformAppleEmbedded::get_export_options(List<ExportOption> *r
+ 
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "application/export_method_debug", PROPERTY_HINT_ENUM, "App Store,Development,Ad-Hoc,Enterprise"), 1));
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/code_sign_identity_debug", PROPERTY_HINT_PLACEHOLDER_TEXT, "Apple Development"), ""));
+-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/code_sign_identity_release", PROPERTY_HINT_PLACEHOLDER_TEXT, "Apple Distribution"), ""));
++	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/code_sign_identity_release", PROPERTY_HINT_PLACEHOLDER_TEXT, "Apple Development"), ""));
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/provisioning_profile_uuid_debug", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_SECRET), ""));
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/provisioning_profile_uuid_release", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_SECRET), ""));
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/provisioning_profile_specifier_debug", PROPERTY_HINT_PLACEHOLDER_TEXT, ""), ""));
+@@ -890,12 +890,8 @@ Error EditorExportPlatformAppleEmbedded::_codesign(String p_file, void *p_userda
+ 		CodesignData *data = static_cast<CodesignData *>(p_userdata);
+ 		print_line(String("Signing ") + p_file);
+ 
+-		String sign_id;
+-		if (data->debug) {
+-			sign_id = data->preset->get("application/code_sign_identity_debug").operator String().is_empty() ? "Apple Development" : data->preset->get("application/code_sign_identity_debug");
+-		} else {
+-			sign_id = data->preset->get("application/code_sign_identity_release").operator String().is_empty() ? "Apple Distribution" : data->preset->get("application/code_sign_identity_release");
+-		}
++		const CodeSigningDetails signing(data->preset);
++		const String &sign_id = data->debug ? signing.debug_signing_identity : signing.release_signing_identity;
+ 
+ 		List<String> codesign_args;
+ 		codesign_args.push_back("-f");
+diff --git a/godot/editor/export/editor_export_platform_apple_embedded.h b/godot/editor/export/editor_export_platform_apple_embedded.h
+index a417ad33..61270c1d 100644
+--- a/godot/editor/export/editor_export_platform_apple_embedded.h
++++ b/godot/editor/export/editor_export_platform_apple_embedded.h
+@@ -163,19 +163,20 @@ protected:
+ 
+ 		CodeSigningDetails(const Ref<EditorExportPreset> &p_preset) {
+ 			debug_signing_identity = p_preset->get("application/code_sign_identity_debug").operator String().is_empty() ? "Apple Development" : p_preset->get("application/code_sign_identity_debug");
+-			release_signing_identity = p_preset->get("application/code_sign_identity_release").operator String().is_empty() ? "Apple Distribution" : p_preset->get("application/code_sign_identity_release");
++			release_signing_identity = p_preset->get("application/code_sign_identity_release");
+ 
+ 			debug_provisioning_profile_uuid = p_preset->get_or_env("application/provisioning_profile_uuid_debug", ENV_APPLE_PLATFORM_PROFILE_UUID_DEBUG).operator String();
+-			release_provisioning_profile_uuid = p_preset->get_or_env("application/provisioning_profile_uuid_release", ENV_APPLE_PLATFORM_PROFILE_UUID_DEBUG).operator String();
+-
+-			debug_manual_signing = !debug_provisioning_profile_uuid.is_empty() || (debug_signing_identity != "Apple Development" && debug_signing_identity != "Apple Distribution");
+-			release_manual_signing = !release_provisioning_profile_uuid.is_empty() || (release_signing_identity != "Apple Development" && release_signing_identity != "Apple Distribution");
+-
++			release_provisioning_profile_uuid = p_preset->get_or_env("application/provisioning_profile_uuid_release", ENV_APPLE_PLATFORM_PROFILE_UUID_RELEASE).operator String();
+ 			debug_provisioning_profile_specifier = p_preset->get_or_env("application/provisioning_profile_specifier_debug", ENV_APPLE_PLATFORM_PROFILE_SPECIFIER_DEBUG).operator String();
+-			debug_manual_signing |= !debug_provisioning_profile_specifier.is_empty();
+-
+ 			release_provisioning_profile_specifier = p_preset->get_or_env("application/provisioning_profile_specifier_release", ENV_APPLE_PLATFORM_PROFILE_SPECIFIER_RELEASE).operator String();
+-			release_manual_signing |= !release_provisioning_profile_specifier.is_empty();
++
++			// Xcode chooses the distribution certificate when exporting an automatic archive.
++			if (release_signing_identity.is_empty()) {
++				release_signing_identity = release_provisioning_profile_uuid.is_empty() && release_provisioning_profile_specifier.is_empty() ? "Apple Development" : "Apple Distribution";
++			}
++
++			debug_manual_signing = !debug_provisioning_profile_uuid.is_empty() || !debug_provisioning_profile_specifier.is_empty() || (debug_signing_identity != "Apple Development" && debug_signing_identity != "Apple Distribution");
++			release_manual_signing = !release_provisioning_profile_uuid.is_empty() || !release_provisioning_profile_specifier.is_empty() || (release_signing_identity != "Apple Development" && release_signing_identity != "Apple Distribution");
+ 		}
+ 	};
+ 
+diff --git a/godot/platform/ios/doc_classes/EditorExportPlatformIOS.xml b/godot/platform/ios/doc_classes/EditorExportPlatformIOS.xml
+index e2316380..6636d83e 100644
+--- a/godot/platform/ios/doc_classes/EditorExportPlatformIOS.xml
++++ b/godot/platform/ios/doc_classes/EditorExportPlatformIOS.xml
+@@ -27,7 +27,7 @@
+ 			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for debug export.
+ 		</member>
+ 		<member name="application/code_sign_identity_release" type="String" setter="" getter="">
+-			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for release export.
++			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for release export. Leave empty to use [code]Apple Development[/code] for automatic signing or [code]Apple Distribution[/code] when a release provisioning profile is supplied.
+ 		</member>
+ 		<member name="application/delete_old_export_files_unconditionally" type="bool" setter="" getter="">
+ 			If [code]true[/code], existing "project name" and "project name.xcodeproj" in the export destination directory will be unconditionally deleted during export.
+diff --git a/godot/platform/tvos/doc_classes/EditorExportPlatformTVOS.xml b/godot/platform/tvos/doc_classes/EditorExportPlatformTVOS.xml
+index 1a528cf9..6f0bf419 100644
+--- a/godot/platform/tvos/doc_classes/EditorExportPlatformTVOS.xml
++++ b/godot/platform/tvos/doc_classes/EditorExportPlatformTVOS.xml
+@@ -25,7 +25,7 @@
+ 			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for debug export.
+ 		</member>
+ 		<member name="application/code_sign_identity_release" type="String" setter="" getter="">
+-			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for release export.
++			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for release export. Leave empty to use [code]Apple Development[/code] for automatic signing or [code]Apple Distribution[/code] when a release provisioning profile is supplied.
+ 		</member>
+ 		<member name="application/delete_old_export_files_unconditionally" type="bool" setter="" getter="">
+ 			If [code]true[/code], existing "project name" and "project name.xcodeproj" in the export destination directory will be unconditionally deleted during export.
+diff --git a/godot/platform/visionos/doc_classes/EditorExportPlatformVisionOS.xml b/godot/platform/visionos/doc_classes/EditorExportPlatformVisionOS.xml
+index fd3db6e7..8a3f569e 100644
+--- a/godot/platform/visionos/doc_classes/EditorExportPlatformVisionOS.xml
++++ b/godot/platform/visionos/doc_classes/EditorExportPlatformVisionOS.xml
+@@ -30,7 +30,7 @@
+ 			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for debug export.
+ 		</member>
+ 		<member name="application/code_sign_identity_release" type="String" setter="" getter="">
+-			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for release export.
++			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for release export. Leave empty to use [code]Apple Development[/code] for automatic signing or [code]Apple Distribution[/code] when a release provisioning profile is supplied.
+ 		</member>
+ 		<member name="application/delete_old_export_files_unconditionally" type="bool" setter="" getter="">
+ 			If [code]true[/code], existing "project name" and "project name.xcodeproj" in the export destination directory will be unconditionally deleted during export.
+-- 
+2.54.0 (Apple Git-157)
+

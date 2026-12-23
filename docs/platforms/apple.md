@@ -6,6 +6,12 @@ Use a unique bundle identifier and choose a deployment target in the export pres
 
 On macOS the engine targets 11 on Intel and 13 on Apple Silicon. The iOS and iPadOS templates target 15, and Apple TV targets 26. Check each class for later feature requirements. Test availability before presenting a button and handle the result of every request. Avoid treating a failed check as an empty account. See [Apple TV](apple-tv.md) for the storage and user model.
 
+## Signing Xcode projects
+
+For automatic signing on iOS, tvOS and visionOS, set **App Store Team ID** and leave the signing identities and provisioning profiles empty. Xcode uses **Apple Development** to sign the build, including Release. Choose distribution when exporting the archive.
+
+For manual signing, set a profile UUID or specifier for the corresponding configuration. A Release profile defaults to **Apple Distribution**. An explicit identity takes precedence. Release builds read `GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_RELEASE` independently of the Debug override.
+
 ## Game Center
 
 Enable Game Center in App Store Connect and in the export preset under Entitlements > Game Center (Codesign > Entitlements on macOS). Use the same bundle ID and a provisioning profile that includes the entitlement. Create an achievement and a leaderboard in App Store Connect. Replace the examples below with their identifiers.
