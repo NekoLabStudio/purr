@@ -35,6 +35,12 @@
 				Returns the system thermal state. Reduce discretionary work when the device is hot.
 			</description>
 		</method>
+		<method name="get_view_divisions">
+			<return type="Rect2[]" />
+			<description>
+				Starts observing the game view and returns active UIKit division regions, clipped to the view. Coordinates are fractions of the game view with the top left at [constant Vector2.ZERO] and bottom right at [constant Vector2.ONE]. Returns an empty array without an active division and on platforms other than iOS 27.1 or later. Call on the main thread.
+			</description>
+		</method>
 		<method name="is_low_power_mode_enabled" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -72,6 +78,11 @@
 			<param index="1" name="diagnostic" type="bool" />
 			<description>
 				An opaque MetricKit JSON report. When [param diagnostic] is true the data can include crash or hang details. Keep reports private. Purr does not upload them. Delivery can occur long after gameplay. Check the system version before interpreting metrics.
+			</description>
+		</signal>
+		<signal name="view_divisions_changed">
+			<description>
+				Emitted after [method get_view_divisions] starts observation when a division appears, moves or disappears. Read the regions again before laying out controls.
 			</description>
 		</signal>
 	</signals>

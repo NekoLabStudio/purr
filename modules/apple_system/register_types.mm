@@ -16,6 +16,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/hash_set.h"
+#include "core/variant/typed_array.h"
 
 // Keep the tokens returned by the block API. Observers belong to the engine
 // lifetime, including when several games run in the same host process.
@@ -195,8 +196,71 @@ API_AVAILABLE(macos(12.0))
 @end
 #endif
 
+#if TARGET_OS_IOS && !TARGET_OS_MACCATALYST && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
+#define PURR_VIEW_DIVISIONS
+#import "drivers/apple_embedded/godot_app_delegate_service_apple_embedded.h"
+#import "drivers/apple_embedded/godot_view_apple_embedded.h"
+#import "drivers/apple_embedded/godot_view_controller.h"
+
+// UIKit tracks reserved region reads made by layoutSubviews. A passive
+// child observes the game view without replacing its delegate or draw loop.
+@interface PurrDivisionObserver : UIView {
+	Callable callback;
+}
+- (instancetype)initWithView:(UIView *)view callback:(const Callable &)action;
+@end
+
+@implementation PurrDivisionObserver
+- (instancetype)initWithView:(UIView *)view callback:(const Callable &)action {
+	self = [super initWithFrame:view.bounds];
+	if (self) {
+		callback = action;
+		self.userInteractionEnabled = NO;
+		self.accessibilityElementsHidden = YES;
+		self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+		[view addSubview:self];
+	}
+	return self;
+}
+
+- (void)layoutSubviews {
+	[super layoutSubviews];
+	if (@available(iOS 27.1, *)) {
+		(void)[self reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind];
+		callback.call_deferred();
+	}
+}
+@end
+#endif
+
 class DeviceStatus : public Object {
 	GDCLASS(DeviceStatus, Object);
+#ifdef PURR_VIEW_DIVISIONS
+	PurrDivisionObserver *division_observer = nil;
+	TypedArray<Rect2> divisions;
+
+	void refresh_divisions() {
+		if (@available(iOS 27.1, *)) {
+			UIView *view = division_observer.superview;
+			const CGRect bounds = view.bounds;
+			TypedArray<Rect2> next;
+			if (view.window && !CGRectIsEmpty(bounds)) {
+				for (UIViewReservedRegion *region in [view reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind]) {
+					const CGRect box = CGRectIntersection(region.frame, bounds);
+					if (!CGRectIsEmpty(box)) {
+						next.push_back(Rect2((box.origin.x - bounds.origin.x) / bounds.size.width,
+								(box.origin.y - bounds.origin.y) / bounds.size.height,
+								box.size.width / bounds.size.width, box.size.height / bounds.size.height));
+					}
+				}
+			}
+			if (!divisions.recursive_equal(next, 0)) {
+				divisions = next;
+				emit_signal(SNAME("view_divisions_changed"));
+			}
+		}
+	}
+#endif
 	SystemObservers observers;
 #if !TARGET_OS_TV && !TARGET_OS_OSX
 	bool enabled_monitoring = false;
@@ -358,6 +422,21 @@ public:
 		return ERR_UNAVAILABLE;
 	}
 
+	TypedArray<Rect2> get_view_divisions() {
+#ifdef PURR_VIEW_DIVISIONS
+		if (@available(iOS 27.1, *)) {
+			UIView *view = GDTAppDelegateService.viewController.godotView;
+			if (view != division_observer.superview) {
+				[division_observer removeFromSuperview];
+				division_observer = view ? [[PurrDivisionObserver alloc] initWithView:view callback:callable_mp(this, &DeviceStatus::refresh_divisions)] : nil;
+				refresh_divisions();
+			}
+			return divisions.duplicate();
+		}
+#endif
+		return TypedArray<Rect2>();
+	}
+
 	DeviceStatus() {
 #ifdef DEBUG_ENABLED
 		log = os_log_create("org.godotengine.game", OS_LOG_CATEGORY_POINTS_OF_INTEREST);
@@ -376,6 +455,9 @@ public:
 	}
 
 	~DeviceStatus() {
+#ifdef PURR_VIEW_DIVISIONS
+		[division_observer removeFromSuperview];
+#endif
 		set_reports_enabled(false);
 #if !TARGET_OS_TV && !TARGET_OS_OSX
 		if (enabled_monitoring) {
@@ -388,6 +470,8 @@ public:
 VARIANT_ENUM_CAST(DeviceStatus::ThermalState);
 
 void DeviceStatus::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_view_divisions"), &DeviceStatus::get_view_divisions);
+	ADD_SIGNAL(MethodInfo("view_divisions_changed"));
 	ClassDB::bind_method(D_METHOD("supports_reports"), &DeviceStatus::supports_reports);
 	ClassDB::bind_method(D_METHOD("set_reports_enabled", "enabled"), &DeviceStatus::set_reports_enabled);
 	ADD_SIGNAL(MethodInfo("report_received", PropertyInfo(Variant::PACKED_BYTE_ARRAY, "json"), PropertyInfo(Variant::BOOL, "diagnostic")));

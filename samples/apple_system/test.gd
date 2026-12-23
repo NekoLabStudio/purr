@@ -20,6 +20,14 @@ func run() -> void:
 		quit(1)
 		return
 	var device := Engine.get_singleton("DeviceStatus")
+	var divisions: Array[Rect2] = device.get_view_divisions()
+	if not device.has_signal("view_divisions_changed") or (OS.get_name() != "iOS" and not divisions.is_empty()):
+		quit(1)
+		return
+	for rect in divisions:
+		if not rect.has_area() or not Rect2(Vector2.ZERO, Vector2.ONE).encloses(rect):
+			quit(1)
+			return
 	if device.supports_reports() and device.set_reports_enabled(false) != OK:
 		quit(1)
 		return
