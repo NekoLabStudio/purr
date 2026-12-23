@@ -5,6 +5,8 @@
 class HealthKit : public Object {
 	GDCLASS(HealthKit, Object);
 
+	static Signal unavailable();
+
 protected:
 	static void _bind_methods();
 
@@ -27,17 +29,17 @@ public:
 		WRITE_AUTHORIZED,
 	};
 	HealthKit();
-	~HealthKit() override;
-	bool is_supported() const;
-	bool is_available() const;
-	Signal request_authorization(int p_read, int p_write = 0);
-	WriteStatus get_write_status(Metric p_metric) const;
-	Signal get_samples(Metric p_metric, double p_start, double p_end, int p_limit = 100);
-	Signal get_total(Metric p_metric, double p_start, double p_end);
-	Signal save_quantity(Metric p_metric, double p_value, double p_start, double p_end);
-	Signal save_workout(Activity p_activity, double p_start, double p_end);
-	Error start_observing(Metric p_metric);
-	void stop_observing(Metric p_metric);
+	static inline HealthKit *(*create_native)() = nullptr;
+	virtual bool is_supported() const { return false; }
+	virtual bool is_available() const { return false; }
+	virtual Signal request_authorization(int p_read, int p_write = 0) { return unavailable(); }
+	virtual WriteStatus get_write_status(Metric p_metric) const { return WRITE_UNAVAILABLE; }
+	virtual Signal get_samples(Metric p_metric, double p_start, double p_end, int p_limit = 100) { return unavailable(); }
+	virtual Signal get_total(Metric p_metric, double p_start, double p_end) { return unavailable(); }
+	virtual Signal save_quantity(Metric p_metric, double p_value, double p_start, double p_end) { return unavailable(); }
+	virtual Signal save_workout(Activity p_activity, double p_start, double p_end) { return unavailable(); }
+	virtual Error start_observing(Metric p_metric) { return ERR_UNCONFIGURED; }
+	virtual void stop_observing(Metric p_metric) {}
 };
 
 VARIANT_ENUM_CAST(HealthKit::Metric);

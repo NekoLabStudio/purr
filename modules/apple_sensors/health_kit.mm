@@ -72,7 +72,7 @@ NSPredicate *date_filter(double p_start, double p_end) {
 }
 #endif
 
-Signal unavailable(const Ref<AppleSensorCall> &p_call) {
+Signal native_unavailable(const Ref<AppleSensorCall> &p_call) {
 #if TARGET_OS_IOS
 	if (!bool(GLOBAL_GET("health/enabled")) || !description_set(@"NSHealthShareUsageDescription")) {
 		p_call->finish(sensor_failure("unconfigured", "Enable HealthKit and supply the read usage description."));
@@ -87,14 +87,28 @@ Signal unavailable(const Ref<AppleSensorCall> &p_call) {
 
 } // namespace
 
-HealthKit::HealthKit() {
-	GLOBAL_DEF_BASIC(PropertyInfo(Variant::BOOL, "health/enabled"), false);
-	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "health/write_enabled"), false);
-	GLOBAL_DEF(PropertyInfo(Variant::STRING, "health/read_description"), "");
-	GLOBAL_DEF(PropertyInfo(Variant::STRING, "health/write_description"), "");
+class NativeHealthKit final : public HealthKit {
+public:
+	~NativeHealthKit() override;
+	bool is_supported() const override;
+	bool is_available() const override;
+	Signal request_authorization(int p_read, int p_write) override;
+	WriteStatus get_write_status(Metric p_metric) const override;
+	Signal get_samples(Metric p_metric, double p_start, double p_end, int p_limit) override;
+	Signal get_total(Metric p_metric, double p_start, double p_end) override;
+	Signal save_quantity(Metric p_metric, double p_value, double p_start, double p_end) override;
+	Signal save_workout(Activity p_activity, double p_start, double p_end) override;
+	Error start_observing(Metric p_metric) override;
+	void stop_observing(Metric p_metric) override;
+};
+
+// The embedded exporter selects this archive member with -u. Keep the
+// always-linked script bindings free of native framework references.
+extern "C" __attribute__((constructor)) void purr_link_health_kit() {
+	HealthKit::create_native = []() -> HealthKit * { return memnew(NativeHealthKit); };
 }
 
-HealthKit::~HealthKit() {
+NativeHealthKit::~NativeHealthKit() {
 #if TARGET_OS_IOS
 	for (HKObserverQuery *query in observers.allValues) {
 		[store stopQuery:query];
@@ -104,7 +118,7 @@ HealthKit::~HealthKit() {
 #endif
 }
 
-bool HealthKit::is_supported() const {
+bool NativeHealthKit::is_supported() const {
 #if TARGET_OS_IOS
 	return HKHealthStore.isHealthDataAvailable;
 #else
@@ -112,7 +126,7 @@ bool HealthKit::is_supported() const {
 #endif
 }
 
-bool HealthKit::is_available() const {
+bool NativeHealthKit::is_available() const {
 #if TARGET_OS_IOS
 	if (NSThread.isMainThread && bool(GLOBAL_GET("health/enabled")) && description_set(@"NSHealthShareUsageDescription") && is_supported()) {
 		if (!store) {
@@ -125,12 +139,12 @@ bool HealthKit::is_available() const {
 	return false;
 }
 
-Signal HealthKit::request_authorization(int p_read, int p_write) {
+Signal NativeHealthKit::request_authorization(int p_read, int p_write) {
 	Ref<AppleSensorCall> call;
 	call.instantiate();
 #if TARGET_OS_IOS
 	if (!is_available()) {
-		return unavailable(call);
+		return native_unavailable(call);
 	}
 	const int requested = p_read | p_write;
 	if (!requested || (requested & ~(STEPS | WALKING_RUNNING_DISTANCE | ACTIVE_ENERGY | WORKOUTS))) {
@@ -154,11 +168,11 @@ Signal HealthKit::request_authorization(int p_read, int p_write) {
 	}
 	return call->signal();
 #else
-	return unavailable(call);
+	return native_unavailable(call);
 #endif
 }
 
-HealthKit::WriteStatus HealthKit::get_write_status(Metric p_metric) const {
+HealthKit::WriteStatus NativeHealthKit::get_write_status(Metric p_metric) const {
 #if TARGET_OS_IOS
 	if (is_available() && writes_enabled() && sample_type(p_metric)) {
 		switch ([store authorizationStatusForType:sample_type(p_metric)]) {
@@ -171,12 +185,12 @@ HealthKit::WriteStatus HealthKit::get_write_status(Metric p_metric) const {
 	return WRITE_UNAVAILABLE;
 }
 
-Signal HealthKit::get_samples(Metric p_metric, double p_start, double p_end, int p_limit) {
+Signal NativeHealthKit::get_samples(Metric p_metric, double p_start, double p_end, int p_limit) {
 	Ref<AppleSensorCall> call;
 	call.instantiate();
 #if TARGET_OS_IOS
 	if (!is_available()) {
-		return unavailable(call);
+		return native_unavailable(call);
 	}
 	if (!sample_type(p_metric) || !interval(p_start, p_end) || p_limit < 1 || p_limit > 1000) {
 		call->finish(sensor_failure("invalid_query", "Supply one metric, a valid time interval and a limit from 1 to 1000."));
@@ -206,16 +220,16 @@ Signal HealthKit::get_samples(Metric p_metric, double p_start, double p_end, int
 	[store executeQuery:query];
 	return call->signal();
 #else
-	return unavailable(call);
+	return native_unavailable(call);
 #endif
 }
 
-Signal HealthKit::get_total(Metric p_metric, double p_start, double p_end) {
+Signal NativeHealthKit::get_total(Metric p_metric, double p_start, double p_end) {
 	Ref<AppleSensorCall> call;
 	call.instantiate();
 #if TARGET_OS_IOS
 	if (!is_available()) {
-		return unavailable(call);
+		return native_unavailable(call);
 	}
 	if (!unit(p_metric) || !interval(p_start, p_end)) {
 		call->finish(sensor_failure("invalid_query", "Supply one quantity metric and a valid time interval."));
@@ -234,16 +248,16 @@ Signal HealthKit::get_total(Metric p_metric, double p_start, double p_end) {
 	[store executeQuery:query];
 	return call->signal();
 #else
-	return unavailable(call);
+	return native_unavailable(call);
 #endif
 }
 
-Signal HealthKit::save_quantity(Metric p_metric, double p_value, double p_start, double p_end) {
+Signal NativeHealthKit::save_quantity(Metric p_metric, double p_value, double p_start, double p_end) {
 	Ref<AppleSensorCall> call;
 	call.instantiate();
 #if TARGET_OS_IOS
 	if (!is_available()) {
-		return unavailable(call);
+		return native_unavailable(call);
 	}
 	if (!unit(p_metric) || !interval(p_start, p_end) || !Math::is_finite(p_value) || p_value < 0 || (p_metric == STEPS && Math::floor(p_value) != p_value)) {
 		call->finish(sensor_failure("invalid_sample", "Supply a valid interval and a non-negative quantity. Steps must be whole."));
@@ -259,16 +273,16 @@ Signal HealthKit::save_quantity(Metric p_metric, double p_value, double p_start,
 	}
 	return call->signal();
 #else
-	return unavailable(call);
+	return native_unavailable(call);
 #endif
 }
 
-Signal HealthKit::save_workout(Activity p_activity, double p_start, double p_end) {
+Signal NativeHealthKit::save_workout(Activity p_activity, double p_start, double p_end) {
 	Ref<AppleSensorCall> call;
 	call.instantiate();
 #if TARGET_OS_IOS
 	if (!is_available()) {
-		return unavailable(call);
+		return native_unavailable(call);
 	}
 	if (!interval(p_start, p_end) || (p_activity != RUNNING && p_activity != WALKING && p_activity != CYCLING)) {
 		call->finish(sensor_failure("invalid_sample", "Choose a running, walking or cycling workout and a valid interval."));
@@ -297,11 +311,11 @@ Signal HealthKit::save_workout(Activity p_activity, double p_start, double p_end
 	}
 	return call->signal();
 #else
-	return unavailable(call);
+	return native_unavailable(call);
 #endif
 }
 
-Error HealthKit::start_observing(Metric p_metric) {
+Error NativeHealthKit::start_observing(Metric p_metric) {
 #if TARGET_OS_IOS
 	if (!is_available() || !sample_type(p_metric)) {
 		return ERR_UNAVAILABLE;
@@ -325,7 +339,7 @@ Error HealthKit::start_observing(Metric p_metric) {
 #endif
 }
 
-void HealthKit::stop_observing(Metric p_metric) {
+void NativeHealthKit::stop_observing(Metric p_metric) {
 #if TARGET_OS_IOS
 	HKObserverQuery *query = observers[@((int)p_metric)];
 	if (query) {
@@ -333,29 +347,4 @@ void HealthKit::stop_observing(Metric p_metric) {
 		[observers removeObjectForKey:@((int)p_metric)];
 	}
 #endif
-}
-
-void HealthKit::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("is_supported"), &HealthKit::is_supported);
-	ClassDB::bind_method(D_METHOD("is_available"), &HealthKit::is_available);
-	ClassDB::bind_method(D_METHOD("request_authorization", "read_metrics", "write_metrics"), &HealthKit::request_authorization, DEFVAL(0));
-	ClassDB::bind_method(D_METHOD("get_write_status", "metric"), &HealthKit::get_write_status);
-	ClassDB::bind_method(D_METHOD("get_samples", "metric", "start", "end", "limit"), &HealthKit::get_samples, DEFVAL(100));
-	ClassDB::bind_method(D_METHOD("get_total", "metric", "start", "end"), &HealthKit::get_total);
-	ClassDB::bind_method(D_METHOD("save_quantity", "metric", "value", "start", "end"), &HealthKit::save_quantity);
-	ClassDB::bind_method(D_METHOD("save_workout", "activity", "start", "end"), &HealthKit::save_workout);
-	ClassDB::bind_method(D_METHOD("start_observing", "metric"), &HealthKit::start_observing);
-	ClassDB::bind_method(D_METHOD("stop_observing", "metric"), &HealthKit::stop_observing);
-	ADD_SIGNAL(MethodInfo("samples_changed", PropertyInfo(Variant::INT, "metric"), PropertyInfo(Variant::DICTIONARY, "result")));
-	BIND_ENUM_CONSTANT(CYCLING);
-	BIND_ENUM_CONSTANT(RUNNING);
-	BIND_ENUM_CONSTANT(WALKING);
-	BIND_ENUM_CONSTANT(STEPS);
-	BIND_ENUM_CONSTANT(WALKING_RUNNING_DISTANCE);
-	BIND_ENUM_CONSTANT(ACTIVE_ENERGY);
-	BIND_ENUM_CONSTANT(WORKOUTS);
-	BIND_ENUM_CONSTANT(WRITE_UNAVAILABLE);
-	BIND_ENUM_CONSTANT(WRITE_UNDETERMINED);
-	BIND_ENUM_CONSTANT(WRITE_DENIED);
-	BIND_ENUM_CONSTANT(WRITE_AUTHORIZED);
 }

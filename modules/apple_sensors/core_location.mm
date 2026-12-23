@@ -111,14 +111,33 @@ bool authorised(CoreLocation::Authorization p_state) {
 
 } // namespace
 
-CoreLocation::CoreLocation() {
-	GLOBAL_DEF_BASIC(PropertyInfo(Variant::BOOL, "location/enabled"), false);
-	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "location/background_enabled"), false);
-	GLOBAL_DEF(PropertyInfo(Variant::STRING, "location/usage_description"), "");
-	GLOBAL_DEF(PropertyInfo(Variant::STRING, "location/background_description"), "");
+class NativeCoreLocation final : public CoreLocation {
+public:
+	~NativeCoreLocation() override;
+	bool is_available() const override;
+	bool supports_updates() const override;
+	bool supports_heading() const override;
+	bool supports_regions() const override;
+	bool supports_significant_changes() const override;
+	Authorization get_authorization() const override;
+	bool is_accuracy_reduced() const override;
+	Error request_authorization(bool p_always) override;
+	Signal request_location(double p_accuracy) override;
+	Error start_updates(double p_accuracy, bool p_background) override;
+	Error start_heading() override;
+	Error start_significant_changes() override;
+	Error monitor_region(const String &p_id, double p_latitude, double p_longitude, double p_radius) override;
+	Error remove_region(const String &p_id) override;
+	void stop_updates() override;
+};
+
+// The embedded exporter selects this archive member with -u. Keep the
+// always-linked script bindings free of native framework references.
+extern "C" __attribute__((constructor)) void purr_link_core_location() {
+	CoreLocation::create_native = []() -> CoreLocation * { return memnew(NativeCoreLocation); };
 }
 
-CoreLocation::~CoreLocation() {
+NativeCoreLocation::~NativeCoreLocation() {
 	if (manager) {
 		stop_updates();
 		manager.delegate = nil;
@@ -127,7 +146,7 @@ CoreLocation::~CoreLocation() {
 	}
 }
 
-bool CoreLocation::is_available() const {
+bool NativeCoreLocation::is_available() const {
 	if (!NSThread.isMainThread || !bool(GLOBAL_GET("location/enabled"))) {
 		return false;
 	}
@@ -138,7 +157,7 @@ bool CoreLocation::is_available() const {
 #endif
 }
 
-CoreLocation::Authorization CoreLocation::get_authorization() const {
+CoreLocation::Authorization NativeCoreLocation::get_authorization() const {
 	if (!is_available()) {
 		return AUTHORIZATION_UNAVAILABLE;
 	}
@@ -162,11 +181,11 @@ CoreLocation::Authorization CoreLocation::get_authorization() const {
 	}
 }
 
-bool CoreLocation::is_accuracy_reduced() const {
+bool NativeCoreLocation::is_accuracy_reduced() const {
 	return get_authorization() != AUTHORIZATION_UNAVAILABLE && manager.accuracyAuthorization == CLAccuracyAuthorizationReducedAccuracy;
 }
 
-Error CoreLocation::request_authorization(bool p_always) {
+Error NativeCoreLocation::request_authorization(bool p_always) {
 	const Authorization state = get_authorization();
 	if (state == AUTHORIZATION_UNAVAILABLE) {
 		return ERR_UNCONFIGURED;
@@ -194,7 +213,7 @@ Error CoreLocation::request_authorization(bool p_always) {
 	return OK;
 }
 
-Signal CoreLocation::request_location(double p_accuracy) {
+Signal NativeCoreLocation::request_location(double p_accuracy) {
 	Ref<AppleSensorCall> call;
 	call.instantiate();
 	const Authorization state = get_authorization();
@@ -222,11 +241,11 @@ Signal CoreLocation::request_location(double p_accuracy) {
 	return call->signal();
 }
 
-bool CoreLocation::supports_updates() const {
+bool NativeCoreLocation::supports_updates() const {
 	return !TARGET_OS_TV;
 }
 
-bool CoreLocation::supports_heading() const {
+bool NativeCoreLocation::supports_heading() const {
 #if TARGET_OS_IOS
 	return CLLocationManager.headingAvailable;
 #else
@@ -234,7 +253,7 @@ bool CoreLocation::supports_heading() const {
 #endif
 }
 
-bool CoreLocation::supports_regions() const {
+bool NativeCoreLocation::supports_regions() const {
 #if !TARGET_OS_TV && !TARGET_OS_VISION
 	return [CLLocationManager isMonitoringAvailableForClass:CLCircularRegion.class];
 #else
@@ -242,7 +261,7 @@ bool CoreLocation::supports_regions() const {
 #endif
 }
 
-bool CoreLocation::supports_significant_changes() const {
+bool NativeCoreLocation::supports_significant_changes() const {
 #if !TARGET_OS_TV && !TARGET_OS_VISION
 	return CLLocationManager.significantLocationChangeMonitoringAvailable;
 #else
@@ -250,7 +269,7 @@ bool CoreLocation::supports_significant_changes() const {
 #endif
 }
 
-Error CoreLocation::start_updates(double p_accuracy, bool p_background) {
+Error NativeCoreLocation::start_updates(double p_accuracy, bool p_background) {
 #if TARGET_OS_TV
 	return ERR_UNAVAILABLE;
 #else
@@ -280,7 +299,7 @@ Error CoreLocation::start_updates(double p_accuracy, bool p_background) {
 #endif
 }
 
-Error CoreLocation::start_heading() {
+Error NativeCoreLocation::start_heading() {
 #if TARGET_OS_IOS
 	if (!supports_heading()) {
 		return ERR_UNAVAILABLE;
@@ -295,7 +314,7 @@ Error CoreLocation::start_heading() {
 #endif
 }
 
-Error CoreLocation::start_significant_changes() {
+Error NativeCoreLocation::start_significant_changes() {
 #if !TARGET_OS_TV && !TARGET_OS_VISION
 	if (!supports_significant_changes()) {
 		return ERR_UNAVAILABLE;
@@ -314,7 +333,7 @@ Error CoreLocation::start_significant_changes() {
 #endif
 }
 
-Error CoreLocation::monitor_region(const String &p_id, double p_latitude, double p_longitude, double p_radius) {
+Error NativeCoreLocation::monitor_region(const String &p_id, double p_latitude, double p_longitude, double p_radius) {
 #if !TARGET_OS_TV && !TARGET_OS_VISION
 	if (!supports_regions()) {
 		return ERR_UNAVAILABLE;
@@ -334,7 +353,7 @@ Error CoreLocation::monitor_region(const String &p_id, double p_latitude, double
 #endif
 }
 
-Error CoreLocation::remove_region(const String &p_id) {
+Error NativeCoreLocation::remove_region(const String &p_id) {
 #if !TARGET_OS_TV && !TARGET_OS_VISION
 	if (get_authorization() == AUTHORIZATION_UNAVAILABLE) {
 		return ERR_UNCONFIGURED;
@@ -352,7 +371,7 @@ Error CoreLocation::remove_region(const String &p_id) {
 #endif
 }
 
-void CoreLocation::stop_updates() {
+void NativeCoreLocation::stop_updates() {
 	if (!listener || !NSThread.isMainThread) {
 		return;
 	}
@@ -369,33 +388,4 @@ void CoreLocation::stop_updates() {
 	if (listener->pending.is_valid()) {
 		[listener finishRequest:sensor_failure("cancelled", "Location request cancelled.")];
 	}
-}
-
-void CoreLocation::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("is_available"), &CoreLocation::is_available);
-	ClassDB::bind_method(D_METHOD("supports_updates"), &CoreLocation::supports_updates);
-	ClassDB::bind_method(D_METHOD("supports_heading"), &CoreLocation::supports_heading);
-	ClassDB::bind_method(D_METHOD("supports_significant_changes"), &CoreLocation::supports_significant_changes);
-	ClassDB::bind_method(D_METHOD("supports_regions"), &CoreLocation::supports_regions);
-	ClassDB::bind_method(D_METHOD("get_authorization"), &CoreLocation::get_authorization);
-	ClassDB::bind_method(D_METHOD("is_accuracy_reduced"), &CoreLocation::is_accuracy_reduced);
-	ClassDB::bind_method(D_METHOD("request_authorization", "always"), &CoreLocation::request_authorization, DEFVAL(false));
-	ClassDB::bind_method(D_METHOD("request_location", "accuracy"), &CoreLocation::request_location, DEFVAL(100.0));
-	ClassDB::bind_method(D_METHOD("start_updates", "accuracy", "background"), &CoreLocation::start_updates, DEFVAL(100.0), DEFVAL(false));
-	ClassDB::bind_method(D_METHOD("start_heading"), &CoreLocation::start_heading);
-	ClassDB::bind_method(D_METHOD("start_significant_changes"), &CoreLocation::start_significant_changes);
-	ClassDB::bind_method(D_METHOD("monitor_region", "id", "latitude", "longitude", "radius"), &CoreLocation::monitor_region);
-	ClassDB::bind_method(D_METHOD("remove_region", "id"), &CoreLocation::remove_region);
-	ClassDB::bind_method(D_METHOD("stop_updates"), &CoreLocation::stop_updates);
-	ADD_SIGNAL(MethodInfo("authorization_changed"));
-	ADD_SIGNAL(MethodInfo("location_updated", PropertyInfo(Variant::DICTIONARY, "sample")));
-	ADD_SIGNAL(MethodInfo("heading_updated", PropertyInfo(Variant::FLOAT, "magnetic"), PropertyInfo(Variant::FLOAT, "true_heading"), PropertyInfo(Variant::FLOAT, "accuracy")));
-	ADD_SIGNAL(MethodInfo("region_changed", PropertyInfo(Variant::STRING, "id"), PropertyInfo(Variant::BOOL, "inside")));
-	ADD_SIGNAL(MethodInfo("failed", PropertyInfo(Variant::DICTIONARY, "result")));
-	BIND_ENUM_CONSTANT(AUTHORIZATION_UNDETERMINED);
-	BIND_ENUM_CONSTANT(AUTHORIZATION_RESTRICTED);
-	BIND_ENUM_CONSTANT(AUTHORIZATION_DENIED);
-	BIND_ENUM_CONSTANT(AUTHORIZATION_ALWAYS);
-	BIND_ENUM_CONSTANT(AUTHORIZATION_WHEN_IN_USE);
-	BIND_ENUM_CONSTANT(AUTHORIZATION_UNAVAILABLE);
 }
