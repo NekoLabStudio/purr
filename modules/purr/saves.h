@@ -16,6 +16,7 @@ protected:
 public:
 	static Saves *get_singleton() { return singleton; }
 
+	Dictionary read_device_slot(const String &p_slot, bool p_signed_out) const;
 	bool remove(const String &p_slot);
 	Dictionary get_slot_info(const String &p_slot) const;
 	bool save(const String &p_slot, const Variant &p_data, const Dictionary &p_summary = Dictionary());

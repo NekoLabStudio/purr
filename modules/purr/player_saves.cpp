@@ -89,7 +89,23 @@ void PlayerSaves::resolve_conflict(const String &p_slot, bool p_keep_local) {
 	Purr::get_singleton()->resolve(prefix + p_slot, p_keep_local);
 }
 
+Dictionary PlayerSaves::get_device_import(const String &p_id, const String &p_source) const {
+	if (!current() || prefix != "m-") {
+		Dictionary result;
+		result["ok"] = false;
+		result["error"] = "invalid_player";
+		return result;
+	}
+	return Purr::get_singleton()->device_import(p_id, p_source, false, String(), false);
+}
+
+bool PlayerSaves::record_device_import(const String &p_id, const String &p_source, const String &p_revision, bool p_claim) {
+	return current() && prefix == "m-" && bool(Purr::get_singleton()->device_import(p_id, p_source, true, p_revision, p_claim)["ok"]);
+}
+
 void PlayerSaves::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_device_import", "id", "source"), &PlayerSaves::get_device_import);
+	ClassDB::bind_method(D_METHOD("record_device_import", "id", "source", "revision", "claim"), &PlayerSaves::record_device_import);
 	ClassDB::bind_method(D_METHOD("remove", "slot"), &PlayerSaves::remove);
 	ClassDB::bind_method(D_METHOD("get_slot_info", "slot"), &PlayerSaves::get_slot_info);
 	ClassDB::bind_method(D_METHOD("get_backend"), &PlayerSaves::get_backend);

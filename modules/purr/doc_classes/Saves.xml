@@ -67,6 +67,14 @@
 				Reads [param slot] immediately, returning [code]null[/code] if absent. Check [method Saves.is_ready] before treating a missing save as a new game.
 			</description>
 		</method>
+		<method name="read_device_slot" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="slot" type="String" />
+			<param index="1" name="signed_out" type="bool" default="false" />
+			<description>
+				Reads a primary player slot from the local backend, or the configured iCloud container's signed-out cache when [param signed_out] is true. Does not select a player or start sync. Returns [code]ok[/code] and [code]found[/code]. Present records include [code]revision[/code], [code]deleted[/code] and [code]data[/code]. On failure returns [code]ok = false[/code] with [code]error[/code] set to [code]invalid_slot[/code], [code]unavailable[/code] or [code]unreadable[/code]. These device records have no verified cloud owner. Confirm ownership before importing.
+			</description>
+		</method>
 		<method name="remove">
 			<return type="bool" />
 			<param index="0" name="slot" type="String" />
