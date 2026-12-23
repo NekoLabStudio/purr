@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Wed, 23 Dec 2026 19:44:32 +0000
+Subject: [PATCH] iOS: compile Icon Composer packages as app icons
+
+The PNG exporter flattens the icon and Xcode treats extra resources as plain files. Give the optional package the app icon name and Icon Composer file type so the asset compiler can generate all appearances.
+---
+ .../editor_export_platform_apple_embedded.cpp | 46 +++++++++++++------
+ .../doc_classes/EditorExportPlatformIOS.xml   |  3 ++
+ godot/platform/ios/export/export_plugin.cpp   |  1 +
+ 3 files changed, 36 insertions(+), 14 deletions(-)
+
+diff --git a/godot/editor/export/editor_export_platform_apple_embedded.cpp b/godot/editor/export/editor_export_platform_apple_embedded.cpp
+index 33291af3..a19c7ee3 100644
+--- a/godot/editor/export/editor_export_platform_apple_embedded.cpp
++++ b/godot/editor/export/editor_export_platform_apple_embedded.cpp
+@@ -1189,6 +1189,8 @@ void EditorExportPlatformAppleEmbedded::_add_assets_to_project(const String &p_o
+ 			}
+ 
+ 			type = "wrapper.xcframework";
++		} else if (asset.exported_path.ends_with(".icon")) {
++			type = "folder.iconcomposer.icon";
+ 		} else if (asset.exported_path.ends_with(".dylib")) {
+ 			type = "compiled.mach-o.dylib";
+ 		} else if (asset.exported_path.ends_with(".a")) {
+@@ -1827,7 +1829,7 @@ Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<Editor
+ 					for (String n = da->get_next(); !n.is_empty(); n = da->get_next()) {
+ 						if (!n.begins_with(".")) { // Ignore ".", ".." and hidden files.
+ 							if (da->current_is_dir()) {
+-								if (n == "dylibs" || n == "Images.xcassets" || n.ends_with(".lproj") || n == "godot-publish-dotnet" || n.ends_with(".xcframework") || n.ends_with(".framework")) {
++								if (n == "dylibs" || n == "Images.xcassets" || n == "AppIcon.icon" || n.ends_with(".lproj") || n == "godot-publish-dotnet" || n.ends_with(".xcframework") || n.ends_with(".framework")) {
+ 									expected_files++;
+ 								}
+ 							} else {
+@@ -2171,20 +2173,36 @@ Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<Editor
+ 		}
+ 	}
+ 
+-	String iconset_dir = binary_dir + "/Images.xcassets/" + _get_iconset_dir_name() + "/";
+-	err = OK;
+-	if (!tmp_app_path->dir_exists(iconset_dir)) {
+-		err = tmp_app_path->make_dir_recursive(iconset_dir);
+-	}
+-	if (err != OK) {
+-		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not create a directory at path \"%s\"."), iconset_dir));
+-		return err;
+-	}
++	const String composer = get_platform_name() == "ios" ? String(p_preset->get("application/liquid_glass_icon")) : String();
++	if (!composer.is_empty()) {
++		// Compile the package as a resource with the target's existing AppIcon name.
++		const String source = ProjectSettings::get_singleton()->globalize_path(composer).trim_suffix("/");
++		if (!source.ends_with(".icon") || !FileAccess::exists(source.path_join("icon.json"))) {
++			add_message(EXPORT_MESSAGE_ERROR, TTR("Export Icons"), TTR("Select an Icon Composer .icon directory containing icon.json."));
++			return ERR_FILE_NOT_FOUND;
++		}
++		err = tmp_app_path->copy_dir(source, binary_dir.path_join("AppIcon.icon"));
++		if (err != OK) {
++			add_message(EXPORT_MESSAGE_ERROR, TTR("Export Icons"), TTR("Could not copy the Icon Composer package."));
++			return err;
++		}
++		assets.push_back({ binary_name.path_join("AppIcon.icon"), false, false });
++	} else {
++		String iconset_dir = binary_dir + "/Images.xcassets/" + _get_iconset_dir_name() + "/";
++		err = OK;
++		if (!tmp_app_path->dir_exists(iconset_dir)) {
++			err = tmp_app_path->make_dir_recursive(iconset_dir);
++		}
++		if (err != OK) {
++			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not create a directory at path \"%s\"."), iconset_dir));
++			return err;
++		}
+ 
+-	err = _export_icons(p_preset, iconset_dir);
+-	if (err != OK) {
+-		// Message is supplied by the subroutine method.
+-		return err;
++		err = _export_icons(p_preset, iconset_dir);
++		if (err != OK) {
++			// Message is supplied by the subroutine method.
++			return err;
++		}
+ 	}
+ 
+ 	{
+diff --git a/godot/platform/ios/doc_classes/EditorExportPlatformIOS.xml b/godot/platform/ios/doc_classes/EditorExportPlatformIOS.xml
+index 4e315ee0..e2316380 100644
+--- a/godot/platform/ios/doc_classes/EditorExportPlatformIOS.xml
++++ b/godot/platform/ios/doc_classes/EditorExportPlatformIOS.xml
+@@ -44,6 +44,9 @@
+ 		<member name="application/icon_interpolation" type="int" setter="" getter="">
+ 			Interpolation method used to resize application icon.
+ 		</member>
++		<member name="application/liquid_glass_icon" type="String" setter="" getter="">
++			Optional Icon Composer [code].icon[/code] directory containing [code]icon.json[/code]. Xcode 26 or later compiles it as AppIcon for iPhone and iPad, including images for older systems. Leave empty to generate the PNG app icon set.
++		</member>
+ 		<member name="application/min_ios_version" type="String" setter="" getter="">
+ 			Minimum version of iOS required for this application to run in the [code]major.minor.patch[/code] or [code]major.minor[/code] format, can only contain numeric characters ([code]0-9[/code]) and periods ([code].[/code]).
+ 		</member>
+diff --git a/godot/platform/ios/export/export_plugin.cpp b/godot/platform/ios/export/export_plugin.cpp
+index 077aeed4..8f4a1307 100644
+--- a/godot/platform/ios/export/export_plugin.cpp
++++ b/godot/platform/ios/export/export_plugin.cpp
+@@ -55,6 +55,7 @@ EditorExportPlatformIOS::~EditorExportPlatformIOS() {
+ 
+ void EditorExportPlatformIOS::get_export_options(List<ExportOption> *r_options) const {
+ 	EditorExportPlatformAppleEmbedded::get_export_options(r_options);
++	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/liquid_glass_icon", PROPERTY_HINT_DIR), ""));
+ 
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "application/targeted_device_family", PROPERTY_HINT_ENUM, "iPhone,iPad,iPhone & iPad"), 2));
+ 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/min_ios_version"), get_minimum_deployment_target()));
+-- 
+2.54.0 (Apple Git-157)
+

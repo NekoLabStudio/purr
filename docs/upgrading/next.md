@@ -7,6 +7,8 @@ together when the version is tagged.
 
 ## What's new
 
+- Rebuild Apple templates alongside the editor. iOS and tvOS exports now link native location and health handlers only when enabled. iOS accepts Icon Composer packages and tvOS preserves proportions when fitting square icons.
+
 - [PlayFab](../platforms/playfab.md) adds sign-in, linked accounts, remote configuration, statistics, leaderboards, friends, inventory, CloudScript, telemetry, lobbies, matchmaking and server requests. Select `playfab` explicitly for small cloud saves. The Windows x86_64 editor and templates include Purr’s Party adapter. To use networking and chat, supply Microsoft’s `PartyWin.dll` and enable `platforms/playfab_party`.
 
 - Re-export games with the updated editor if Steamworks or Epic Online Services libraries were missing. The editor now packages the selected desktop libraries and embeds Epic's iOS framework. For EOS on Android, install the updated Android templates and regenerate the Gradle project after backing up customisations. Set `epic_online_services/client_id` for the login URL scheme.

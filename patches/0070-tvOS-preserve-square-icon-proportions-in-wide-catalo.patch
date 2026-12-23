@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivo Nunes <ivo@nunes.uk>
+Date: Wed, 23 Dec 2026 19:44:32 +0000
+Subject: [PATCH] tvOS: preserve square icon proportions in wide catalog slots
+
+The project icon fallback stretches a square into rectangular app icons and Top Shelf banners. Fit by height and extend the edges, leaving explicit brand assets unchanged.
+---
+ godot/platform/tvos/export/export_plugin.cpp | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/godot/platform/tvos/export/export_plugin.cpp b/godot/platform/tvos/export/export_plugin.cpp
+index 7ffec1b4..69090670 100644
+--- a/godot/platform/tvos/export/export_plugin.cpp
++++ b/godot/platform/tvos/export/export_plugin.cpp
+@@ -261,6 +261,21 @@ Error EditorExportPlatformTVOS::_export_icons(const Ref<EditorExportPreset> &p_p
+ 			add_message(EXPORT_MESSAGE_ERROR, TTR("Export Icons"), vformat(TTR("Invalid icon (%s): '%s'."), p_key, p_icon_path));
+ 			return ERR_UNCONFIGURED;
+ 		}
++		// The generic project icon is usually square. Fit it into the wide
++		// catalog slot and extend the edge colours into the unused space.
++		if (!p_warn_on_resize && p_force_opaque && img->get_width() * p_height < img->get_height() * p_width) {
++			const int width = MAX(1, int(Math::round(double(img->get_width()) * p_height / img->get_height())));
++			const int left = (p_width - width) / 2;
++			img->convert(Image::FORMAT_RGBA8);
++			img->resize(width, p_height, interpolation);
++			Ref<Image> wide = Image::create_empty(p_width, p_height, false, Image::FORMAT_RGBA8);
++			wide->blit_rect(img, Rect2i(0, 0, width, p_height), Point2i(left, 0));
++			for (int y = 0; y < p_height; y++) {
++				wide->fill_rect(Rect2i(0, y, left, 1), img->get_pixel(0, y));
++				wide->fill_rect(Rect2i(left + width, y, p_width - left - width, 1), img->get_pixel(width - 1, y));
++			}
++			img = wide;
++		}
+ 		if (p_force_opaque && img->detect_alpha() != Image::ALPHA_NONE) {
+ 			if (p_warn_on_resize) {
+ 				add_message(EXPORT_MESSAGE_WARNING, TTR("Export Icons"), vformat(TTR("Icon (%s) must be opaque."), p_key));
+-- 
+2.54.0 (Apple Git-157)
+

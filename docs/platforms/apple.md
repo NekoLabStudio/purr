@@ -203,6 +203,10 @@ For opt-in diagnostics connect DeviceStatus.report_received, check supports_repo
 
 Both services are disabled initially. Use `samples/apple_sensors` on a test device. Enable only the data types needed for the feature. Explain the purpose before requesting access and provide gameplay paths for declined or unavailable data. Keep sensitive information out of analytics, push payloads, widgets and shared records.
 
+Set health and location options before exporting. On iOS and tvOS, disabled integrations retain their script bindings but omit the native permission handlers from the linked app. Re-export after changing these options. Use matching editor and template builds.
+
+For iOS, set `application/liquid_glass_icon` to an Icon Composer .icon directory containing icon.json and its assets. Use Xcode 26 or later. Leave the field empty for PNG icons. On tvOS the default wide image preserves the project icon’s proportions by extending its edge pixels. Use dedicated layers for custom framing.
+
 - On iPhone and iPad enable `health/enabled`, provide `health/read_description` and enable HealthKit for the signed app. Writing also requires `health/write_enabled` and `health/write_description`. [HealthKit](../reference/HealthKit.md) observes changes while running. An empty query cannot establish whether read access was granted.
 - Set `location/enabled` and `location/usage_description` for [CoreLocation](../reference/CoreLocation.md). On iPhone and iPad background access requires `location/background_enabled`, `location/background_description` and an explicit request. Check reduced accuracy, revocation, sensor availability and timeouts. On TV use one-shot requests. Do not depend on events replaying before the manager is created.
 
