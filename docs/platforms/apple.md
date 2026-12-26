@@ -6,6 +6,12 @@ Use a unique bundle identifier and choose a deployment target in the export pres
 
 On macOS the engine targets 11 on Intel and 13 on Apple Silicon. The iOS and iPadOS templates target 15, and Apple TV targets 26. Check each class for later feature requirements. Test availability before presenting a button and handle the result of every request. Avoid treating a failed check as an empty account. See [Apple TV](apple-tv.md) for the storage and user model.
 
+## Signing Xcode projects
+
+For automatic signing on iOS, tvOS and visionOS, set **App Store Team ID** and leave the signing identities and provisioning profiles empty. Xcode uses **Apple Development** to sign the build, including Release. Choose distribution when exporting the archive.
+
+For manual signing, set a profile UUID or specifier for the corresponding configuration. A Release profile defaults to **Apple Distribution**. An explicit identity takes precedence. Release builds read `GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_RELEASE` independently of the Debug override.
+
 ## Game Center
 
 Enable Game Center in App Store Connect and in the export preset under Entitlements > Game Center (Codesign > Entitlements on macOS). Use the same bundle ID and a provisioning profile that includes the entitlement. Create an achievement and a leaderboard in App Store Connect. Replace the examples below with their identifiers.
@@ -202,6 +208,10 @@ For opt-in diagnostics connect DeviceStatus.report_received, check supports_repo
 ## Health and location
 
 Both services are disabled initially. Use `samples/apple_sensors` on a test device. Enable only the data types needed for the feature. Explain the purpose before requesting access and provide gameplay paths for declined or unavailable data. Keep sensitive information out of analytics, push payloads, widgets and shared records.
+
+Set health and location options before exporting. On iOS and tvOS, disabled integrations retain their script bindings but omit the native permission handlers from the linked app. Re-export after changing these options. Use matching editor and template builds.
+
+For iOS, set `application/liquid_glass_icon` to an Icon Composer .icon directory containing icon.json and its assets. Use Xcode 26 or later. Leave the field empty for PNG icons. On tvOS the default wide image preserves the project icon’s proportions by extending its edge pixels. Use dedicated layers for custom framing.
 
 - On iPhone and iPad enable `health/enabled`, provide `health/read_description` and enable HealthKit for the signed app. Writing also requires `health/write_enabled` and `health/write_description`. [HealthKit](../reference/HealthKit.md) observes changes while running. An empty query cannot establish whether read access was granted.
 - Set `location/enabled` and `location/usage_description` for [CoreLocation](../reference/CoreLocation.md). On iPhone and iPad background access requires `location/background_enabled`, `location/background_description` and an explicit request. Check reduced accuracy, revocation, sensor availability and timeouts. On TV use one-shot requests. Do not depend on events replaying before the manager is created.

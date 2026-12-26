@@ -74,7 +74,12 @@ PlayerSaves::Backend Saves::get_backend() const {
 	return saves.is_valid() ? saves->get_backend() : PlayerSaves::BACKEND_LOCAL;
 }
 
+Dictionary Saves::read_device_slot(const String &p_slot, bool p_signed_out) const {
+	return Purr::read_device_slot(p_slot, p_signed_out);
+}
+
 void Saves::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("read_device_slot", "slot", "signed_out"), &Saves::read_device_slot, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("get_sync_status"), &Saves::get_sync_status);
 	ClassDB::bind_method(D_METHOD("remove", "slot"), &Saves::remove);
 	ClassDB::bind_method(D_METHOD("get_slot_info", "slot"), &Saves::get_slot_info);

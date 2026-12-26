@@ -64,6 +64,8 @@ public:
 	bool is_ready() const { return restored; }
 	bool has_pending() const;
 	PlayerSaves::Backend backend() const;
+	Dictionary device_import(const String &p_id, const String &p_source, bool p_write, const String &p_revision, bool p_claim);
+	static Dictionary read_device_slot(const String &p_slot, bool p_signed_out);
 	Dictionary read(const String &p_key) const;
 	bool save(const String &p_key, const Variant &p_value, const Dictionary &p_summary, bool p_deleted = false);
 	Dictionary slot_info(const String &p_key) const;

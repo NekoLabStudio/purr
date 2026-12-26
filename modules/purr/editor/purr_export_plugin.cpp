@@ -662,8 +662,13 @@ void PurrExportPlugin::_export_begin(const HashSet<String> &p_features, bool p_d
 		}
 	}
 	if (p_features.has("ios") || p_features.has("tvos") || p_features.has("visionos")) {
-		if (p_features.has("ios")) {
+		const Ref<EditorExportPreset> preset = get_export_preset();
+		if (p_features.has("ios") && uses_service(preset, "health/enabled")) {
 			add_apple_embedded_platform_framework("HealthKit.framework");
+			add_apple_embedded_platform_linker_flags("-Wl,-u,_purr_link_health_kit");
+		}
+		if (uses_service(preset, "location/enabled")) {
+			add_apple_embedded_platform_linker_flags("-Wl,-u,_purr_link_core_location");
 		}
 		if (!p_features.has("tvos")) {
 			add_apple_embedded_platform_framework("MetricKit.framework");

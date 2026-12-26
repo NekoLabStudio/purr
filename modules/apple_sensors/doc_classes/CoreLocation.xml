@@ -5,6 +5,7 @@
 	</brief_description>
 	<description>
 		Enable [code]location/enabled[/code] and set [code]location/usage_description[/code] before export. Request consent only in response to a user action. Use on the main thread. Check [method get_authorization] before starting. Apple TV supports individual readings only. Avoid logging or retaining location data.
+		On iOS and tvOS, enable this integration before export. Disabled exports keep the API available to scripts without linking the native permission handler.
 	</description>
 	<tutorials>
 	</tutorials>

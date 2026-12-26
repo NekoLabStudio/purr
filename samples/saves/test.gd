@@ -167,6 +167,13 @@ func run() -> void:
 	clear_cache()
 	Saves.sync()
 	check(await Saves.sync_finished and Saves.is_ready(), "silent sign-in and empty cloud")
+	var original_player = LocalPlayers.player.saves
+	var import_id := Crypto.new().generate_random_bytes(12).hex_encode()
+	check(not original_player.get_device_import(import_id, "slot").claimed, "device import starts unbound")
+	check(original_player.record_device_import(import_id, "slot", "", true), "claim before importing")
+	check(original_player.get_device_import(import_id, "slot").revision == "", "interrupted import remains retryable")
+	check(original_player.record_device_import(import_id, "slot", "v1", true), "complete import")
+	check(original_player.get_device_import(import_id, "slot").revision == "v1", "receipt survives retry")
 	check(Saves.get_sync_status().ready and Saves.get_sync_status().error.is_empty(), "sync status after empty restore")
 	check(Saves.save("delete", PackedByteArray([1, 2, 3])) and await Saves.sync_finished, "save binary before deletion")
 	var previous: Dictionary = cloud.files["purr_m-delete"].duplicate(true)
@@ -227,6 +234,8 @@ func run() -> void:
 	cloud.finished.emit(cloud.delayed_id, {"ok": true, "player_id": cloud.account})
 	await switch_player
 	Options.changed.disconnect(on_option)
+	check(not original_player.record_device_import(import_id, "slot", "v2", true), "stale import rejected")
+	check(not LocalPlayers.player.saves.record_device_import(import_id, "slot", "v2", true), "another account cannot claim the same data")
 	check(autosaves == [false] and not Saves.has("old-progress"), "reject autosaves triggered by restoring another player's options")
 	check(choices.size() == 1 and choices[0].error == "account_changed" and cloud.resolutions.is_empty(), "a snapshot choice cannot follow a different player")
 	check(identity_events == ["player", "auth"], "notify the game before sign-in returns or an autosave can run")

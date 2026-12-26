@@ -13,9 +13,11 @@ root = Path(__file__).resolve().parents[3]
 source = Path("godot/misc/dist/apple_embedded_xcode")
 
 
-def check(folder, platform, family, device, minimum, mode, invalid=None, disabled=False):
+def check(folder, platform, family, device, minimum, mode, invalid=None, disabled=False, signing=None):
     suffix = platform.lower()
     name = f"Default{platform}" if disabled else invalid or f"Check{device}{mode}"
+    if signing:
+        name += signing
     directory = folder / name
     directory.mkdir()
     archive = directory / "template.zip"
@@ -67,7 +69,21 @@ entitlements/associated_domains=PackedStringArray("applinks:example.org")
             options.write_text(original.replace("org.example.check.processing", "org.example.check.refresh"))
         if invalid == "bonjour":
             options.write_text(original + 'application/additional_plist_content="<key>NSBonjourServices</key><array><string>_other._tcp</string></array>"\n')
-    env = os.environ.copy()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_")}
+    identity, style = "Apple Development", "Automatic"
+    if signing == "debug_uuid":
+        env["GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_DEBUG"] = "22222222-2222-2222-2222-222222222222"
+    elif signing == "profile":
+        with (project / "export_presets.cfg").open("a") as options:
+            options.write('application/provisioning_profile_specifier_release="Example Profile"\n')
+        identity, style = "Apple Distribution", "Manual"
+    elif signing == "uuid":
+        env["GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_RELEASE"] = "11111111-1111-1111-1111-111111111111"
+        identity, style = "Apple Distribution", "Manual"
+    elif signing == "custom":
+        identity, style = "Apple Distribution: Example", "Manual"
+        with (project / "export_presets.cfg").open("a") as options:
+            options.write(f'application/code_sign_identity_release="{identity}"\n')
     if platform == "iOS" and mode == "release":
         # Exercise the framework copy and Xcode embedding without a private SDK.
         sdk = folder / "eos"
@@ -94,6 +110,15 @@ entitlements/associated_domains=PackedStringArray("applinks:example.org")
     assert run.returncode == 0, run.stdout
     app = directory / "Check"
     pbx = (directory / "Check.xcodeproj/project.pbxproj").read_text()
+    # Both the project and the app target carry Debug and Release identities.
+    assert pbx.count(f'CODE_SIGN_IDENTITY = "{identity}";') == (4 if identity == "Apple Development" else 2), name
+    if style == "Manual":
+        assert pbx.count('CODE_SIGN_IDENTITY = "Apple Development";') == 2, name
+    assert pbx.count(f'CODE_SIGN_STYLE = "{style}";') == (2 if not signing else 1), name
+    if signing in ("uuid", "debug_uuid"):
+        config = "DEBUG" if signing == "debug_uuid" else "RELEASE"
+        uuid = env["GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_" + config]
+        assert pbx.count(f'PROVISIONING_PROFILE = "{uuid}";') == 1, name
     if platform == "iOS" and mode == "release":
         copies = list(directory.rglob("EOSSDK.xcframework/ios-arm64/EOSSDK.framework/EOSSDK"))
         assert len(copies) == 1 and copies[0].read_bytes() == binary.read_bytes(), run.stdout
@@ -111,7 +136,7 @@ entitlements/associated_domains=PackedStringArray("applinks:example.org")
             assert grants.pop("com.apple.developer.user-management") == ["runs-as-current-user-with-user-independent-keychain"]
         assert not any(key.startswith(("com.apple.developer.", "aps-environment", "com.apple.security.application-groups")) for key in grants), grants
         assert not (directory / "Local.storekit").exists()
-        print("PASS default", platform, "export without optional permissions")
+        print("PASS", platform, "export without optional permissions, signing:", signing or "automatic")
         return
     assert info["NSGKFriendListUsageDescription"] and info["PurrGameCenter"]
     assert info["CKSharingSupported"]
@@ -209,3 +234,5 @@ background_description="Track routes during a walk."
     path.write_text(path.read_text().split("[apple]")[0])
     check(folder, "iOS", 0, 1, "15.0", "debug", disabled=True)
     check(folder, "tvOS", 0, 3, "26.0", "release", disabled=True)
+    for signing in ["profile", "uuid", "debug_uuid", "custom"]:
+        check(folder, "tvOS", 0, 3, "26.0", "release", disabled=True, signing=signing)

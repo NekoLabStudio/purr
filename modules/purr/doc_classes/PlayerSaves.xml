@@ -15,6 +15,14 @@
 				The selected store for this player. See [enum PlayerSaves.Backend].
 			</description>
 		</method>
+		<method name="get_device_import" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="source" type="String" />
+			<description>
+				Checks this device's import receipt for a stable game-defined identity and source. Requires the current primary player and a restored cloud account. Returns [code]ok[/code], [code]claimed[/code] and the last handled [code]revision[/code] or an empty string. Failure returns [code]ok = false[/code] with [code]error[/code] set to [code]other_account[/code], [code]invalid_player[/code], [code]invalid_import[/code], [code]unavailable[/code] or [code]unreadable[/code]. A missing receipt is not proof of ownership.
+			</description>
+		</method>
 		<method name="get_slot_info" qualifiers="const">
 			<return type="Dictionary" />
 			<param index="0" name="slot" type="String" />
@@ -47,6 +55,16 @@
 			<param index="0" name="slot" type="String" />
 			<description>
 				Reads [param slot] immediately, returning [code]null[/code] if absent. Check [method Saves.is_ready] before treating a missing save as a new game.
+			</description>
+		</method>
+		<method name="record_device_import">
+			<return type="bool" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="source" type="String" />
+			<param index="2" name="revision" type="String" />
+			<param index="3" name="claim" type="bool" />
+			<description>
+				With [param claim] set, binds [param id] to this cloud account on this device. Use an empty revision to claim before importing and a nonempty revision (up to 256 characters) after saving successfully. With [param claim] clear, records a skipped revision for only this account. Refuses a different owner, a stale player or a failed write. Does not transfer data or sync receipts.
 			</description>
 		</method>
 		<method name="remove">

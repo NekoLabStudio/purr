@@ -379,6 +379,94 @@ PackedStringArray Purr::keys() const {
 	return result;
 }
 
+// A device import must never put private account identifiers in a shared
+// save. Keep the claim in device storage, independent of backend sync.
+Dictionary Purr::device_import(const String &p_id, const String &p_source, bool p_write, const String &p_revision, bool p_claim) {
+	Dictionary result;
+	result["ok"] = false;
+	if (switching_account || !restored || !platform()) {
+		result["error"] = "unavailable";
+		return result;
+	}
+	if (p_id.is_empty() || p_source.is_empty() || p_revision.length() > 256) {
+		result["error"] = "invalid_import";
+		return result;
+	}
+	PurrSaveStore claims;
+	claims.setup("device_imports", true);
+	const String name = p_id.sha256_text() + ".claim";
+	Dictionary record;
+	if (claims.exists(name)) {
+		const PackedByteArray bytes = claims.read(name);
+		Variant value;
+		if (bytes.is_empty() || decode_variant(value, bytes.ptr(), bytes.size(), nullptr, false) != OK || value.get_type() != Variant::DICTIONARY) {
+			result["error"] = "unreadable";
+			return result;
+		}
+		record = value;
+	}
+	const String owner = account.sha256_text();
+	if (record.has("owner") && record["owner"] != owner) {
+		result["error"] = "other_account";
+		return result;
+	}
+	const String key = (owner + ":" + p_source).sha256_text();
+	if (p_write) {
+		if (p_claim) {
+			record["owner"] = owner;
+		}
+		if (!p_revision.is_empty()) {
+			record[key] = p_revision;
+		}
+		if (!claims.write(name, pack(record), false)) {
+			result["error"] = "write_failed";
+			return result;
+		}
+	}
+	result["ok"] = true;
+	result["claimed"] = record.has("owner");
+	result["revision"] = record.get(key, "");
+	return result;
+}
+
+// Migration is read-only. Never accept an account identifier or change the
+// active session. Include tvOS preference-backed data through the same store.
+Dictionary Purr::read_device_slot(const String &p_slot, bool p_signed_out) {
+	Dictionary result;
+	result["ok"] = false;
+	if (!PlayerSaves::is_valid_slot(p_slot) || p_slot == "purr_controls" || p_slot == "purr_options") {
+		result["error"] = "invalid_slot";
+		return result;
+	}
+	String owner = "local";
+	if (p_signed_out) {
+		Object *icloud = service("ICloud");
+		const String container = icloud ? String(icloud->call("get_container")) : String();
+		if (container.is_empty()) {
+			result["error"] = "unavailable";
+			return result;
+		}
+		owner = "icloud_" + container.sha256_text() + "_";
+	}
+	PurrSaveStore source;
+	source.setup(owner, !p_signed_out);
+	const String name = "m-" + p_slot + ".save";
+	const bool found = source.exists(name);
+	if (found) {
+		const Dictionary record = unpack(source.read(name));
+		if (record.is_empty()) {
+			result["error"] = "unreadable";
+			return result;
+		}
+		result["deleted"] = record.get("deleted", false);
+		result["revision"] = record["revision"];
+		result["data"] = record["data"];
+	}
+	result["found"] = found;
+	result["ok"] = true;
+	return result;
+}
+
 Dictionary Purr::read(const String &p_key) const {
 	return unpack(store.read(p_key + ".save"));
 }

@@ -5,6 +5,7 @@
 	</brief_description>
 	<description>
 		Available on supported iPhone and iPad devices. Enable [code]health/enabled[/code] and supply [code]health/read_description[/code]. Writing also requires [code]health/write_enabled[/code] and [code]health/write_description[/code]. Call on the main thread. All dates are Unix seconds. Await signals for [code]ok[/code] and on failure [code]error[/code] and [code]message[/code]. Never infer read permission from empty results. Keep health data out of logs, analytics and iCloud saves.
+		On iOS and tvOS, enable this integration before export. Disabled exports keep the API available to scripts without linking the native permission handler.
 	</description>
 	<tutorials>
 	</tutorials>

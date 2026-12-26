@@ -87,3 +87,11 @@ Inspect `Saves.get_slot_info("campaign")` for the revision, pending changes, con
 Use `Saves.get_sync_status()` for readiness, errors, conflict count, available local bytes and retry delay. iCloud retries transient failures on later sync passes with increasing delays, respecting longer server delays. A quota failure needs free space in the player's iCloud account. Disk space does not measure the iCloud quota or the TV preferences budget.
 
 Try `samples/cloud_saves` locally, then sign two exports with the same iCloud container. Advance once and wait for upload. Disconnect each device, advance to different levels, reconnect and compare the two summaries. Try both resolutions and an account change. The sample allows cached offline play and waits for restore when there is no cache.
+
+### Moving a device save to a cloud backend
+
+Use `Saves.read_device_slot("campaign")` to inspect a primary slot left by the local backend. Pass `true` as the second argument for the configured iCloud container's signed-out cache. This reads the platform store, including tvOS preferences, without changing players or contacting the service. No signed-in account can be selected by this method. Check `ok`, `found` and `deleted` before decoding `data`. Preserve unsupported data.
+
+Wait for the first restore before writing a cloud campaign. Confirm ownership of unbound data, compare revisions and recheck the player before saving. Keep the original until recovery is verified.
+
+Use the current primary player's `PlayerSaves.get_device_import(id, source)` after restore. Give related saves a stable ID and each source its own key. After verifying ownership call `record_device_import(id, source, "", true)` before copying. After the destination save succeeds, record the source revision with the same call. A crash between these writes leaves a retryable claim. Compare the destination again on retry. To skip a revision for this account only, pass its revision with `false`. Stale players cannot write receipts. Device receipts can be evicted and do not replace game-specific conflict checks.

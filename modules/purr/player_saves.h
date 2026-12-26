@@ -26,6 +26,8 @@ protected:
 
 public:
 	static bool is_valid_slot(const String &p_slot);
+	Dictionary get_device_import(const String &p_id, const String &p_source) const;
+	bool record_device_import(const String &p_id, const String &p_source, const String &p_revision, bool p_claim);
 	Backend get_backend() const;
 	PackedStringArray get_slots() const;
 	bool remove(const String &p_slot);
