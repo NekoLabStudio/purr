@@ -35,8 +35,10 @@
 #include <os/signpost.h>
 #include <simd/simd.h>
 
+#include <future>
 #include <shared_mutex>
 #include <string>
+#include <string_view>
 
 #pragma mark - Resource Factory
 
@@ -747,8 +749,13 @@ void MDLibrary::set_label(NS::String *p_label) {
 
 #pragma mark - MDLazyLibrary
 
-/// Loads the MTLLibrary when the library is first accessed.
+/// Compile on first use unless a synchronous pass needs a head start.
 class MDLazyLibrary final : public MDLibrary {
+	struct Result {
+		NS::SharedPtr<MTL::Library> library;
+		NS::SharedPtr<NS::Error> error;
+	};
+	std::future<Result> _pending;
 	NS::SharedPtr<MTL::Library> _library;
 	NS::SharedPtr<NS::Error> _error;
 	std::shared_mutex _mu;
@@ -782,6 +789,25 @@ MDLazyLibrary::MDLazyLibrary(ShaderCacheEntry *p_entry,
 		_device(p_device),
 		_source(NS::RetainPtr(p_source)),
 		_options(NS::TransferPtr(p_options->copy())) {
+	// A binary pipeline archive still needs the stage library. These
+	// full-screen fragments are first used synchronously by the renderer,
+	// unlike surface variants whose pipelines are built on pool threads.
+	// Only schedule full-resolution skies, radiance and the ordinary
+	// mono/stereo tonemap passes (with and without a 1D lookup table).
+	if (p_entry->stage != RDD::SHADER_STAGE_FRAGMENT) {
+		return;
+	}
+	const std::string_view name(p_entry->name.get_data(), p_entry->name.length());
+	if (name == "SkyShaderRD:0" || name == "SkyShaderRD:3" || name == "SkyShaderRD:6" ||
+			name == "TonemapShaderRD:0" || name == "TonemapShaderRD:2" || name == "TonemapShaderRD:4" || name == "TonemapShaderRD:6") {
+		// The device may finish after the scene and its cache entry are
+		// gone. Keep no reference to either in the completion handler.
+		auto result = std::make_shared<std::promise<Result>>();
+		_pending = result->get_future();
+		_device->newLibrary(_source.get(), _options.get(), [result](MTL::Library *p_library, NS::Error *p_error) {
+			result->set_value({ NS::RetainPtr(p_library), NS::RetainPtr(p_error) });
+		});
+	}
 }
 
 void MDLazyLibrary::_load() {
@@ -801,10 +827,16 @@ void MDLazyLibrary::_load() {
 	os_signpost_interval_begin(LOG_INTERVALS, compile_id, "shader_compile",
 			"shader_name=%{public}s stage=%{public}s hash=%X",
 			_entry->name.get_data(), SHADER_STAGE_NAMES[_entry->stage], _entry->key.short_sha());
-	NS::Error *error = nullptr;
-	_library = NS::TransferPtr(_device->newLibrary(_source.get(), _options.get(), &error));
+	if (_pending.valid()) {
+		Result result = _pending.get();
+		_library = std::move(result.library);
+		_error = std::move(result.error);
+	} else {
+		NS::Error *error = nullptr;
+		_library = NS::TransferPtr(_device->newLibrary(_source.get(), _options.get(), &error));
+		_error = NS::RetainPtr(error);
+	}
 	os_signpost_interval_end(LOG_INTERVALS, compile_id, "shader_compile");
-	_error = NS::RetainPtr(error);
 	_device = nullptr;
 	_source.reset();
 	_options.reset();
