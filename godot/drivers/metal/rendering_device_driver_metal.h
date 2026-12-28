@@ -126,6 +126,10 @@ protected:
 	std::atomic<uint32_t> archive_count{ 0 };
 	std::atomic<uint32_t> archive_hits{ 0 };
 	size_t archive_bytes = 0;
+#ifdef MACOS_ENABLED
+	// Folders Metal left in the user's cache directory for our writers.
+	LocalVector<String> archive_scratch;
+#endif
 	// DEV: When true, attempting to create a pipeline will fail if it cannot use the archive.
 	bool archive_fail_on_miss = false;
 

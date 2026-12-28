@@ -70,6 +70,11 @@
 #include <os/log.h>
 #include <os/signpost.h>
 
+#ifdef MACOS_ENABLED
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include <algorithm>
 
 #ifndef MTLGPUAddress
@@ -1682,6 +1687,44 @@ RenderingDeviceDriverMetal::PipelineWriter *RenderingDeviceDriverMetal::_try_loc
 	return nullptr;
 }
 
+#ifdef MACOS_ENABLED
+// Metal's compiler service unpacks every archive that's added to into a
+// folder of its own, megabytes each, and never deletes it, not even once
+// the archive is released. Nothing in the API names the folder, but saving
+// an archive writes to it, so the one that changed meanwhile is ours.
+static String _archive_scratch_root() {
+	char root[1024];
+	const size_t length = confstr(_CS_DARWIN_USER_CACHE_DIR, root, sizeof(root));
+	if (length == 0 || length > sizeof(root)) {
+		return String();
+	}
+	return String::utf8(root).path_join("com.apple.gpuarchiver");
+}
+
+static HashMap<String, uint64_t> _archive_scratch_times() {
+	HashMap<String, uint64_t> times;
+	const String root = _archive_scratch_root();
+	if (root.is_empty() || !DirAccess::exists(root)) {
+		return times;
+	}
+	for (const String &name : DirAccess::get_directories_at(root)) {
+		struct stat info;
+		if (name.begins_with("gpuarchiver-") && stat(root.path_join(name).path_join("PersistentState").utf8().get_data(), &info) == 0) {
+			times[name] = uint64_t(info.st_mtimespec.tv_sec) * 1000000000 + info.st_mtimespec.tv_nsec;
+		}
+	}
+	return times;
+}
+
+static void _archive_scratch_remove(const String &p_name) {
+	const String folder = _archive_scratch_root().path_join(p_name);
+	Ref<DirAccess> dir = DirAccess::open(folder);
+	if (dir.is_valid() && dir->erase_contents_recursive() == OK) {
+		DirAccess::remove_absolute(folder);
+	}
+}
+#endif
+
 bool RenderingDeviceDriverMetal::pipeline_cache_create(const Vector<uint8_t> &p_data) {
 	const String path = _pipeline_get_cache_path();
 	if (DirAccess::make_dir_recursive_absolute(path.get_base_dir()) != OK) {
@@ -1732,6 +1775,12 @@ void RenderingDeviceDriverMetal::pipeline_cache_free() {
 	for (PipelineWriter &writer : writers) {
 		writer.archive = nullptr;
 	}
+#ifdef MACOS_ENABLED
+	for (const String &name : archive_scratch) {
+		_archive_scratch_remove(name);
+	}
+	archive_scratch.clear();
+#endif
 }
 
 size_t RenderingDeviceDriverMetal::pipeline_cache_query_size() {
@@ -1781,7 +1830,27 @@ Vector<uint8_t> RenderingDeviceDriverMetal::pipeline_cache_serialize() {
 		}
 		const String temporary = path + "." + itos(OS::get_singleton()->get_process_id()) + ".tmp";
 		NS::Error *error = nullptr;
-		if (writer.archive->serializeToURL(NS::URL::fileURLWithPath(conv::to_nsstring(temporary)), &error)) {
+#ifdef MACOS_ENABLED
+		const HashMap<String, uint64_t> scratch_before = _archive_scratch_times();
+#endif
+		const bool serialized = writer.archive->serializeToURL(NS::URL::fileURLWithPath(conv::to_nsstring(temporary)), &error);
+#ifdef MACOS_ENABLED
+		String scratch;
+		int scratch_count = 0;
+		for (const KeyValue<String, uint64_t> &folder : _archive_scratch_times()) {
+			const uint64_t *before = scratch_before.getptr(folder.key);
+			if (!before || *before != folder.value) {
+				scratch = folder.key;
+				scratch_count++;
+			}
+		}
+		// With more than one, another program was saving at the same time.
+		// Leave both rather than take the other's from under it.
+		if (scratch_count == 1 && !archive_scratch.has(scratch)) {
+			archive_scratch.push_back(scratch);
+		}
+#endif
+		if (serialized) {
 			const int64_t bytes = FileAccess::exists(temporary) ? FileAccess::get_size(temporary) : 0;
 			// A busy launch can produce one shard larger than any
 			// individual old file. Reserve a set of oldest slots before
