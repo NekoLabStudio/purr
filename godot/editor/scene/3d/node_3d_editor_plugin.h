@@ -352,7 +352,6 @@ private:
 	EditorSpinSlider *environ_energy = nullptr;
 	Button *environ_ao_button = nullptr;
 	Button *environ_glow_button = nullptr;
-	Button *environ_tonemap_button = nullptr;
 	Button *environ_gi_button = nullptr;
 	Button *environ_add_to_scene = nullptr;
 
@@ -419,7 +418,6 @@ private:
 	void _environ_set_sky_energy(float p_energy);
 	void _environ_set_ao();
 	void _environ_set_glow();
-	void _environ_set_tonemap();
 	void _environ_set_gi();
 
 	void _load_default_preview_settings();

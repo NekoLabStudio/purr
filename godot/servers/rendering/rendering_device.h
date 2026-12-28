@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/object/ref_counted.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/os/condition_variable.h"
 #include "core/os/thread_safe.h"
@@ -1245,6 +1246,7 @@ private:
 
 	bool pipeline_cache_enabled = false;
 	size_t pipeline_cache_size = 0;
+	uint64_t pipeline_cache_next_check_usec = 0;
 	String pipeline_cache_file_path;
 	WorkerThreadPool::TaskID pipeline_cache_save_task = WorkerThreadPool::INVALID_TASK_ID;
 
@@ -1801,6 +1803,7 @@ private:
 
 	struct Frame {
 		// List in usage order, from last to free to first to free.
+		Vector<Ref<RefCounted>> frame_references;
 		List<Buffer> buffers_to_dispose_of;
 		List<Texture> textures_to_dispose_of;
 		List<Framebuffer> framebuffers_to_dispose_of;
@@ -1944,6 +1947,8 @@ public:
 	void swap_buffers(bool p_present);
 
 	uint32_t get_frame_delay() const;
+	// Keep native effect contexts alive through command recording and GPU completion.
+	void retain_for_frame(const Ref<RefCounted> &p_context) { frames[frame].frame_references.push_back(p_context); }
 
 	void submit();
 	void sync();

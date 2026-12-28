@@ -14,10 +14,22 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="get_pending_pipelines" qualifiers="const">
+			<return type="int" />
+			<description>
+				The number of queued or running scene and canvas pipeline jobs. A loading screen can poll this before releasing the old scene. Keep a time limit as new draws can queue more jobs.
+			</description>
+		</method>
 		<method name="get_spread_count" qualifiers="const">
 			<return type="int" />
 			<description>
 				How many jobs [method spread] is still running.
+			</description>
+		</method>
+		<method name="get_warmup_misses" qualifiers="const">
+			<return type="int" />
+			<description>
+				Cumulative number of colour and depth draws skipped during warm-up, including retries of one-shot reflections. Wait for this to stop changing before revealing the view.
 			</description>
 		</method>
 		<method name="measure">
@@ -31,6 +43,22 @@
 				build_paths()
 				FrameBudget.measure("paths", started)
 				[/codeblock]
+			</description>
+		</method>
+		<method name="prepare_canvas_rect">
+			<return type="void" />
+			<param index="0" name="render_target" type="RID" />
+			<param index="1" name="material" type="RID" />
+			<description>
+				Queues the unlit canvas rectangle pipeline for a shader material on a render target from [method RenderingServer.viewport_get_render_target]. Use the same target format and keep the shader alive until the first real draw. Repeated requests share a compilation. This never skips a draw.
+			</description>
+		</method>
+		<method name="set_target_warming">
+			<return type="void" />
+			<param index="0" name="render_target" type="RID" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+				For a covered, repeatedly drawn viewport, queue missing 3D colour and depth prepass pipelines without waiting for their draws. Use [method RenderingServer.viewport_get_render_target]. Disable before uncovering the viewport and on cancellation. One-shot probes can retry a complete capture while warm-up is active. Canvas and shadow passes still draw in full.
 			</description>
 		</method>
 		<method name="spread">

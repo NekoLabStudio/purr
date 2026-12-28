@@ -59,24 +59,33 @@
 // Example: 3.1.4 will be 0x030104, making comparison easy from script.
 #define GODOT_VERSION_HEX 0x10000 * GODOT_VERSION_MAJOR + 0x100 * GODOT_VERSION_MINOR + GODOT_VERSION_PATCH
 
+// The Godot release Purr is based on, as Godot writes it.
+// Example: "4.8.beta3"
+#define PURR_GODOT_VERSION GODOT_VERSION_NUMBER "." GODOT_VERSION_STATUS
+
 // Describes the full configuration of that Godot version, including the version number,
-// the status (beta, stable, etc.), potential module-specific features (e.g. mono)
-// and double-precision status.
-// Example: "3.1.4.stable.mono.double"
+// the status (beta, stable, etc.), potential module-specific features (e.g. mono),
+// double-precision status and Purr's own version (passed in as the build name).
+// It names the export templates folder, so each Purr version gets its own templates.
+// Example: "4.8.beta3.purr-0.1.0"
 #ifdef REAL_T_IS_DOUBLE
-#define GODOT_VERSION_FULL_CONFIG GODOT_VERSION_NUMBER "." GODOT_VERSION_STATUS GODOT_VERSION_MODULE_CONFIG ".double"
+#define GODOT_VERSION_FULL_CONFIG PURR_GODOT_VERSION GODOT_VERSION_MODULE_CONFIG ".double.purr-" GODOT_VERSION_BUILD
 #else
-#define GODOT_VERSION_FULL_CONFIG GODOT_VERSION_NUMBER "." GODOT_VERSION_STATUS GODOT_VERSION_MODULE_CONFIG
+#define GODOT_VERSION_FULL_CONFIG PURR_GODOT_VERSION GODOT_VERSION_MODULE_CONFIG ".purr-" GODOT_VERSION_BUILD
 #endif
 
-// Similar to GODOT_VERSION_FULL_CONFIG, but also includes the (potentially custom) GODOT_VERSION_BUILD
-// description (e.g. official, custom_build, etc.).
-// Example: "3.1.4.stable.mono.double.official"
-#define GODOT_VERSION_FULL_BUILD GODOT_VERSION_FULL_CONFIG "." GODOT_VERSION_BUILD
+// In Godot, GODOT_VERSION_FULL_CONFIG followed by the build name. Purr's FULL_CONFIG already
+// ends with the build name (Purr's version), so the two are the same.
+// Example: "4.8.beta3.purr-0.1.0"
+#define GODOT_VERSION_FULL_BUILD GODOT_VERSION_FULL_CONFIG
 
-// Same as above, but prepended with Godot's name and a cosmetic "v" for "version".
-// Example: "Godot v3.1.4.stable.official.mono.double"
-#define GODOT_VERSION_FULL_NAME GODOT_VERSION_NAME " v" GODOT_VERSION_FULL_BUILD
+// Purr's own version (passed in as the build name), followed by the Godot version it's based on.
+// Example: "0.1.0 (based on Godot 4.8.beta3)"
+#define PURR_VERSION_FULL GODOT_VERSION_BUILD " (based on Godot " PURR_GODOT_VERSION ")"
+
+// Same as above, but prepended with the engine's name and a cosmetic "v" for "version".
+// Example: "Purr v0.1.0 (based on Godot 4.8.beta3)"
+#define GODOT_VERSION_FULL_NAME GODOT_VERSION_NAME " v" PURR_VERSION_FULL
 
 // Git commit hash, generated at build time in `core/version_hash.gen.cpp`.
 extern const char *const GODOT_VERSION_HASH;

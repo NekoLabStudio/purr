@@ -89,20 +89,24 @@ static String _include_function(const String &p_path, void *userpointer) {
 	}
 	return file_inc->get_as_utf8_string();
 }
+
+Error ResourceImporterShaderFile::read_shader(const String &p_source_file, Ref<RDShaderFile> &r_shader) {
+	Error err;
+	Ref<FileAccess> file = FileAccess::open(p_source_file, FileAccess::READ, &err);
+	ERR_FAIL_COND_V(err != OK, err);
+	ERR_FAIL_COND_V(file.is_null(), ERR_CANT_OPEN);
+
+	r_shader.instantiate();
+	String base_path = p_source_file.get_base_dir();
+	return r_shader->parse_versions_from_text(file->get_as_utf8_string(), "", _include_function, &base_path);
+}
 #endif // RD_ENABLED
 
 Error ResourceImporterShaderFile::import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files, Variant *r_metadata) {
 #ifdef RD_ENABLED
-	Error err;
-	Ref<FileAccess> file = FileAccess::open(p_source_file, FileAccess::READ, &err);
-	ERR_FAIL_COND_V(err != OK, ERR_CANT_OPEN);
-	ERR_FAIL_COND_V(file.is_null(), ERR_CANT_OPEN);
-
-	String file_txt = file->get_as_utf8_string();
 	Ref<RDShaderFile> shader_file;
-	shader_file.instantiate();
-	String base_path = p_source_file.get_base_dir();
-	err = shader_file->parse_versions_from_text(file_txt, "", _include_function, &base_path);
+	const Error err = read_shader(p_source_file, shader_file);
+	ERR_FAIL_COND_V(shader_file.is_null(), err);
 
 	if (err != OK) {
 		if (!ShaderFileEditor::singleton->is_visible_in_tree()) {

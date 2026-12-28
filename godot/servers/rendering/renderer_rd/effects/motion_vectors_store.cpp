@@ -49,8 +49,8 @@ MotionVectorsStore::~MotionVectorsStore() {
 }
 
 void MotionVectorsStore::process(Ref<RenderSceneBuffersRD> p_render_buffers,
-		const Projection &p_current_projection, const Transform3D &p_current_transform,
-		const Projection &p_previous_projection, const Transform3D &p_previous_transform) {
+		const Projection *p_current_projection, const Transform3D &p_current_transform,
+		const Projection *p_previous_projection, const Transform3D &p_previous_transform) {
 	MaterialStorage *material_storage = MaterialStorage::get_singleton();
 	ERR_FAIL_NULL(material_storage);
 
@@ -61,15 +61,11 @@ void MotionVectorsStore::process(Ref<RenderSceneBuffersRD> p_render_buffers,
 	Size2i internal_size = p_render_buffers->get_internal_size();
 
 	PushConstant push_constant;
-	{
-		push_constant.resolution[0] = internal_size.width;
-		push_constant.resolution[1] = internal_size.height;
-
-		Projection correction;
-		correction.set_depth_correction(true, true, false);
-		Projection reprojection = (correction * p_previous_projection) * p_previous_transform.affine_inverse() * p_current_transform * (correction * p_current_projection).inverse();
-		RendererRD::MaterialStorage::store_camera(reprojection, push_constant.reprojection_matrix);
-	}
+	push_constant.resolution[0] = internal_size.width;
+	push_constant.resolution[1] = internal_size.height;
+	Projection correction;
+	correction.set_depth_correction(true, true, false);
+	const Transform3D camera_motion = p_previous_transform.affine_inverse() * p_current_transform;
 
 	RID default_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
 
@@ -82,6 +78,8 @@ void MotionVectorsStore::process(Ref<RenderSceneBuffersRD> p_render_buffers,
 	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, pipeline);
 
 	for (uint32_t v = 0; v < view_count; v++) {
+		const Projection reprojection = (correction * p_previous_projection[v]) * camera_motion * (correction * p_current_projection[v]).inverse();
+		RendererRD::MaterialStorage::store_camera(reprojection, push_constant.reprojection_matrix);
 		RID velocity = p_render_buffers->get_velocity_buffer(false, v);
 		RID depth = p_render_buffers->get_depth_texture(v);
 		RD::Uniform u_depth(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ default_sampler, depth }));

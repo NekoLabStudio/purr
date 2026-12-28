@@ -1369,6 +1369,19 @@ Vector<uint8_t> RenderingDevice::buffer_get_data(RID p_buffer, uint32_t p_offset
 				"Size is larger than the buffer.");
 	}
 
+	if (buffer->alloc_type == RDD::MEMORY_ALLOCATION_TYPE_GPU_MAPPABLE && buffer->draw_tracker == nullptr) {
+		// The CPU wrote this buffer when it was made, and nothing has written it since: anything
+		// written on the GPU's timeline (an update, a copy, a shader) gives it a tracker first.
+		// Read straight from it, rather than waiting for the GPU to finish every frame in flight.
+		const uint8_t *buffer_mem = driver->buffer_map(buffer->driver_id);
+		ERR_FAIL_NULL_V(buffer_mem, Vector<uint8_t>());
+		Vector<uint8_t> buffer_data;
+		buffer_data.resize(p_size);
+		memcpy(buffer_data.ptrw(), buffer_mem + p_offset, p_size);
+		driver->buffer_unmap(buffer->driver_id);
+		return buffer_data;
+	}
+
 	_check_transfer_worker_buffer(buffer);
 
 	RDD::BufferID tmp_buffer = driver->buffer_create(buffer->size, RDD::BUFFER_USAGE_TRANSFER_TO_BIT, RDD::MEMORY_ALLOCATION_TYPE_CPU, frames_drawn);
@@ -4286,6 +4299,10 @@ RID RenderingDevice::shader_create_from_bytecode_with_samplers(const Vector<uint
 
 	bool parsed_container = shader_container->from_bytes(p_shader_binary);
 	ERR_FAIL_COND_V_MSG(!parsed_container, RID(), "Failed to parse shader container from binary.");
+	if (shader_container->requires_runtime_compilation()) {
+		print_verbose(vformat("Shader %s requires compilation on this device.", String::utf8(shader_container->shader_name.get_data())));
+		return RID();
+	}
 
 	Vector<RDD::ImmutableSampler> driver_immutable_samplers;
 	for (const PipelineImmutableSampler &source_sampler : p_immutable_samplers) {
@@ -8164,6 +8181,7 @@ void RenderingDevice::sync() {
 }
 
 void RenderingDevice::_free_pending_resources(int p_frame) {
+	frames[p_frame].frame_references.clear();
 	// Free in dependency usage order, so nothing weird happens.
 	// Pipelines.
 	while (frames[p_frame].render_pipelines_to_dispose_of.front()) {
@@ -8641,13 +8659,11 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 	ERR_FAIL_COND_V_MSG(err != OK, FAILED, "Failed to initialize driver for device.");
 
 	if (is_main_instance) {
-		// Only the singleton instance with a display should print this information.
-		String rendering_method;
-		if (OS::get_singleton()->get_current_rendering_method() == "mobile") {
-			rendering_method = "Forward Mobile";
-		} else {
-			rendering_method = "Forward+";
-		}
+		// Reject an incompatible shader layout before allocating scene resources.
+		// Local compute devices do not need the main scene's bindings.
+		const uint64_t textures = driver->limit_get(LIMIT_MAX_TEXTURES_PER_SHADER_STAGE);
+		ERR_FAIL_COND_V_MSG(textures < 32, ERR_UNAVAILABLE, vformat("The renderer needs 32 texture bindings per stage. This driver supplies %d.", textures));
+		const String rendering_method = "Forward+";
 
 		// Output our device version.
 		Engine::get_singleton()->print_header(vformat("%s %s - %s - Using Device #%d: %s - %s", get_device_api_name(), get_device_api_version(), rendering_method, device_index, _get_device_vendor_name(device), device.name));
@@ -8849,18 +8865,26 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 
 	bool project_pipeline_cache_enable = GLOBAL_GET("rendering/rendering_device/pipeline_cache/enable");
 	if (is_main_instance && project_pipeline_cache_enable) {
-		// Only the instance that is not a local device and is also the singleton is allowed to manage a pipeline cache.
-		pipeline_cache_file_path = vformat("user://vulkan/pipelines.%s.%s",
-				OS::get_singleton()->get_current_rendering_method(),
-				device.name.validate_filename().replace_char(' ', '_').to_lower());
-		if (Engine::get_singleton()->is_editor_hint()) {
-			pipeline_cache_file_path += ".editor";
+		// Metal manages its own archive files. Only Vulkan consumes a blob from us.
+		const bool vulkan = driver->get_api_name() == "Vulkan";
+		const bool session_only = driver->api_trait_get(RDD::API_TRAIT_SESSION_ONLY_PIPELINE_CACHE);
+		Vector<uint8_t> cache_data;
+		if (vulkan && !session_only) {
+			pipeline_cache_file_path = vformat("user://vulkan/pipelines.%s.%s",
+					OS::get_singleton()->get_current_rendering_method(),
+					device.name.validate_filename().replace_char(' ', '_').to_lower());
+			if (Engine::get_singleton()->is_editor_hint()) {
+				pipeline_cache_file_path += ".editor";
+			}
+			pipeline_cache_file_path += ".cache";
+			cache_data = _load_pipeline_cache();
 		}
-		pipeline_cache_file_path += ".cache";
 
-		Vector<uint8_t> cache_data = _load_pipeline_cache();
 		pipeline_cache_enabled = driver->pipeline_cache_create(cache_data);
-		if (pipeline_cache_enabled) {
+		if (pipeline_cache_enabled && session_only) {
+			pipeline_cache_size = 0;
+			print_verbose("Session PSO cache (MoltenVK)");
+		} else if (pipeline_cache_enabled) {
 			pipeline_cache_size = driver->pipeline_cache_query_size();
 			print_verbose(vformat("Startup PSO cache (%.1f MiB)", pipeline_cache_size / (1024.0f * 1024.0f)));
 		}
@@ -8886,26 +8910,41 @@ Vector<uint8_t> RenderingDevice::_load_pipeline_cache() {
 
 void RenderingDevice::update_pipeline_cache(bool p_closing) {
 	ERR_FAIL_COND(!pipeline_cache_enabled);
+	// A session cache is freed normally but never queried or serialized.
+	if (pipeline_cache_size == 0) {
+		return;
+	}
+
+	// At shutdown the worker may still be waiting for the device lock.
+	// Join before taking that lock, including tasks which already finished.
+	if (p_closing && pipeline_cache_save_task != WorkerThreadPool::INVALID_TASK_ID) {
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(pipeline_cache_save_task);
+		pipeline_cache_save_task = WorkerThreadPool::INVALID_TASK_ID;
+	}
 
 	_THREAD_SAFE_METHOD_
 
-	{
-		bool still_saving = pipeline_cache_save_task != WorkerThreadPool::INVALID_TASK_ID && !WorkerThreadPool::get_singleton()->is_task_completed(pipeline_cache_save_task);
-		if (still_saving) {
-			if (p_closing) {
-				WorkerThreadPool::get_singleton()->wait_for_task_completion(pipeline_cache_save_task);
-				pipeline_cache_save_task = WorkerThreadPool::INVALID_TASK_ID;
-			} else {
-				// We can't save until the currently running save is done. We'll retry next time; worst case, we'll save when exiting.
+	if (!p_closing) {
+		// Some drivers walk the entire cache to report its size. A cold
+		// scene creates thousands of pipelines in a short burst.
+		const uint64_t now = OS::get_singleton()->get_ticks_usec();
+		if (now < pipeline_cache_next_check_usec) {
+			return;
+		}
+		pipeline_cache_next_check_usec = now + 2000000;
+		if (pipeline_cache_save_task != WorkerThreadPool::INVALID_TASK_ID) {
+			if (!WorkerThreadPool::get_singleton()->is_task_completed(pipeline_cache_save_task)) {
 				return;
 			}
+			WorkerThreadPool::get_singleton()->wait_for_task_completion(pipeline_cache_save_task);
+			pipeline_cache_save_task = WorkerThreadPool::INVALID_TASK_ID;
 		}
 	}
 
 	{
 		size_t new_pipelines_cache_size = driver->pipeline_cache_query_size();
 		ERR_FAIL_COND(!new_pipelines_cache_size);
-		size_t difference = new_pipelines_cache_size - pipeline_cache_size;
+		size_t difference = new_pipelines_cache_size > pipeline_cache_size ? new_pipelines_cache_size - pipeline_cache_size : 0;
 
 		bool must_save = false;
 
@@ -10344,6 +10383,14 @@ RID RenderingDevice::_shader_create_from_spirv(const Ref<RDShaderSPIRV> &p_spirv
 			continue;
 		}
 		stage_data.push_back(sd);
+	}
+	const PackedByteArray baked = p_spirv->get_baked_binary(get_device_api_name().to_lower());
+	if (!baked.is_empty()) {
+		const RID shader = shader_create_from_bytecode(baked);
+		if (shader.is_valid()) {
+			print_verbose(vformat("Using baked device shader: %s", p_spirv->get_path()));
+			return shader;
+		}
 	}
 	return shader_create_from_spirv(stage_data, p_shader_name);
 }

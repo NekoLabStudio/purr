@@ -32,10 +32,15 @@
 
 #include "core/io/resource_importer.h"
 
+class RDShaderFile;
+
 class ResourceImporterShaderFile : public ResourceImporter {
 	GDCLASS(ResourceImporterShaderFile, ResourceImporter);
 
 public:
+#ifdef RD_ENABLED
+	static Error read_shader(const String &p_source_file, Ref<RDShaderFile> &r_shader);
+#endif
 	virtual String get_importer_name() const override;
 	virtual String get_visible_name() const override;
 	virtual void get_recognized_extensions(List<String> *p_extensions) const override;

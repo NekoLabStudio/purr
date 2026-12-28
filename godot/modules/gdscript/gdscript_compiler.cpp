@@ -2485,7 +2485,7 @@ GDScriptFunction *GDScriptCompiler::_parse_function(Error &r_error, GDScript *p_
 	}
 
 #ifdef DEBUG_ENABLED
-	if (EngineDebugger::is_active()) {
+	{
 		String signature;
 		// Path.
 		if (!p_script->get_script_path().is_empty()) {
@@ -2649,7 +2649,7 @@ GDScriptFunction *GDScriptCompiler::_make_static_initializer(Error &r_error, GDS
 	}
 
 #ifdef DEBUG_ENABLED
-	if (EngineDebugger::is_active()) {
+	{
 		String signature;
 		// Path.
 		if (!p_script->get_script_path().is_empty()) {

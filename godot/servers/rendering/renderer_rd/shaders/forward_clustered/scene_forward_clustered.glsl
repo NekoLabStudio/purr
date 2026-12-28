@@ -1211,6 +1211,7 @@ void fragment_shader(in SceneData scene_data) {
 #endif
 
 	float ao = 1.0;
+	float directional_visibility = 1.0;
 	float ao_light_affect = 0.0;
 
 	float alpha_highp = float(instances.data[instance_index].flags >> INSTANCE_FLAGS_FADE_SHIFT) / float(255.0);
@@ -2107,6 +2108,10 @@ void fragment_shader(in SceneData scene_data) {
 
 		vec4 reflection_accum = vec4(0.0, 0.0, 0.0, 0.0);
 		vec4 ambient_accum = vec4(0.0, 0.0, 0.0, 0.0);
+#ifdef LOCAL_DIFFUSE_BLENDING
+		vec4 local_diffuse = vec4(0.0);
+		float local_coverage = 0.0;
+#endif
 #ifdef LIGHT_CLEARCOAT_USED
 		vec4 cc_reflection_accum = vec4(0.0, 0.0, 0.0, 0.0);
 #endif
@@ -2169,10 +2174,24 @@ void fragment_shader(in SceneData scene_data) {
 #ifdef LIGHT_CLEARCOAT_USED
 						cc_ref_vec, mix(0.001, 0.1, clearcoat_roughness), cc_reflection_accum,
 #endif
+#ifdef LOCAL_DIFFUSE_BLENDING
+						local_diffuse, local_coverage,
+#ifdef LIGHT_BACKLIGHT_USED
+						backlight,
+#endif
+#endif
 						ambient_accum, reflection_accum);
 			}
 		}
 
+#ifdef LOCAL_DIFFUSE_BLENDING
+		if (local_diffuse.a > 0.0001) {
+			// Retain skylight for surfaces above a low street capture.
+			float coverage = (1.0 - ambient_accum.a) * local_coverage * 0.72;
+			ambient_accum.rgb += local_diffuse.rgb * (coverage / local_diffuse.a);
+			ambient_accum.a += coverage;
+		}
+#endif
 		if (ambient_accum.a < 1.0) {
 			ambient_accum.rgb = ambient_light * (1.0 - ambient_accum.a) + ambient_accum.rgb;
 		}
@@ -2203,6 +2222,48 @@ void fragment_shader(in SceneData scene_data) {
 		}
 #endif
 	}
+
+#if !defined(USE_LIGHTMAP) && !defined(MODE_RENDER_SDF)
+	// RGB stores sqrt(linear bounced irradiance / 4), A the fraction of
+	// unoccluded sky. The directional lobes are stacked along texture Z.
+	// Use world space, including the per-view transform in multiview.
+	vec4 field = implementation_data.radiance_centre_scale;
+	if (field.w > 0.0) {
+		vec3 field_normal = mat3(inv_view_matrix) * indirect_normal;
+		vec3 cell = ((inv_view_matrix * vec4(vertex, 1.0)).xyz - field.xyz) * field.w + field_normal * 0.48;
+		ivec3 volume_size = textureSize(sampler3D(indirect_radiance, SAMPLER_LINEAR_CLAMP), 0);
+		bool directional_field = volume_size.z > 20;
+		float layers = directional_field ? 6.0 : 2.0;
+		vec3 dims = vec3(float(volume_size.x), float(volume_size.z) / layers, float(volume_size.y));
+		vec3 edge = dims * 0.5 - abs(cell);
+		float fade = smoothstep(0.6, 3.6, min(edge.x, min(edge.y, edge.z)));
+		if (fade > 0.0) {
+			vec3 tc = (cell / dims + 0.5).xzy;
+			tc.z /= layers;
+			vec3 reflected;
+			float access;
+			if (directional_field) {
+				// Ambient cube. Squared weights sum to one. Sample the
+				// facing half of each axis, sharing the texture and sampler.
+				vec3 side = step(vec3(0.0), -field_normal);
+				vec3 weight = field_normal * field_normal;
+				vec4 lx = textureLod(sampler3D(indirect_radiance, SAMPLER_LINEAR_CLAMP), tc + vec3(0.0, 0.0, (2.0 + side.x) / layers), 0.0);
+				vec4 ly = textureLod(sampler3D(indirect_radiance, SAMPLER_LINEAR_CLAMP), tc + vec3(0.0, 0.0, side.y / layers), 0.0);
+				vec4 lz = textureLod(sampler3D(indirect_radiance, SAMPLER_LINEAR_CLAMP), tc + vec3(0.0, 0.0, (4.0 + side.z) / layers), 0.0);
+				reflected = 4.0 * (lx.rgb * lx.rgb * weight.x + ly.rgb * ly.rgb * weight.y + lz.rgb * lz.rgb * weight.z);
+				access = dot(vec3(lx.a, ly.a, lz.a), weight);
+			} else {
+				vec4 upper = textureLod(sampler3D(indirect_radiance, SAMPLER_LINEAR_CLAMP), tc, 0.0);
+				vec4 lower = textureLod(sampler3D(indirect_radiance, SAMPLER_LINEAR_CLAMP), tc + vec3(0.0, 0.0, 0.5), 0.0);
+				float up_weight = clamp(0.5 + 0.46 * field_normal.y, 0.0, 1.0);
+				reflected = 4.0 * mix(lower.rgb * lower.rgb, upper.rgb * upper.rgb, up_weight);
+				access = mix(lower.a, upper.a, up_weight);
+			}
+			vec3 indirect = ambient_light * mix(0.71, 1.0, access) + reflected;
+			ambient_light = mix(ambient_light, indirect, fade);
+		}
+	}
+#endif
 
 	//finalize ambient light here
 	{
@@ -2737,6 +2798,7 @@ void fragment_shader(in SceneData scene_data) {
 #endif
 
 			blur_shadow(shadow);
+			shadow *= clamp(directional_visibility, 0.0, 1.0);
 
 #ifdef DEBUG_DRAW_PSSM_SPLITS
 			vec3 tint = vec3(1.0);

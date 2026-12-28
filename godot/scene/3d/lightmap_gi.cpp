@@ -914,17 +914,15 @@ LightmapGI::BakeError LightmapGI::_save_and_reimport_atlas_textures(const Ref<Li
 }
 
 void LightmapGI::_build_area_light_texture_atlas(const Vector<LightmapGI::LightsFound> &lights_found, HashMap<Ref<Texture2D>, AreaLightAtlasTexture> &r_textures, Size2i &r_atlas_size, int &r_mipmaps) const {
-	if (RenderingServer::get_singleton()->get_current_rendering_method() != "gl_compatibility") { // area light textures unsupported in compat
-		r_mipmaps = 8;
-		r_atlas_size = Size2i(pow(2, r_mipmaps), pow(2, r_mipmaps));
+	r_mipmaps = 8;
+	r_atlas_size = Size2i(pow(2, r_mipmaps), pow(2, r_mipmaps));
 
-		for (int i = 0; i < lights_found.size(); i++) {
-			Light3D *light = lights_found[i].light;
-			if (Object::cast_to<AreaLight3D>(light)) {
-				AreaLight3D *l = Object::cast_to<AreaLight3D>(light);
-				if (l->get_area_texture().is_valid() && !r_textures.has(l->get_area_texture())) {
-					r_textures[l->get_area_texture()] = AreaLightAtlasTexture();
-				}
+	for (int i = 0; i < lights_found.size(); i++) {
+		Light3D *light = lights_found[i].light;
+		if (Object::cast_to<AreaLight3D>(light)) {
+			AreaLight3D *l = Object::cast_to<AreaLight3D>(light);
+			if (l->get_area_texture().is_valid() && !r_textures.has(l->get_area_texture())) {
+				r_textures[l->get_area_texture()] = AreaLightAtlasTexture();
 			}
 		}
 	}

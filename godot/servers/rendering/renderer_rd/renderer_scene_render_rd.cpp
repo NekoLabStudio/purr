@@ -470,7 +470,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 	bool can_use_storage = _render_buffers_can_be_storage();
 
 	RSE::ViewportScaling3DMode scale_mode = rb->get_scaling_3d_mode();
-	bool use_upscaled_texture = rb->has_upscaled_texture() && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL);
+	bool use_upscaled_texture = rb->has_upscaled_texture() && RSE::scaling_3d_mode_type(scale_mode) == RSE::VIEWPORT_SCALING_3D_TYPE_TEMPORAL;
 	SpatialUpscaler *spatial_upscaler = nullptr;
 	if (can_use_effects) {
 		if (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR) {
@@ -487,18 +487,20 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 	// If doing bilinear or nearest scaling + FXAA / SMAA, the framebuffer must be scaled in a framebuffer copy after AA is applied.
 	bool using_scaling_pass = spatial_upscaler || ((use_fxaa || use_smaa) && (scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR || scale_mode == RSE::VIEWPORT_SCALING_3D_MODE_NEAREST));
 
-	RID render_target = rb->get_render_target();
-	RID color_texture = use_upscaled_texture ? rb->get_upscaled_texture() : rb->get_internal_texture();
-	Size2i color_size = use_upscaled_texture ? target_size : rb->get_internal_size();
-
-	bool dest_is_msaa_2d = rb->get_view_count() == 1 && texture_storage->render_target_get_msaa(render_target) != RSE::VIEWPORT_MSAA_DISABLED;
-
 	bool using_dof = RSG::camera_attributes->camera_attributes_uses_dof(p_render_data->camera_attributes);
 
 	if (using_dof && p_render_data->transparent_bg) {
 		WARN_PRINT_ONCE("Depth of field is not supported in viewports with a transparent background. Disabling DoF in transparent viewport.");
 		using_dof = false;
 	}
+
+	bool use_taa_texture = !use_upscaled_texture && !using_dof && rb->has_taa_output_texture();
+
+	RID render_target = rb->get_render_target();
+	RID color_texture = use_upscaled_texture ? rb->get_upscaled_texture() : (use_taa_texture ? rb->get_taa_output_texture() : rb->get_internal_texture());
+	Size2i color_size = use_upscaled_texture ? target_size : rb->get_internal_size();
+
+	bool dest_is_msaa_2d = rb->get_view_count() == 1 && texture_storage->render_target_get_msaa(render_target) != RSE::VIEWPORT_MSAA_DISABLED;
 
 	if (can_use_effects && using_dof) {
 		RENDER_TIMESTAMP("Depth of Field");
@@ -567,7 +569,8 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 		double step = RSG::camera_attributes->camera_attributes_get_auto_exposure_adjust_speed(p_render_data->camera_attributes) * time_step;
 		float auto_exposure_min_sensitivity = RSG::camera_attributes->camera_attributes_get_auto_exposure_min_sensitivity(p_render_data->camera_attributes);
 		float auto_exposure_max_sensitivity = RSG::camera_attributes->camera_attributes_get_auto_exposure_max_sensitivity(p_render_data->camera_attributes);
-		luminance->luminance_reduction(rb->get_internal_texture(0), rb->get_internal_size(), luminance_buffers, auto_exposure_min_sensitivity, auto_exposure_max_sensitivity, step, set_immediate);
+		RID ae_source = use_taa_texture ? rb->get_taa_output_texture(0) : rb->get_internal_texture(0);
+		luminance->luminance_reduction(ae_source, rb->get_internal_size(), luminance_buffers, auto_exposure_min_sensitivity, auto_exposure_max_sensitivity, step, set_immediate);
 
 		// Swap final reduce with prev luminance.
 
@@ -576,6 +579,9 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 		RenderingServerDefault::redraw_request(); // Redraw all the time if auto exposure rendering is on.
 		RD::get_singleton()->draw_command_end_label();
 	}
+
+	bool glow_composited = false;
+	int glow_composite_mip = 0;
 
 	if (can_use_effects && p_render_data->environment.is_valid() && environment_get_glow_enabled(p_render_data->environment)) {
 		RENDER_TIMESTAMP("Glow");
@@ -604,18 +610,31 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 			if (RSG::camera_attributes->camera_attributes_uses_auto_exposure(p_render_data->camera_attributes)) {
 				luminance_texture = luminance->get_current_luminance_buffer(rb); // this will return and empty RID if we don't have an auto exposure buffer
 			}
+			bool can_composite = max_glow_index > min_glow_level && (min_glow_level + 1) < int(rb->get_texture_format(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0).mipmaps);
 			for (uint32_t l = 0; l < rb->get_view_count(); l++) {
 				Size2i vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
-				RID source = rb->get_internal_texture(l);
+				RID source = use_upscaled_texture ? rb->get_upscaled_texture(l) : (use_taa_texture ? rb->get_taa_output_texture(l) : rb->get_internal_texture(l));
 				RID dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, 0);
-				copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment), true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment), luminance_texture, auto_exposure_scale);
+				copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment), true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment), luminance_texture, auto_exposure_scale, 0 < min_glow_level);
 
 				for (int i = 1; i < (max_glow_index + 1); i++) {
 					source = dest;
 					vp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, i);
 					dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, i);
-					copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment));
+					copy_effects->gaussian_glow(source, dest, vp_size, environment_get_glow_strength(p_render_data->environment), false, 16.0, 1.0, 0.0, 1.0, 1.0, RID(), 1.0, i < min_glow_level);
 				}
+
+				if (can_composite) {
+					Size2i base_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
+					Size2i comp_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, min_glow_level + 1);
+					RID blur_src = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, 0, 1, mipmaps);
+					RID comp_dst = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, l, min_glow_level + 1);
+					copy_effects->glow_composite(blur_src, comp_dst, comp_size, base_size, min_glow_level, max_glow_index, glow_levels.ptr(), glow_bicubic_upscale);
+				}
+			}
+			if (can_composite) {
+				glow_composited = true;
+				glow_composite_mip = min_glow_level + 1;
 			}
 			RD::get_singleton()->draw_command_end_label();
 		} else {
@@ -629,9 +648,9 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 			for (uint32_t l = 0; l < rb->get_view_count(); l++) {
 				RD::get_singleton()->draw_command_begin_label("Gaussian Glow downsample");
 
-				Size2i source_size = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_COLOR, 0);
+				Size2i source_size = use_upscaled_texture ? target_size : rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_COLOR, 0);
 
-				source = rb->get_internal_texture(l);
+				source = use_upscaled_texture ? rb->get_upscaled_texture(l) : (use_taa_texture ? rb->get_taa_output_texture(l) : rb->get_internal_texture(l));
 				dest = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, l, 1); // Level 1 is quarter res.
 
 				copy_effects->gaussian_glow_downsample_raster(source, dest, luminance_multiplier, source_size, environment_get_glow_strength(p_render_data->environment), true, environment_get_glow_hdr_luminance_cap(p_render_data->environment), environment_get_exposure(p_render_data->environment), environment_get_glow_bloom(p_render_data->environment), environment_get_glow_hdr_bleed_threshold(p_render_data->environment), environment_get_glow_hdr_bleed_scale(p_render_data->environment));
@@ -692,19 +711,31 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 			tonemap.use_glow = true;
 			tonemap.glow_mode = environment_get_glow_blend_mode(p_render_data->environment);
 			tonemap.glow_intensity = tonemap.glow_mode == RSE::ENV_GLOW_BLEND_MODE_MIX ? environment_get_glow_mix(p_render_data->environment) : environment_get_glow_intensity(p_render_data->environment);
-			for (int i = 0; i < RSE::MAX_GLOW_LEVELS; i++) {
-				tonemap.glow_levels[i] = environment_get_glow_levels(p_render_data->environment)[i];
-			}
-
-			Size2i msize = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
-			tonemap.glow_texture_size.x = msize.width;
-			tonemap.glow_texture_size.y = msize.height;
-			tonemap.glow_use_bicubic_upscale = glow_bicubic_upscale;
-
-			if (can_use_storage) {
-				tonemap.glow_texture = rb->get_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1);
+			if (glow_composited) {
+				tonemap.glow_levels[0] = 1.0f;
+				for (int i = 1; i < RSE::MAX_GLOW_LEVELS; i++) {
+					tonemap.glow_levels[i] = 0.0f;
+				}
+				Size2i msize = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, glow_composite_mip);
+				tonemap.glow_texture_size.x = msize.width;
+				tonemap.glow_texture_size.y = msize.height;
+				tonemap.glow_use_bicubic_upscale = glow_bicubic_upscale;
+				tonemap.glow_texture = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, glow_composite_mip, rb->get_view_count(), 1);
 			} else {
-				tonemap.glow_texture = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 2, rb->get_view_count());
+				for (int i = 0; i < RSE::MAX_GLOW_LEVELS; i++) {
+					tonemap.glow_levels[i] = environment_get_glow_levels(p_render_data->environment)[i];
+				}
+
+				Size2i msize = rb->get_texture_slice_size(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0);
+				tonemap.glow_texture_size.x = msize.width;
+				tonemap.glow_texture_size.y = msize.height;
+				tonemap.glow_use_bicubic_upscale = glow_bicubic_upscale;
+
+				if (can_use_storage) {
+					tonemap.glow_texture = rb->get_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1);
+				} else {
+					tonemap.glow_texture = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 2, rb->get_view_count());
+				}
 			}
 
 			if (environment_get_glow_map(p_render_data->environment).is_valid()) {
@@ -723,27 +754,17 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 		tonemap.use_fxaa = use_fxaa;
 		tonemap.texture_size = Vector2i(color_size.x, color_size.y);
 
+		tonemap.max_value = using_hdr ? p_render_data->window_output_max_value : 1.0f;
 		if (p_render_data->environment.is_valid()) {
-			// When we are using RGB10A2 render buffer format, our scene
-			// is limited to a maximum of 2.0. In this case we should limit
-			// the max white of tonemappers, specifically AgX which defaults
-			// to a high white value.
-			bool limit_agx_white = rb->get_base_data_format() == RD::DATA_FORMAT_A2B10G10R10_UNORM_PACK32;
-
-			// When using HDR 2D, we use the parent window's output max value.
-			// Otherwise, we're tonemapping to an SDR low bit depth buffer, so
-			// we need to use SDR range with a max value of 1.0.
-			float max_value = using_hdr ? p_render_data->window_output_max_value : 1.0;
-
-			tonemap.tonemap_mode = environment_get_tone_mapper(p_render_data->environment);
-			RendererEnvironmentStorage::TonemapParameters params = environment_get_tonemap_parameters(p_render_data->environment, limit_agx_white, max_value);
-			tonemap.tonemapper_params[0] = params.tonemapper_params[0];
-			tonemap.tonemapper_params[1] = params.tonemapper_params[1];
-			tonemap.tonemapper_params[2] = params.tonemapper_params[2];
-			tonemap.tonemapper_params[3] = params.tonemapper_params[3];
-			tonemap.white = environment_get_white(p_render_data->environment, limit_agx_white, max_value);
+			const auto params = environment_get_tonemap_parameters(p_render_data->environment);
+			tonemap.tonemapper_params[0] = params.parametric_slope;
+			tonemap.tonemapper_params[1] = params.parametric_toe;
+			tonemap.tonemapper_params[2] = params.parametric_shoulder;
+			tonemap.tonemapper_params[3] = params.parametric_white_clip;
+			if (tonemap.use_glow && tonemap.glow_mode == RSE::ENV_GLOW_BLEND_MODE_SCREEN) {
+				tonemap.white = environment_get_white(p_render_data->environment);
+			}
 			tonemap.exposure = environment_get_exposure(p_render_data->environment);
-			tonemap.max_value = max_value;
 		}
 
 		tonemap.use_color_correction = false;
@@ -807,11 +828,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 			}
 		}
 
-		if (can_use_storage) {
-			tone_mapper->tonemapper(color_texture, dest_fb, tonemap);
-		} else {
-			tone_mapper->tonemapper_mobile(color_texture, dest_fb, tonemap);
-		}
+		tone_mapper->tonemapper(color_texture, dest_fb, tonemap);
 
 		RD::get_singleton()->draw_command_end_label();
 	}
@@ -867,11 +884,18 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 		if (spatial_upscaler) {
 			spatial_upscaler->ensure_context(rb);
 
+			const bool own_texture = rb->upscales_into_own_texture();
+			const RID upscaled_texture = own_texture ? rb->get_upscale_texture() : RID();
+
 			for (uint32_t v = 0; v < rb->get_view_count(); v++) {
 				RID source_texture = rb->get_texture_slice(use_smaa ? SNAME("SMAA") : SNAME("Tonemapper"), SNAME("destination"), v, 0);
-				RID dest_texture = texture_storage->render_target_get_rd_texture_slice(render_target, v);
+				RID dest_texture = own_texture ? rb->get_texture_slice(SNAME("Upscaler"), SNAME("destination"), v, 0) : texture_storage->render_target_get_rd_texture_slice(render_target, v);
 
 				spatial_upscaler->process(rb, source_texture, dest_texture);
+			}
+
+			if (own_texture) {
+				copy_effects->copy_to_fb_rect(upscaled_texture, texture_storage->render_target_get_rd_framebuffer(render_target), Rect2i(Point2i(), rb->get_target_size()), false, false, false, false, RID(), rb->get_view_count() > 1);
 			}
 		} else {
 			// If no spatial upscaler is set, we are using bilinear or nearest filtering for scaling.
@@ -899,98 +923,34 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 		RD::get_singleton()->draw_command_end_label();
 	}
 
-	texture_storage->render_target_disable_clear_request(render_target);
-}
-
-void RendererSceneRenderRD::_post_process_subpass(RID p_source_texture, RID p_framebuffer, const RenderDataRD *p_render_data) {
-	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
-	RD::get_singleton()->draw_command_begin_label("Post Process Subpass");
-
-	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
-	ERR_FAIL_COND(rb.is_null());
-
-	// FIXME: Our input it our internal_texture, shouldn't this be using internal_size ??
-	// Seeing we don't support FSR in our mobile renderer right now target_size = internal_size...
-	Size2i target_size = rb->get_target_size();
-	bool can_use_effects = target_size.x >= 8 && target_size.y >= 8 && debug_draw == RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
-
-	RD::DrawListID draw_list = RD::get_singleton()->draw_list_switch_to_next_pass();
-
-	RendererRD::ToneMapper::TonemapSettings tonemap;
-
-	bool using_hdr = texture_storage->render_target_is_using_hdr(rb->get_render_target());
-
-	if (p_render_data->environment.is_valid()) {
-		// When we are using RGB10A2 render buffer format, our scene
-		// is limited to a maximum of 2.0. In this case we should limit
-		// the max white of tonemappers, specifically AgX which defaults
-		// to a high white value.
-		bool limit_agx_white = rb->get_base_data_format() == RD::DATA_FORMAT_A2B10G10R10_UNORM_PACK32;
-
-		// When using HDR 2D, we use the parent window's output max value.
-		// Otherwise, we're tonemapping to an SDR low bit depth buffer, so
-		// we need to use SDR range with a max value of 1.0.
-		float max_value = using_hdr ? p_render_data->window_output_max_value : 1.0;
-
-		tonemap.tonemap_mode = environment_get_tone_mapper(p_render_data->environment);
-		RendererEnvironmentStorage::TonemapParameters params = environment_get_tonemap_parameters(p_render_data->environment, limit_agx_white, max_value);
-		tonemap.tonemapper_params[0] = params.tonemapper_params[0];
-		tonemap.tonemapper_params[1] = params.tonemapper_params[1];
-		tonemap.tonemapper_params[2] = params.tonemapper_params[2];
-		tonemap.tonemapper_params[3] = params.tonemapper_params[3];
-		tonemap.exposure = environment_get_exposure(p_render_data->environment);
-		tonemap.white = environment_get_white(p_render_data->environment, limit_agx_white, max_value);
-		tonemap.max_value = max_value;
+	// An XR runtime that takes depth (OpenXR's depth submission) gets ours, at its size: when
+	// upscaling, we drew into our own depth (see RenderSceneBuffersRD::get_override_depth).
+	RID xr_depth = texture_storage->render_target_get_override_depth(render_target);
+	if (rb.is_valid() && xr_depth.is_valid() && rb->get_internal_size() != rb->get_target_size()) {
+		RD::get_singleton()->draw_command_begin_label("Copy Depth To XR");
+		RID dest_fb = FramebufferCacheRD::get_singleton()->get_cache_multiview(rb->get_view_count(), xr_depth);
+		copy_effects->copy_depth_to_framebuffer(rb->get_texture(RB_SCOPE_BUFFERS, RB_TEX_DEPTH), dest_fb, rb->get_view_count() > 1);
+		RD::get_singleton()->draw_command_end_label();
 	}
 
-	// We don't support glow or auto exposure here, if they are needed, don't use subpasses!
-	// The problem is that we need to use the result so far and process them before we can
-	// apply this to our results.
-	if (can_use_effects && p_render_data->environment.is_valid() && environment_get_glow_enabled(p_render_data->environment)) {
-		ERR_FAIL_MSG("Glow is not supported when using subpasses.");
-	}
-
-	if (can_use_effects && RSG::camera_attributes->camera_attributes_uses_auto_exposure(p_render_data->camera_attributes)) {
-		ERR_FAIL_MSG("Auto Exposure is not supported when using subpasses.");
-	}
-
-	tonemap.use_glow = false;
-	tonemap.glow_texture = texture_storage->texture_rd_get_default(rb->get_view_count() > 1 ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
-	tonemap.glow_map = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
-	tonemap.use_auto_exposure = false;
-	tonemap.exposure_texture = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
-
-	tonemap.use_color_correction = false;
-	tonemap.use_1d_color_correction = false;
-	tonemap.color_correction_texture = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
-	tonemap.convert_to_srgb = !using_hdr;
-
-	if (can_use_effects && p_render_data->environment.is_valid()) {
-		tonemap.use_bcs = environment_get_adjustments_enabled(p_render_data->environment);
-		tonemap.brightness = environment_get_adjustments_brightness(p_render_data->environment);
-		tonemap.contrast = environment_get_adjustments_contrast(p_render_data->environment);
-		tonemap.saturation = environment_get_adjustments_saturation(p_render_data->environment);
-		if (environment_get_adjustments_enabled(p_render_data->environment) && environment_get_color_correction(p_render_data->environment).is_valid()) {
-			tonemap.use_color_correction = true;
-			tonemap.use_1d_color_correction = environment_get_use_1d_color_correction(p_render_data->environment);
-			tonemap.color_correction_texture = texture_storage->texture_get_rd_texture(environment_get_color_correction(p_render_data->environment), !tonemap.convert_to_srgb);
+	// Draw at the output resolution after every AA and scaling path. Use the
+	// colour attachment directly, including swapchain images without storage usage.
+	if (!p_render_data->post_draw_callbacks.is_empty()) {
+		Projection correction;
+		correction.set_depth_correction(p_render_data->scene_data->flip_y);
+		const Vector<Callable> callbacks = p_render_data->post_draw_callbacks;
+		const bool linear = texture_storage->render_target_is_using_hdr(render_target);
+		for (uint32_t v = 0; v < rb->get_view_count(); v++) {
+			const RID color = dest_is_msaa_2d ? texture_storage->render_target_get_rd_texture_msaa(render_target) : texture_storage->render_target_get_rd_texture_slice(render_target, v);
+			const RID framebuffer = FramebufferCacheRD::get_singleton()->get_cache(color);
+			const Projection projection = correction * p_render_data->scene_data->view_projection[v];
+			for (const Callable &callback : callbacks) {
+				callback.call(v, framebuffer, projection, linear);
+			}
 		}
 	}
 
-	tonemap.texture_size = Vector2i(target_size.x, target_size.y);
-
-	tonemap.luminance_multiplier = rb->get_luminance_multiplier();
-	tonemap.view_count = rb->get_view_count();
-
-	if (rb->get_use_debanding() && !using_hdr) {
-		tonemap.debanding_mode = RendererRD::ToneMapper::TonemapSettings::DebandingMode::DEBANDING_MODE_8_BIT;
-	} else {
-		tonemap.debanding_mode = RendererRD::ToneMapper::TonemapSettings::DebandingMode::DEBANDING_MODE_DISABLED;
-	}
-
-	tone_mapper->tonemapper_subpass(draw_list, p_source_texture, RD::get_singleton()->framebuffer_get_format(p_framebuffer), tonemap);
-
-	RD::get_singleton()->draw_command_end_label();
+	texture_storage->render_target_disable_clear_request(render_target);
 }
 
 void RendererSceneRenderRD::_disable_clear_request(const RenderDataRD *p_render_data) {
@@ -1879,7 +1839,7 @@ void RendererSceneRenderRD::init() {
 	debug_effects = memnew(RendererRD::DebugEffects);
 	luminance = memnew(RendererRD::Luminance(!can_use_storage));
 	smaa = memnew(RendererRD::SMAA);
-	tone_mapper = memnew(RendererRD::ToneMapper(!can_use_storage));
+	tone_mapper = memnew(RendererRD::ToneMapper);
 	if (can_use_vrs) {
 		vrs = memnew(RendererRD::VRS);
 	}

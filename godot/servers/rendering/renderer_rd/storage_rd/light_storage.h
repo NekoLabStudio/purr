@@ -337,7 +337,23 @@ private:
 		float size;
 		ReflectionProbeInstance *probe_instance;
 		bool operator<(const ReflectionProbeInstanceSort &p_sort) const {
-			return size < p_sort.size;
+			if (size != p_sort.size) {
+				return size < p_sort.size;
+			}
+			// Culling and recapture can return equal boxes in either order.
+			// The first full-strength sample wins, so break ties by the site,
+			// independent of the camera, atlas slot and probe lifetime.
+			const Transform3D &a = probe_instance->transform;
+			const Transform3D &b = p_sort.probe_instance->transform;
+			if (a.origin != b.origin) {
+				return a.origin > b.origin;
+			}
+			for (int i = 0; i < 3; i++) {
+				if (a.basis[i] != b.basis[i]) {
+					return a.basis[i] > b.basis[i];
+				}
+			}
+			return false;
 		}
 	};
 
@@ -942,6 +958,7 @@ public:
 	virtual RID reflection_probe_instance_create(RID p_probe) override;
 	virtual void reflection_probe_instance_free(RID p_instance) override;
 	virtual void reflection_probe_instance_set_transform(RID p_instance, const Transform3D &p_transform) override;
+	virtual void reflection_probe_instance_shift(RID p_instance, const Vector3 &p_by) override;
 	virtual bool reflection_probe_has_atlas_index(RID p_instance) override;
 	virtual void reflection_probe_release_atlas_index(RID p_instance) override;
 	virtual bool reflection_probe_instance_needs_redraw(RID p_instance) override;

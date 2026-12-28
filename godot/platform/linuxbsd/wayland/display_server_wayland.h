@@ -45,10 +45,6 @@ class RenderingDevice;
 class RenderingContextDriver;
 #endif
 
-#ifdef GLES3_ENABLED
-class EGLManager;
-#endif
-
 #ifdef DBUS_ENABLED
 class FreeDesktopPortalDesktop;
 class FreeDesktopAtSPIMonitor;
@@ -82,10 +78,6 @@ class DisplayServerWayland : public DisplayServer {
 		bool emulate_vsync = false;
 
 		Vector<Vector2> mpass_region;
-
-#ifdef GLES3_ENABLED
-		struct wl_egl_window *wl_egl_window = nullptr;
-#endif
 
 		// Whether a `WaylandThread` equivalent exists or not.
 		bool created = false;
@@ -162,10 +154,6 @@ class DisplayServerWayland : public DisplayServer {
 #ifdef RD_ENABLED
 	RenderingContextDriver *rendering_context = nullptr;
 	RenderingDevice *rendering_device = nullptr;
-#endif
-
-#ifdef GLES3_ENABLED
-	EGLManager *egl_manager = nullptr;
 #endif
 
 #ifdef SPEECHD_ENABLED
@@ -292,7 +280,6 @@ public:
 
 	virtual void window_set_max_size(const Size2i p_size, DisplayServerEnums::WindowID p_window_id = DisplayServerEnums::MAIN_WINDOW_ID) override;
 	virtual Size2i window_get_max_size(DisplayServerEnums::WindowID p_window_id = DisplayServerEnums::MAIN_WINDOW_ID) const override;
-	virtual void gl_window_make_current(DisplayServerEnums::WindowID p_window_id) override;
 
 	virtual void window_set_transient(DisplayServerEnums::WindowID p_window_id, DisplayServerEnums::WindowID p_parent) override;
 

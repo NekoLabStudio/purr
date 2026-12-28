@@ -252,6 +252,9 @@ bool SceneShaderForwardClustered::ShaderData::is_animated() const {
 }
 
 bool SceneShaderForwardClustered::ShaderData::casts_shadows() const {
+	if (uses_coverage_cutout()) {
+		return true;
+	}
 	bool has_read_screen_alpha = uses_screen_texture || uses_depth_texture || uses_normal_texture;
 	bool has_base_alpha = (uses_alpha && (!uses_alpha_clip || uses_alpha_antialiasing)) || has_read_screen_alpha;
 	bool has_alpha = has_base_alpha || uses_blend_alpha;
@@ -449,7 +452,14 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
 		} else {
 			blend_state = blend_state_color_opaque;
 
-			if (depth_pre_pass_enabled) {
+			if (uses_coverage_cutout()) {
+				// The depth prepass keeps only fully covered pixels. Edge
+				// samples must still depth-test and write here. A separate
+				// specular pass needs the diffuse alpha for subsurface data.
+				if (multisample_state.sample_count != RD::TEXTURE_SAMPLES_1 && !(p_pipeline_key.color_pass_flags & PIPELINE_COLOR_PASS_FLAG_SEPARATE_SPECULAR)) {
+					multisample_state.enable_alpha_to_coverage = true;
+				}
+			} else if (depth_pre_pass_enabled) {
 				// We already have a depth from the depth pre-pass, there is no need to write it again.
 				// In addition we can use COMPARE_OP_EQUAL instead of COMPARE_OP_LESS_OR_EQUAL.
 				// This way we can use the early depth test to discard transparent fragments before the fragment shader even starts.
@@ -563,7 +573,7 @@ bool SceneShaderForwardClustered::ShaderData::is_valid() const {
 
 SceneShaderForwardClustered::ShaderData::ShaderData() :
 		shader_list_element(this) {
-	pipeline_hash_map.set_creation_object_and_function(this, &ShaderData::_create_pipeline);
+	pipeline_hash_map.set_creation_object_and_function(this, &ShaderData::_create_pipeline, SceneShaderForwardClustered::singleton->pipeline_workers);
 	pipeline_hash_map.set_compilations(SceneShaderForwardClustered::singleton->pipeline_compilations, &SceneShaderForwardClustered::singleton_mutex);
 }
 
@@ -619,6 +629,9 @@ Mutex SceneShaderForwardClustered::singleton_mutex;
 SceneShaderForwardClustered::SceneShaderForwardClustered() {
 	// there should be only one of these, contained within our RenderFM singleton.
 	singleton = this;
+	// Hundreds of scene PSOs can be in flight during loading. Keep them
+	// off the queue that feeds shader bytecode, resources and 2D draws.
+	pipeline_workers = WorkerThreadPool::get_named_pool(SNAME("ScenePipelines"));
 }
 
 SceneShaderForwardClustered::~SceneShaderForwardClustered() {
@@ -656,7 +669,7 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 			shader_versions.push_back(ShaderRD::VariantDefine(SHADER_GROUP_MULTIVIEW, base_define + "\n#define USE_MULTIVIEW\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_NORMAL_ROUGHNESS\n", false)); // SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_MULTIVIEW
 			shader_versions.push_back(ShaderRD::VariantDefine(SHADER_GROUP_ADVANCED_MULTIVIEW, base_define + "\n#define USE_MULTIVIEW\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_NORMAL_ROUGHNESS\n#define MODE_RENDER_VOXEL_GI\n", false)); // SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW
 			shader_versions.push_back(ShaderRD::VariantDefine(SHADER_GROUP_ADVANCED, base_define + "\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_MATERIAL\n", false)); // SHADER_VERSION_DEPTH_PASS_WITH_MATERIAL
-			shader_versions.push_back(ShaderRD::VariantDefine(SHADER_GROUP_ADVANCED, base_define + "\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_SDF\n", false)); // SHADER_VERSION_DEPTH_PASS_WITH_SDF
+			shader_versions.push_back(ShaderRD::VariantDefine(SHADER_GROUP_SDF, base_define + "\n#define MODE_RENDER_DEPTH\n#define MODE_RENDER_SDF\n", false)); // SHADER_VERSION_DEPTH_PASS_WITH_SDF
 		}
 
 		Vector<String> color_pass_flags = {
@@ -677,9 +690,12 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 
 			// Assign a group based on what features this pass contains.
 			ShaderGroup group = SHADER_GROUP_BASE;
-			bool advanced_group = (i & SHADER_COLOR_PASS_FLAG_SEPARATE_SPECULAR) || (i & SHADER_COLOR_PASS_FLAG_LIGHTMAP) || (i & SHADER_COLOR_PASS_FLAG_MOTION_VECTORS);
+			bool advanced_group = (i & SHADER_COLOR_PASS_FLAG_SEPARATE_SPECULAR) || (i & SHADER_COLOR_PASS_FLAG_MOTION_VECTORS);
 			bool multiview_group = i & SHADER_COLOR_PASS_FLAG_MULTIVIEW;
-			if (advanced_group && multiview_group) {
+			// Motion vectors and separate specular do not imply baked lighting.
+			if (i & SHADER_COLOR_PASS_FLAG_LIGHTMAP) {
+				group = multiview_group ? SHADER_GROUP_LIGHTMAP_MULTIVIEW : SHADER_GROUP_LIGHTMAP;
+			} else if (advanced_group && multiview_group) {
 				group = SHADER_GROUP_ADVANCED_MULTIVIEW;
 			} else if (advanced_group) {
 				group = SHADER_GROUP_ADVANCED;
@@ -692,7 +708,14 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 
 		Vector<uint64_t> dynamic_buffers;
 		dynamic_buffers.push_back(ShaderRD::DynamicBuffer::encode(RenderForwardClustered::RENDER_PASS_UNIFORM_SET, 2));
-		shader.initialize(shader_versions, p_defines, Vector<RD::PipelineImmutableSampler>(), dynamic_buffers);
+		String defines = p_defines;
+		if (bool(GLOBAL_GET("rendering/reflections/local_diffuse_blending"))) {
+			defines += "\n#define LOCAL_DIFFUSE_BLENDING\n";
+		}
+		if (bool(GLOBAL_GET("rendering/shading/thin_backlight_scattering"))) {
+			defines += "\n#define THIN_BACKLIGHT_SCATTERING\n";
+		}
+		shader.initialize(shader_versions, defines, Vector<RD::PipelineImmutableSampler>(), dynamic_buffers);
 
 		if (RendererCompositorRD::get_singleton()->is_xr_enabled()) {
 			shader.enable_group(SHADER_GROUP_MULTIVIEW);
@@ -770,6 +793,7 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 		actions.renames["SSS_TRANSMITTANCE_BOOST"] = "transmittance_boost";
 		actions.renames["BACKLIGHT"] = "backlight";
 		actions.renames["AO"] = "ao";
+		actions.renames["DIRECTIONAL_VISIBILITY"] = "directional_visibility";
 		actions.renames["AO_LIGHT_AFFECT"] = "ao_light_affect";
 		actions.renames["EMISSION"] = "emission";
 		actions.renames["POINT_COORD"] = "point_coord";
@@ -1038,6 +1062,19 @@ void SceneShaderForwardClustered::set_default_specialization(const ShaderSpecial
 
 void SceneShaderForwardClustered::enable_multiview_shader_group() {
 	shader.enable_group(SHADER_GROUP_MULTIVIEW);
+}
+
+void SceneShaderForwardClustered::enable_lightmap_shader_group(bool p_needs_multiview) {
+	shader.enable_group(SHADER_GROUP_LIGHTMAP);
+	if (p_needs_multiview) {
+		shader.enable_group(SHADER_GROUP_LIGHTMAP_MULTIVIEW);
+	}
+}
+
+void SceneShaderForwardClustered::enable_sdf_shader_group() {
+	// The voxel pass uses image atomics. Enabling motion vectors or normal
+	// buffers should not compile this variant for every material in the scene.
+	shader.enable_group(SHADER_GROUP_SDF);
 }
 
 void SceneShaderForwardClustered::enable_advanced_shader_group(bool p_needs_multiview) {

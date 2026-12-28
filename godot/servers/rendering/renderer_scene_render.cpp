@@ -240,32 +240,24 @@ int RendererSceneRender::environment_get_camera_feed_id(RID p_env) const {
 
 // Tonemap
 
-void RendererSceneRender::environment_set_tonemap(RID p_env, RSE::EnvironmentToneMapper p_tone_mapper, float p_exposure, float p_white) {
-	environment_storage.environment_set_tonemap(p_env, p_tone_mapper, p_exposure, p_white);
-}
-
-RSE::EnvironmentToneMapper RendererSceneRender::environment_get_tone_mapper(RID p_env) const {
-	return environment_storage.environment_get_tone_mapper(p_env);
+void RendererSceneRender::environment_set_tonemap_exposure(RID p_env, float p_exposure) {
+	environment_storage.environment_set_tonemap_exposure(p_env, p_exposure);
 }
 
 float RendererSceneRender::environment_get_exposure(RID p_env) const {
 	return environment_storage.environment_get_exposure(p_env);
 }
 
-float RendererSceneRender::environment_get_white(RID p_env, bool p_limit_agx_white, float p_output_max_value) const {
-	return environment_storage.environment_get_white(p_env, p_limit_agx_white, p_output_max_value);
+float RendererSceneRender::environment_get_white(RID p_env) const {
+	return environment_storage.environment_get_white(p_env);
 }
 
-void RendererSceneRender::environment_set_tonemap_agx_contrast(RID p_env, float p_agx_contrast) {
-	environment_storage.environment_set_tonemap_agx_contrast(p_env, p_agx_contrast);
+void RendererSceneRender::environment_set_tonemap_parametric(RID p_env, float p_slope, float p_toe, float p_shoulder, float p_white_clip) {
+	environment_storage.environment_set_tonemap_parametric(p_env, p_slope, p_toe, p_shoulder, p_white_clip);
 }
 
-float RendererSceneRender::environment_get_tonemap_agx_contrast(RID p_env) const {
-	return environment_storage.environment_get_tonemap_agx_contrast(p_env);
-}
-
-RendererEnvironmentStorage::TonemapParameters RendererSceneRender::environment_get_tonemap_parameters(RID p_env, bool p_limit_agx_white, float p_output_max_value) const {
-	return environment_storage.environment_get_tonemap_parameters(p_env, p_limit_agx_white, p_output_max_value);
+RendererEnvironmentStorage::TonemapParameters RendererSceneRender::environment_get_tonemap_parameters(RID p_env) const {
+	return environment_storage.environment_get_tonemap_parameters(p_env);
 }
 
 // Fog

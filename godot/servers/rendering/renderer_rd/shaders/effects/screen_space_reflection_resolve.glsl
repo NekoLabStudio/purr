@@ -13,6 +13,7 @@ layout(set = 0, binding = 3) uniform sampler2D source_normal_roughness_half;
 layout(set = 0, binding = 4) uniform sampler2D source_color;
 layout(set = 0, binding = 5) uniform sampler2D source_mip_level;
 layout(rgba16f, set = 0, binding = 6) uniform restrict writeonly image2D output_color;
+layout(set = 0, binding = 7) uniform sampler2D source_tile_mask;
 
 layout(push_constant, std430) uniform Params {
 	ivec2 screen_size;
@@ -62,14 +63,29 @@ void main() {
 		return;
 	}
 
+	// Skip reading full-res depth and normal_roughness on 16x16 tiles classified as wholly rough or sky.
+	ivec2 tile_pos = min(ivec2(gl_WorkGroupID.xy >> 1), textureSize(source_tile_mask, 0) - ivec2(1));
+	if (texelFetch(source_tile_mask, tile_pos, 0).x == 0.0) {
+		imageStore(output_color, pixel_pos, vec4(0.0));
+		return;
+	}
+
 	float depth = texelFetch(source_depth, pixel_pos, 0).x;
+	if (depth == 0.0) {
+		imageStore(output_color, pixel_pos, vec4(0.0));
+		return;
+	}
 	vec4 normal_roughness = texelFetch(source_normal_roughness, pixel_pos, 0);
-	vec3 normal = normalize(normal_roughness.xyz * 2.0 - 1.0);
 	float roughness = normal_roughness.w;
 	if (roughness > 0.5) {
 		roughness = 1.0 - roughness;
 	}
 	roughness /= (127.0 / 255.0);
+	if (roughness >= 0.7) {
+		imageStore(output_color, pixel_pos, vec4(0.0));
+		return;
+	}
+	vec3 normal = normalize(normal_roughness.xyz * 2.0 - 1.0);
 
 	vec2 half_tex_coord = (pixel_pos + 0.5) * 0.5;
 	vec2 bilinear_weights = fract(half_tex_coord);

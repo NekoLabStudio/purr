@@ -53,6 +53,10 @@ public:
 	bool is_reporting() const;
 	void set_long_frame_ms(float p_ms);
 	float get_long_frame_ms() const;
+	void prepare_canvas_rect(RID p_target, RID p_material);
+	void set_target_warming(RID p_target, bool p_enabled);
+	uint32_t get_pending_pipelines() const;
+	uint64_t get_warmup_misses() const;
 	void set_screen_hidden(bool p_hidden);
 	bool is_screen_hidden() const;
 

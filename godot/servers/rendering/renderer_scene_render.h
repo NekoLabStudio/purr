@@ -138,13 +138,11 @@ public:
 	int environment_get_camera_feed_id(RID p_env) const;
 
 	// Tonemap
-	void environment_set_tonemap(RID p_env, RSE::EnvironmentToneMapper p_tone_mapper, float p_exposure, float p_white);
-	RSE::EnvironmentToneMapper environment_get_tone_mapper(RID p_env) const;
+	void environment_set_tonemap_exposure(RID p_env, float p_exposure);
 	float environment_get_exposure(RID p_env) const;
-	float environment_get_white(RID p_env, bool p_limit_agx_white, float p_output_max_value) const;
-	void environment_set_tonemap_agx_contrast(RID p_env, float p_agx_contrast);
-	float environment_get_tonemap_agx_contrast(RID p_env) const;
-	RendererEnvironmentStorage::TonemapParameters environment_get_tonemap_parameters(RID p_env, bool p_limit_agx_white, float p_output_max_value) const;
+	float environment_get_white(RID p_env) const;
+	void environment_set_tonemap_parametric(RID p_env, float p_slope, float p_toe, float p_shoulder, float p_white_clip);
+	RendererEnvironmentStorage::TonemapParameters environment_get_tonemap_parameters(RID p_env) const;
 
 	// Fog
 	void environment_set_fog(RID p_env, bool p_enable, const Color &p_light_color, float p_light_energy, float p_sun_scatter, float p_density, float p_height, float p_height_density, float p_aerial_perspective, float p_sky_affect, RSE::EnvironmentFogMode p_mode);

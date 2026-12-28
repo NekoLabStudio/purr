@@ -5,8 +5,7 @@ Import("env_modules")
 
 env_graphics = env_modules.Clone()
 
-# The screen effects need the RenderingDevice renderers (Forward+ and Mobile), whose shaders they
-# share the build of.
+# The screen effects share the clustered renderer’s shader build.
 if "RD_GLSL" in env["BUILDERS"]:
     env_graphics.Append(CPPDEFINES=["SCREEN_EFFECTS_ENABLED"])
     includes = [str(f) for f in Glob("effects/*_inc.glsl")]

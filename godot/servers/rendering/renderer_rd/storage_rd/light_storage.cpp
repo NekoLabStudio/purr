@@ -1127,7 +1127,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 
 		RID projector = light->projector;
 
-		if (projector.is_valid() && type != RSE::LIGHT_AREA) {
+		if (projector.is_valid() && (type == RSE::LIGHT_OMNI || (type == RSE::LIGHT_SPOT && spot_angle > 0.0f && spot_angle < 90.0f))) {
 			Rect2 rect = texture_storage->decal_atlas_get_texture_rect(projector);
 
 			if (type == RSE::LIGHT_SPOT) {
@@ -1252,6 +1252,23 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			}
 		} else {
 			light_data.shadow_opacity = 0.0;
+			// The projector shares the shadow transform, including in views
+			// where shadows are disabled, faded out or evicted from the atlas.
+			// Never reuse the previous light's matrix from this packed slot.
+			if (projector.is_valid() && light_data.projector_rect[2] != 0.0f) {
+				const Transform3D modelview = (inverse_transform * light_transform).inverse();
+				if (type == RSE::LIGHT_SPOT) {
+					Projection lens;
+					lens.set_perspective(spot_angle * 2.0f, 1.0f, MIN(0.025f, radius * 0.5f), radius);
+					Projection bias;
+					bias.set_light_bias();
+					Projection correction;
+					correction.set_depth_correction(false, true, false);
+					RendererRD::MaterialStorage::store_camera(bias * correction * lens * modelview, light_data.shadow_matrix);
+				} else if (type == RSE::LIGHT_OMNI) {
+					RendererRD::MaterialStorage::store_transform(modelview, light_data.shadow_matrix);
+				}
+			}
 		}
 
 		light_instance->cull_mask = light->cull_mask;
@@ -1652,6 +1669,13 @@ void LightStorage::reflection_probe_instance_set_transform(RID p_instance, const
 
 	rpi->transform = p_transform;
 	rpi->dirty = true;
+}
+
+void LightStorage::reflection_probe_instance_shift(RID p_instance, const Vector3 &p_by) {
+	ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL(rpi);
+
+	rpi->transform.origin += p_by;
 }
 
 bool LightStorage::reflection_probe_has_atlas_index(RID p_instance) {

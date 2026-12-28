@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RadianceGrid" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../godot/doc/class.xsd">
+	<brief_description>
+		A local field of indirect diffuse light for a streamed 3D world.
+	</brief_description>
+	<description>
+		Build a grid from the nearby static triangles in stable world coordinates. Relight the same geometry when the sky, sun or local emitters change. All cameras using the bound environment sample the same field before material occlusion, including stereo views. Geometry outside the camera still contributes. Small grids compute one diffuse bounce with approximate visibility. Widths of 32 and above compute two and resolve separate irradiance for each of the six axis directions. Thin surfaces below half the probe spacing can leak light.
+		Call [method voxelize] and [method trace] on a worker with immutable inputs. Keep the published grid alive until its replacement is ready. Use [method publish], [method rebase] and [method detach] on the main thread. The field fades to the environment at its boundaries.
+	</description>
+	<methods>
+		<method name="bake_transmission" qualifiers="static">
+			<return type="PackedVector4Array" />
+			<param index="0" name="faces" type="PackedVector3Array" />
+			<param index="1" name="coverage" type="float" />
+			<description>
+				Distributes the projected area of open triangle cards into sparse object-space cells. Pass the cutout fraction in the range (0, 1]. Each sample stores the centre and effective area. Reuse the result for all instances of the mesh.
+			</description>
+		</method>
+		<method name="detach">
+			<return type="void" />
+			<description>
+				Stops applying this grid to its environment. A replacement grid is unaffected.
+			</description>
+		</method>
+		<method name="publish">
+			<return type="void" />
+			<param index="0" name="environment" type="Environment" />
+			<param index="1" name="origin" type="Vector3" />
+			<param index="2" name="result" type="PackedByteArray" />
+			<description>
+				Uploads the result of [method trace] to a filtered volume. Pass the current origin offset or zero for a fixed world.
+			</description>
+		</method>
+		<method name="rebase">
+			<return type="void" />
+			<param index="0" name="origin" type="Vector3" />
+			<description>
+				Applies the absolute world origin offset without tracing or uploading the grid again.
+			</description>
+		</method>
+		<method name="trace" qualifiers="const">
+			<return type="PackedByteArray" />
+			<param index="0" name="sun_direction" type="Vector3" />
+			<param index="1" name="sun_energy" type="Color" />
+			<param index="2" name="sky_energy" type="Color" />
+			<param index="3" name="lights" type="PackedFloat32Array" />
+			<description>
+				Traces toward the sun using its world direction and linear RGB energies. Each group of eleven floats in [param lights] contains the position (XYZ), linear RGB energy, reach, unit emission direction (XYZ) and cutoff cosine. For an omnidirectional light use zero direction and a cutoff of -1. Returns an opaque buffer for [method publish].
+			</description>
+		</method>
+		<method name="voxelize" qualifiers="static">
+			<return type="RadianceGrid" />
+			<param index="0" name="centre" type="Vector3" />
+			<param index="1" name="spacing" type="float" />
+			<param index="2" name="width" type="int" />
+			<param index="3" name="geometry" type="Array" />
+			<param index="4" name="transmission" type="Array" default="[]" />
+			<description>
+				Builds an immutable grid around [param centre]. Each entry in [param geometry] pairs a [PackedVector3Array] of triangle triples with a linear diffuse [Color] or a [PackedByteArray] containing one sRGB byte triplet per triangle. Choose even [param width] from 8 to 48 and [param spacing] from 0.1 to 100 world units. Supply at least eight extra probe intervals around the field for offscreen surfaces. The grid holds ten vertical layers, or twelve at widths of 32 and above.
+				Each optional [param transmission] entry contains samples from [method bake_transmission], an [Array] of world [Transform3D] placements with uniform scale and a density from 0 to 1. These attenuate secondary light. Opaque triangles in the same cell always take precedence.
+			</description>
+		</method>
+	</methods>
+</class>

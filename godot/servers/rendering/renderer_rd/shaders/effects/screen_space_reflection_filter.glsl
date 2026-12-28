@@ -105,17 +105,39 @@ vec4 get_sample(ivec2 pixel_pos) {
 	return textureLod(source, (vec2(pixel_pos) + 0.5) / params.screen_size, 0);
 }
 
+shared uint tile_nonzero;
+
 void main() {
+	if (gl_LocalInvocationIndex == 0u) {
+		tile_nonzero = 0u;
+	}
+	barrier();
+
 	ivec2 global = ivec2(gl_GlobalInvocationID.xy);
 	ivec2 local = ivec2(gl_LocalInvocationID.xy);
 
-	cache[local.x * 2 + 0][local.y * 2 + 0] = get_sample(global + local - 4 + ivec2(0, 0));
-	cache[local.x * 2 + 1][local.y * 2 + 0] = get_sample(global + local - 4 + ivec2(1, 0));
-	cache[local.x * 2 + 0][local.y * 2 + 1] = get_sample(global + local - 4 + ivec2(0, 1));
-	cache[local.x * 2 + 1][local.y * 2 + 1] = get_sample(global + local - 4 + ivec2(1, 1));
+	vec4 s00 = get_sample(global + local - 4 + ivec2(0, 0));
+	vec4 s10 = get_sample(global + local - 4 + ivec2(1, 0));
+	vec4 s01 = get_sample(global + local - 4 + ivec2(0, 1));
+	vec4 s11 = get_sample(global + local - 4 + ivec2(1, 1));
+	cache[local.x * 2 + 0][local.y * 2 + 0] = s00;
+	cache[local.x * 2 + 1][local.y * 2 + 0] = s10;
+	cache[local.x * 2 + 0][local.y * 2 + 1] = s01;
+	cache[local.x * 2 + 1][local.y * 2 + 1] = s11;
+
+	if (max(max(s00.a, s10.a), max(s01.a, s11.a)) > 0.0) {
+		tile_nonzero = 1u;
+	}
 
 	memoryBarrierShared();
 	barrier();
+
+	if (tile_nonzero == 0u) {
+		if (all(lessThan(global, params.screen_size))) {
+			imageStore(dest, global, vec4(0.0));
+		}
+		return;
+	}
 
 	temp_cache[local.x][local.y * 2 + 0] = apply_gaus_horz(ivec2(local.x + 4, local.y * 2 + 0));
 	temp_cache[local.x][local.y * 2 + 1] = apply_gaus_horz(ivec2(local.x + 4, local.y * 2 + 1));

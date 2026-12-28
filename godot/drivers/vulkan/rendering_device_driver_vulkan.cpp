@@ -749,6 +749,16 @@ void RenderingDeviceDriverVulkan::_check_driver_workarounds(const VkPhysicalDevi
 				(p_device_properties.driverVersion < reset_descriptor_pool_broken_driver_begin || p_device_properties.driverVersion > reset_descriptor_pool_fixed_driver_begin);
 	}
 
+	// MoltenVK eagerly rebuilds Metal libraries when opening a saved cache.
+	// Under Wine it can also append the same pipelines on every launch.
+	// Keep sharing the live cache without reading or saving a disk image.
+#ifdef __APPLE__
+	// Older Apple runtimes may not expose VK_KHR_driver_properties.
+	session_only_pipeline_cache = true;
+#else
+	session_only_pipeline_cache = p_driver_properties && p_driver_properties->driverID == VK_DRIVER_ID_MOLTENVK;
+#endif
+
 	if (p_driver_properties != nullptr) {
 		// Workaround for Adreno drivers where ubershaders with a lot of constant literals crash the compiler.
 		driver_workarounds.disable_ubershaders =
@@ -3532,6 +3542,10 @@ RDD::CommandBufferID RenderingDeviceDriverVulkan::command_buffer_create(CommandP
 	return CommandBufferID(command_buffer);
 }
 
+void *RenderingDeviceDriverVulkan::command_buffer_for_external_compute(CommandBufferID p_cmd_buffer) {
+	return reinterpret_cast<CommandBufferInfo *>(p_cmd_buffer.id)->vk_command_buffer;
+}
+
 bool RenderingDeviceDriverVulkan::command_buffer_begin(CommandBufferID p_cmd_buffer) {
 	CommandBufferInfo *command_buffer = (CommandBufferInfo *)(p_cmd_buffer.id);
 
@@ -5425,15 +5439,20 @@ size_t RenderingDeviceDriverVulkan::pipeline_cache_query_size() {
 Vector<uint8_t> RenderingDeviceDriverVulkan::pipeline_cache_serialize() {
 	DEV_ASSERT(pipelines_cache.vk_cache);
 
+	// The size used to schedule the worker can already be obsolete.
+	// Re-query under the same lock as the copy. In particular, MoltenVK
+	// reports a validation error when handed a short output stream.
+	{
+		RWLockWrite lock(pipelines_cache.snapshot_lock);
+		const size_t bytes = pipeline_cache_query_size();
+		ERR_FAIL_COND_V(!bytes || bytes > UINT32_MAX - sizeof(PipelineCacheHeader), Vector<uint8_t>());
+		ERR_FAIL_COND_V(pipelines_cache.buffer.resize(bytes + sizeof(PipelineCacheHeader)) != OK, Vector<uint8_t>());
+
+		VkResult err = vkGetPipelineCacheData(vk_device, pipelines_cache.vk_cache, &pipelines_cache.current_size, pipelines_cache.buffer.ptrw() + sizeof(PipelineCacheHeader));
+		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, Vector<uint8_t>(), vformat("Couldn't take a complete Vulkan pipeline cache snapshot (VkResult error %d).", err));
+	}
+	// The loader checks the entire payload against the header.
 	pipelines_cache.buffer.resize(pipelines_cache.current_size + sizeof(PipelineCacheHeader));
-
-	VkResult err = vkGetPipelineCacheData(vk_device, pipelines_cache.vk_cache, &pipelines_cache.current_size, pipelines_cache.buffer.ptrw() + sizeof(PipelineCacheHeader));
-	// Incomplete is OK because the cache may have grown since the size was queried (unless when exiting).
-	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS && err != VK_INCOMPLETE, Vector<uint8_t>(), vformat("Couldn't get Vulkan pipeline cache data (VkResult error %d).", err));
-
-	// The real buffer size may now be bigger than the updated current_size.
-	// We take into account the new size but keep the buffer resized in a worst-case fashion.
-
 	PipelineCacheHeader *header = (PipelineCacheHeader *)pipelines_cache.buffer.ptrw();
 	header->data_size = pipelines_cache.current_size;
 	header->data_hash = hash_murmur3_buffer(pipelines_cache.buffer.ptr() + sizeof(PipelineCacheHeader), pipelines_cache.current_size);
@@ -6310,7 +6329,11 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(
 	VkPipeline vk_pipeline = VK_NULL_HANDLE;
 
 	POWERVR_ROGUE_SHADER_CRASH_WORKAROUND_MUTEX_LOCK
-	VkResult err = vkCreateGraphicsPipelines(vk_device, pipelines_cache.vk_cache, 1, &pipeline_create_info, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE), &vk_pipeline);
+	VkResult err;
+	{
+		RWLockRead lock(pipelines_cache.snapshot_lock);
+		err = vkCreateGraphicsPipelines(vk_device, pipelines_cache.vk_cache, 1, &pipeline_create_info, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE), &vk_pipeline);
+	}
 	POWERVR_ROGUE_SHADER_CRASH_WORKAROUND_MUTEX_UNLOCK
 
 	// Don't print error for VK_ERROR_UNKNOWN on Adreno 660.
@@ -6708,7 +6731,11 @@ RDD::RaytracingPipelineID RenderingDeviceDriverVulkan::raytracing_pipeline_creat
 	pipeline_create_info.maxPipelineRayRecursionDepth = p_max_trace_recursion_depth;
 
 	VkPipeline vk_pipeline = VK_NULL_HANDLE;
-	VkResult err = device_functions.CreateRaytracingPipelinesKHR(vk_device, VK_NULL_HANDLE, pipelines_cache.vk_cache, 1, &pipeline_create_info, nullptr, &vk_pipeline);
+	VkResult err;
+	{
+		RWLockRead lock(pipelines_cache.snapshot_lock);
+		err = device_functions.CreateRaytracingPipelinesKHR(vk_device, VK_NULL_HANDLE, pipelines_cache.vk_cache, 1, &pipeline_create_info, nullptr, &vk_pipeline);
+	}
 	ERR_FAIL_COND_V_MSG(err, RaytracingPipelineID(), vformat("Couldn't create Vulkan raytracing pipelines (VkResult error %d).", err));
 
 	return RaytracingPipelineID(vk_pipeline);
@@ -6829,7 +6856,11 @@ RDD::PipelineID RenderingDeviceDriverVulkan::compute_pipeline_create(ShaderID p_
 	VkPipeline vk_pipeline = VK_NULL_HANDLE;
 
 	POWERVR_ROGUE_SHADER_CRASH_WORKAROUND_MUTEX_LOCK
-	VkResult err = vkCreateComputePipelines(vk_device, pipelines_cache.vk_cache, 1, &pipeline_create_info, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE), &vk_pipeline);
+	VkResult err;
+	{
+		RWLockRead lock(pipelines_cache.snapshot_lock);
+		err = vkCreateComputePipelines(vk_device, pipelines_cache.vk_cache, 1, &pipeline_create_info, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE), &vk_pipeline);
+	}
 	POWERVR_ROGUE_SHADER_CRASH_WORKAROUND_MUTEX_UNLOCK
 
 	ERR_FAIL_COND_V_MSG(err, PipelineID(), vformat("Couldn't create Vulkan compute pipelines (VkResult error %d).", err));
@@ -7460,6 +7491,8 @@ uint64_t RenderingDeviceDriverVulkan::limit_get(Limit p_limit) {
 
 uint64_t RenderingDeviceDriverVulkan::api_trait_get(ApiTrait p_trait) {
 	switch (p_trait) {
+		case API_TRAIT_SESSION_ONLY_PIPELINE_CACHE:
+			return session_only_pipeline_cache;
 		case API_TRAIT_TEXTURE_TRANSFER_ALIGNMENT:
 			return (uint64_t)MAX((uint64_t)16, physical_device_properties.limits.optimalBufferCopyOffsetAlignment);
 		case API_TRAIT_SHADER_CHANGE_INVALIDATION:

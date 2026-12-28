@@ -750,7 +750,7 @@ void MDLibrary::set_label(NS::String *p_label) {
 /// Loads the MTLLibrary when the library is first accessed.
 class MDLazyLibrary final : public MDLibrary {
 	NS::SharedPtr<MTL::Library> _library;
-	NS::Error *_error = nullptr;
+	NS::SharedPtr<NS::Error> _error;
 	std::shared_mutex _mu;
 	bool _loaded = false;
 	MTL::Device *_device = nullptr;
@@ -781,7 +781,7 @@ MDLazyLibrary::MDLazyLibrary(ShaderCacheEntry *p_entry,
 				),
 		_device(p_device),
 		_source(NS::RetainPtr(p_source)),
-		_options(NS::RetainPtr(p_options)) {
+		_options(NS::TransferPtr(p_options->copy())) {
 }
 
 void MDLazyLibrary::_load() {
@@ -804,7 +804,7 @@ void MDLazyLibrary::_load() {
 	NS::Error *error = nullptr;
 	_library = NS::TransferPtr(_device->newLibrary(_source.get(), _options.get(), &error));
 	os_signpost_interval_end(LOG_INTERVALS, compile_id, "shader_compile");
-	_error = error;
+	_error = NS::RetainPtr(error);
 	_device = nullptr;
 	_source.reset();
 	_options.reset();
@@ -818,80 +818,7 @@ MTL::Library *MDLazyLibrary::get_library() {
 
 NS::Error *MDLazyLibrary::get_error() {
 	_load();
-	return _error;
-}
-
-#pragma mark - MDImmediateLibrary
-
-/// Loads the MTLLibrary immediately on initialization, using Metal's async compilation API.
-class MDImmediateLibrary final : public MDLibrary {
-	NS::SharedPtr<MTL::Library> _library;
-	NS::Error *_error = nullptr;
-	std::mutex _cv_mutex;
-	std::condition_variable _cv;
-	bool _complete = false;
-
-	void _check_and_wait() {
-		std::unique_lock<std::mutex> lock(_cv_mutex);
-		_cv.wait(lock, [this] { return _complete; });
-	}
-
-public:
-	MDImmediateLibrary(ShaderCacheEntry *p_entry,
-			MTL::Device *p_device,
-			NS::String *p_source,
-			MTL::CompileOptions *p_options);
-	~MDImmediateLibrary() override;
-
-	MTL::Library *get_library() override;
-	NS::Error *get_error() override;
-};
-
-MDImmediateLibrary::MDImmediateLibrary(ShaderCacheEntry *p_entry,
-		MTL::Device *p_device,
-		NS::String *p_source,
-		MTL::CompileOptions *p_options) :
-		MDLibrary(p_entry
-#ifdef DEV_ENABLED
-				,
-				p_source
-#endif
-		) {
-	os_signpost_id_t compile_id = (os_signpost_id_t)(uintptr_t)this;
-	os_signpost_interval_begin(LOG_INTERVALS, compile_id, "shader_compile",
-			"shader_name=%{public}s stage=%{public}s hash=%X",
-			p_entry->name.get_data(), SHADER_STAGE_NAMES[p_entry->stage], p_entry->key.short_sha());
-
-	// Use Metal's async compilation API with std::function callback.
-	p_device->newLibrary(p_source, p_options, [this, compile_id, p_entry](MTL::Library *library, NS::Error *error) {
-		os_signpost_interval_end(LOG_INTERVALS, compile_id, "shader_compile");
-		if (library) {
-			_library = NS::RetainPtr(library);
-		}
-		_error = error;
-		if (error) {
-			ERR_PRINT(vformat(U"Error compiling shader %s: %s", p_entry->name.get_data(), error->localizedDescription()->utf8String()));
-		}
-
-		std::lock_guard<std::mutex> lock(_cv_mutex);
-		_complete = true;
-		_cv.notify_all();
-	});
-}
-
-MDImmediateLibrary::~MDImmediateLibrary() {
-	// Wait for the async compilation callback to complete before destroying to avoid segfault.
-	_check_and_wait();
-}
-
-MTL::Library *MDImmediateLibrary::get_library() {
-	_check_and_wait();
-	return _library.get();
-}
-
-NS::Error *MDImmediateLibrary::get_error() {
-	_check_and_wait();
-	return _error;
+	return _error.get();
 }
 
 #pragma mark - MDBinaryLibrary
@@ -899,7 +826,7 @@ NS::Error *MDImmediateLibrary::get_error() {
 /// Loads the MTLLibrary from pre-compiled binary data.
 class MDBinaryLibrary final : public MDLibrary {
 	NS::SharedPtr<MTL::Library> _library;
-	NS::Error *_error = nullptr;
+	NS::SharedPtr<NS::Error> _error;
 
 public:
 	MDBinaryLibrary(ShaderCacheEntry *p_entry,
@@ -928,7 +855,7 @@ MDBinaryLibrary::MDBinaryLibrary(ShaderCacheEntry *p_entry,
 	NS::Error *error = nullptr;
 	_library = NS::TransferPtr(p_device->newLibrary(p_data, &error));
 	if (error != nullptr) {
-		_error = error;
+		_error = NS::RetainPtr(error);
 		ERR_PRINT(vformat("Unable to load shader library: %s", error->localizedDescription()->utf8String()));
 	}
 }
@@ -938,7 +865,7 @@ MTL::Library *MDBinaryLibrary::get_library() {
 }
 
 NS::Error *MDBinaryLibrary::get_error() {
-	return _error;
+	return _error.get();
 }
 
 #pragma mark - MDLibrary Factory Methods
@@ -946,19 +873,10 @@ NS::Error *MDBinaryLibrary::get_error() {
 std::shared_ptr<MDLibrary> MDLibrary::create(ShaderCacheEntry *p_entry,
 		MTL::Device *p_device,
 		NS::String *p_source,
-		MTL::CompileOptions *p_options,
-		ShaderLoadStrategy p_strategy) {
-	std::shared_ptr<MDLibrary> lib;
-	switch (p_strategy) {
-		case ShaderLoadStrategy::IMMEDIATE:
-			[[fallthrough]];
-		default:
-			lib = std::make_shared<MDImmediateLibrary>(p_entry, p_device, p_source, p_options);
-			break;
-		case ShaderLoadStrategy::LAZY:
-			lib = std::make_shared<MDLazyLibrary>(p_entry, p_device, p_source, p_options);
-			break;
-	}
+		MTL::CompileOptions *p_options) {
+	// A feature group describes possible passes. Many of their stages
+	// are never used for an actual draw on this device.
+	auto lib = std::make_shared<MDLazyLibrary>(p_entry, p_device, p_source, p_options);
 	p_entry->library = lib;
 	return lib;
 }

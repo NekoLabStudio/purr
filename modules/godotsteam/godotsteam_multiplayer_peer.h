@@ -159,7 +159,7 @@ public:
 
 	// Helper lobby mode
 	Error host_with_lobby(uint64_t p_lobby_id);
-	Error connect_to_lobby(uint64_t p_lobby_id);
+	Error connect_to_lobby(uint64_t p_lobby_id, int p_peer_id = 0);
 
 	// Helper functions
 	uint64_t get_steam_id_for_peer_id(int p_peer_id);

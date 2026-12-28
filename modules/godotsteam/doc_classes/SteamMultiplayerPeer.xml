@@ -24,10 +24,12 @@
 		<method name="connect_to_lobby">
 			<return type="int" enum="Error" />
 			<param index="0" name="lobby_id" type="int" />
+			<param index="1" name="peer_id" type="int" default="0" />
 			<description>
 				Checks you are in the lobby by calling [method Steam.getLobbyOwner] or prints an error [constant ERR_CANT_CREATE].
 				It then calls [method SteamMultiplayerPeer.create_client] for the host or prints an [enum Error] enum if there is no host found.
 				Finally it connects to the rest of the members of the lobby, calling add_peer for each.
+				With [param peer_id] greater than 1, the client takes that peer ID instead of a random one: a client reconnecting to a new host after the old one left keeps the ID it had.
 				Returns [constant OK] upon success; otherwise, [constant ERR_ALREADY_IN_USE] if [b]connection_status[/b] is not [constant MultiplayerPeer.CONNECTION_DISCONNECTED].
 			</description>
 		</method>

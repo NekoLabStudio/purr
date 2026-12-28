@@ -178,8 +178,7 @@ public:
 		}
 	};
 
-	/// @brief Returns `true` if the shader failed to compile and the compiled library data is invalid.
-	bool is_invalid() const {
+	virtual bool requires_runtime_compilation() const override {
 		return mtl_reflection_data.is_invalid();
 	}
 
@@ -232,6 +231,8 @@ public:
 	Vector<StageData> mtl_shaders; // compliment to shaders
 
 private:
+	friend class RenderingShaderContainerFormatMetal;
+
 	struct ToolchainProperties {
 		MinOsVersion os_version_min_required;
 		uint32_t metal_version = UINT32_MAX;
@@ -242,11 +243,9 @@ private:
 
 	ToolchainProperties compiler_props;
 
-	void _initialize_toolchain_properties();
-
-private:
 	const MetalDeviceProfile *device_profile = nullptr;
 	bool export_mode = false;
+	bool strip_debug = false;
 
 	Vector<UniformData> mtl_reflection_binding_set_uniforms_data; // compliment to reflection_binding_set_uniforms_data
 
@@ -256,9 +255,6 @@ private:
 
 public:
 	static constexpr uint32_t FORMAT_VERSION = 3;
-
-	void set_export_mode(bool p_export_mode) { export_mode = p_export_mode; }
-	void set_device_profile(const MetalDeviceProfile *p_device_profile) { device_profile = p_device_profile; }
 
 	struct MetalShaderReflection {
 		Vector<Vector<UniformData>> uniform_sets;
@@ -286,6 +282,9 @@ class RenderingShaderContainerFormatMetal : public RenderingShaderContainerForma
 	bool export_mode = false;
 
 	const MetalDeviceProfile *device_profile = nullptr;
+	RenderingShaderContainerMetal::ToolchainProperties compiler_props;
+
+	void _initialize_toolchain_properties();
 
 public:
 	virtual Ref<RenderingShaderContainer> create_container() const override;

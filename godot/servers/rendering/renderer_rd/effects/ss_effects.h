@@ -68,6 +68,7 @@
 #define RB_HIZ SNAME("hiz")
 #define RB_SSR SNAME("ssr")
 #define RB_MIP_LEVEL SNAME("mip_level")
+#define RB_TILE_MASK SNAME("tile_mask")
 
 #define RB_SSCS SNAME("sscs")
 
@@ -503,7 +504,7 @@ private:
 
 		ScreenSpaceReflectionShaderRD ssr_shader;
 		RID ssr_shader_version;
-		PipelineDeferredRD ssr_pipeline;
+		PipelineDeferredRD ssr_pipelines[2];
 		RID ubo;
 
 		ScreenSpaceReflectionFilterShaderRD filter_shader;

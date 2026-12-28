@@ -32,6 +32,7 @@
 
 #if defined(METAL_ENABLED) && !defined(VISIONOS_ENABLED)
 #define METAL_MFXTEMPORAL_ENABLED
+#include "servers/rendering/renderer_rd/shaders/effects/metal_fx_prepare.glsl.gen.h"
 #endif
 
 #ifdef METAL_ENABLED
@@ -95,6 +96,7 @@ public:
 
 struct MFXTemporalContext {
 	MTLFX::TemporalScalerBase *scaler = nullptr;
+	bool use_reactive_mask = false;
 	MFXTemporalContext() = default;
 	~MFXTemporalContext();
 };
@@ -107,7 +109,9 @@ class MFXTemporalEffect {
 		RDD::TextureID depth;
 		RDD::TextureID motion;
 		RDD::TextureID exposure;
+		RDD::TextureID reactive;
 		Vector2 jitter_offset;
+		Vector2i input_size;
 		RDD::TextureID dst;
 		bool reset = false;
 
@@ -117,7 +121,9 @@ class MFXTemporalEffect {
 				RDD::TextureID p_depth,
 				RDD::TextureID p_motion,
 				RDD::TextureID p_exposure,
+				RDD::TextureID p_reactive,
 				Vector2 p_jitter_offset,
+				Vector2i p_input_size,
 				RDD::TextureID p_dst,
 				const MFXTemporalContext &p_ctx,
 				bool p_reset) :
@@ -127,7 +133,9 @@ class MFXTemporalEffect {
 				depth(p_depth),
 				motion(p_motion),
 				exposure(p_exposure),
+				reactive(p_reactive),
 				jitter_offset(p_jitter_offset),
+				input_size(p_input_size),
 				dst(p_dst),
 				reset(p_reset) {}
 
@@ -141,6 +149,17 @@ class MFXTemporalEffect {
 
 	static void callback(RDD *p_driver, RDD::CommandBufferID p_command_buffer, CallbackArgs *p_userdata);
 
+	enum PrepareMode {
+		MASK,
+		EXPOSURE,
+		MODE_MAX
+	};
+	MetalFxPrepareShaderRD prepare;
+	RID prepare_version;
+	RID pipelines[MODE_MAX];
+
+	void _dispatch(PrepareMode p_mode, RID p_source, RID p_dest, Size2i p_size, RID p_depth, float p_scale);
+
 public:
 	MFXTemporalEffect();
 	~MFXTemporalEffect();
@@ -153,18 +172,21 @@ public:
 		RDD::DataFormat motion_format;
 		RDD::DataFormat reactive_format;
 		RDD::DataFormat output_format;
-		Vector2 motion_vector_scale;
 	};
 
 	MFXTemporalContext *create_context(CreateParams p_params) const;
+	void prepare_reactive(const Ref<RenderSceneBuffersRD> &p_buffers, bool p_has_transparency);
+	RID prepare_exposure(const Ref<RenderSceneBuffersRD> &p_buffers, float p_exposure, RID p_luminance, float p_auto_scale);
 
 	struct Params {
 		RID src;
 		RID depth;
 		RID motion;
 		RID exposure;
+		RID reactive;
 		RID dst;
 		Vector2 jitter_offset;
+		Vector2i input_size; // This frame's, up to the context's input size.
 		bool reset = false;
 	};
 

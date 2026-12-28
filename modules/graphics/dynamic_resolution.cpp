@@ -24,16 +24,12 @@ namespace {
 const float STEP = 0.05;
 // How often it looks at the timings (frames), and the GPU time's smoothing.
 const int CHECK_FRAMES = 15;
-const double SMOOTHING = 0.15;
 // The share of a frame the 3D view aims to take on the GPU, leaving room for the rest (2D, other
 // views, spikes). It leaves more room when frames come late with the 3D view within its share.
 const double HEADROOM = 0.85;
 const double MIN_HEADROOM = 0.5;
 const double HEADROOM_STEP = 0.05;
-const double CALM_SECONDS = 10.0; // Without late frames, room left is given back after this.
-const double LATE = 1.5; // A frame is late at this many times the budget.
-const int LATE_IN_A_CHECK = 3;
-const double BUSY_GPU = 0.4; // Late frames count against the GPU when the 3D view takes this much.
+const double CALM_SECONDS = 4.0; // Without late frames, room left is given back after this.
 const int CHECKS_BEFORE_RISING = 2; // Scale only rises after this many checks with room, a step at a time.
 // The frame rate held on a screen unless the game sets one (or vertical sync is off).
 const float DEFAULT_TARGET_FPS = 60.0;
@@ -67,21 +63,15 @@ float DynamicResolution::get_frame_rate_target() const {
 	}
 	Viewport *viewport = _viewport();
 	float rate = FramePacing::refresh_rate(viewport);
-	if (viewport != nullptr && viewport->is_using_xr()) {
-		return rate; // The headset sets the pace.
+	const bool stereo = viewport != nullptr && viewport->is_using_xr();
+	if (!stereo) {
+		DisplayServer *display = DisplayServer::get_singleton();
+		if (display == nullptr || display->window_get_vsync_mode(DisplayServerEnums::MAIN_WINDOW_ID) != DisplayServerEnums::VSYNC_DISABLED) {
+			rate = MIN(rate, DEFAULT_TARGET_FPS);
+		}
 	}
-	DisplayServer *display = DisplayServer::get_singleton();
-	// On a faster display, 60 at most with vertical sync on: most players would rather have the
-	// picture sharp at 60 than soft at 120. Vertical sync off asks for the most frames there are.
-	if (display == nullptr || display->window_get_vsync_mode(DisplayServerEnums::MAIN_WINDOW_ID) != DisplayServerEnums::VSYNC_DISABLED) {
-		rate = MIN(rate, DEFAULT_TARGET_FPS);
-	}
-	// A cap of the game's own counts; FramePacing's doesn't: it caps because the full rate isn't held.
-	int max_fps = Engine::get_singleton()->get_max_fps();
-	if (FramePacing::get_singleton() != nullptr && max_fps == FramePacing::get_singleton()->get_own_cap()) {
-		max_fps = 0;
-	}
-	return max_fps > 0 ? MIN(rate, float(max_fps)) : rate;
+	const int own_cap = FramePacing::get_singleton() ? FramePacing::get_singleton()->get_own_cap() : 0;
+	return ResolutionTiming::target(rate, Engine::get_singleton()->get_max_fps(), own_cap);
 }
 
 bool DynamicResolution::can_lower_resolution() const {
@@ -110,6 +100,7 @@ void DynamicResolution::_start() {
 	_use_mode(viewport, original_mode);
 	RenderingServer::get_singleton()->viewport_set_measure_render_time(viewport->get_viewport_rid(), true);
 	headroom = HEADROOM;
+	pressure = FramePressure();
 	calm_seconds = 0.0;
 	late_frames = 0;
 	checks_with_room = 0;
@@ -123,7 +114,7 @@ void DynamicResolution::_start() {
 // Below full size it needs an upscaler: the platform's, if the game hasn't chosen one.
 void DynamicResolution::_use_mode(Viewport *p_viewport, Viewport::Scaling3DMode p_mode) {
 	if (p_mode == Viewport::SCALING_3D_MODE_BILINEAR || p_mode == Viewport::SCALING_3D_MODE_NEAREST) {
-		const bool taa = p_viewport->is_using_taa() && !p_viewport->is_using_xr() && OS::get_singleton()->get_current_rendering_method() == "forward_plus";
+		const bool taa = p_viewport->is_using_taa() && !p_viewport->is_using_xr() && RenderingDevice::get_singleton() != nullptr;
 		p_viewport->set_scaling_3d_mode(RecommendedGraphics::upscaler_for(taa, min_scale));
 	} else {
 		p_viewport->set_scaling_3d_mode(p_mode);
@@ -167,7 +158,8 @@ void DynamicResolution::_set_scale(float p_scale) {
 		viewport->set_scaling_3d_scale(scale);
 	}
 	frames_since_change = 0;
-	smoothed_gpu_ms = 0.0; // Measured again at the new scale.
+	stereo_response = StereoScaleResponse();
+	timing = ResolutionTiming(); // Measured again at the new scale.
 }
 
 void DynamicResolution::_frame() {
@@ -183,20 +175,23 @@ void DynamicResolution::_frame() {
 		return;
 	}
 
-	// The GPU's timings arrive a couple of frames late: those just after a change are the old scale's.
-	frames_since_change++;
-	double gpu_ms = GpuTime::frame_ms(viewport);
-	if (frames_since_change > 3 && gpu_ms > 0.0) {
-		smoothed_gpu_ms = smoothed_gpu_ms == 0.0 ? gpu_ms : Math::lerp(smoothed_gpu_ms, gpu_ms, SMOOTHING);
+	// Timestamps trail the viewport. Ignore buffer allocation and the old
+	// scale's measurements together, including their effect on headroom.
+	if (++frames_since_change <= 3) {
+		return;
 	}
-	if (frame_ms > budget_ms * LATE) {
+	timing.sample(GpuTime::frame_ms(viewport));
+	if (timing.late(frame_ms, budget_ms)) {
 		late_frames++;
 		calm_seconds = 0.0;
-	} else {
+	} else if (frame_ms <= budget_ms * 1.5) {
 		calm_seconds += frame_ms / 1000.0;
 	}
 
-	if (++frames_since_check < CHECK_FRAMES) {
+	const bool stereo = viewport->is_using_xr();
+	const bool hold = stereo && stereo_response.hold(frames_since_change, budget_ms, timing.gpu_ms);
+	const bool urgent = stereo && !hold && timing.stereo_pressure(budget_ms) && can_lower_resolution();
+	if (++frames_since_check < CHECK_FRAMES && !urgent) {
 		return;
 	}
 	frames_since_check = 0;
@@ -204,13 +199,16 @@ void DynamicResolution::_frame() {
 	budget_ms = 1000.0 / get_frame_rate_target();
 	const int late = late_frames;
 	late_frames = 0;
-	if (frames_since_change < CHECK_FRAMES || smoothed_gpu_ms <= 0.0) {
+	// The moving average takes several refreshes to catch a new street.
+	// Only accelerate reductions. Regain detail at the normal cadence.
+	const double smoothed_gpu_ms = urgent ? MAX(timing.gpu_ms, timing.recent_floor) : timing.gpu_ms;
+	if (smoothed_gpu_ms <= 0.0) {
 		return;
 	}
 
 	// Late frames while the 3D view keeps within its share, with the GPU busy: other work on the
 	// GPU (other views, effects) needs more room. Given back once frames are on time for a while.
-	if (late >= LATE_IN_A_CHECK && smoothed_gpu_ms >= budget_ms * BUSY_GPU && smoothed_gpu_ms <= budget_ms * headroom) {
+	if (pressure.sustained(late, smoothed_gpu_ms / budget_ms, headroom)) {
 		headroom = MAX(MIN_HEADROOM, headroom - HEADROOM_STEP);
 	} else if (calm_seconds >= CALM_SECONDS && headroom < HEADROOM) {
 		headroom = MIN(HEADROOM, headroom + HEADROOM_STEP);
@@ -219,10 +217,16 @@ void DynamicResolution::_frame() {
 
 	// The GPU's work grows with the pixels drawn, the square of the scale.
 	const float ideal = scale * Math::sqrt(budget_ms * headroom / smoothed_gpu_ms);
-	if (ideal < scale - STEP * 0.5f) {
-		// Down at once, to the step at or below what fits.
-		_set_scale(Math::floor(ideal / STEP) * STEP);
+	if (ideal < scale - STEP * 0.5f && can_lower_resolution()) {
 		checks_with_room = 0;
+		if (hold) {
+			return;
+		}
+		const float before = scale;
+		_set_scale(Math::floor(ideal / STEP) * STEP);
+		if (stereo) {
+			stereo_response.reduced(smoothed_gpu_ms, scale / before);
+		}
 	} else if (ideal >= scale + STEP && scale < max_scale) {
 		// Up slowly, a step at a time, so a moment's lull doesn't cost a stutter.
 		if (++checks_with_room >= CHECKS_BEFORE_RISING) {

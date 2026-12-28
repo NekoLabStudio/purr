@@ -199,14 +199,13 @@ entitlements/associated_domains=PackedStringArray("applinks:example.org")
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
     shutil.copytree(root / source, folder / source)
-    if not (folder / source / "libgodot.tvos.debug.xcframework").exists():
-        subprocess.run(["git", "apply", *root.glob("patches/0008-tvOS-*.patch")], cwd=folder, check=True)
+    assert (folder / source / "libgodot.tvos.debug.xcframework").is_dir()
     project = folder / "project"
     project.mkdir()
     shutil.copyfile(root / "samples/app_store/Products.storekit", project / "Products.storekit")
     shutil.copyfile(root / "branding/app_icon.png", project / "icon.png")
     (project / "main.tscn").write_text('[gd_scene format=3]\n[node name="Test" type="Node"]\n')
-    (project / "project.godot").write_text('config_version=5\n[application]\nconfig/name="Check"\nconfig/icon="res://icon.png"\n[rendering]\ntextures/vram_compression/import_etc2_astc=true\nrenderer/rendering_method="mobile"\n[apple]\nsign_in_enabled=true\n[icloud]\nsharing=true\ncontainers=PackedStringArray("iCloud.org.example.extra")\ncontainer="iCloud.org.example.check"\n')
+    (project / "project.godot").write_text('config_version=5\n[application]\nconfig/name="Check"\nconfig/icon="res://icon.png"\n[rendering]\ntextures/vram_compression/import_etc2_astc=true\nrenderer/rendering_method="forward_plus"\n[apple]\nsign_in_enabled=true\n[icloud]\nsharing=true\ncontainers=PackedStringArray("iCloud.org.example.extra")\ncontainer="iCloud.org.example.check"\n')
     subprocess.run([editor, "--headless", "--path", project, "--editor", "--quit-after", "120"], check=True, timeout=60)
     check(folder, "iOS", 1, 2, "15.0", "release")
     with (project / "project.godot").open("a") as settings:

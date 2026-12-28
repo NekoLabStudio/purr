@@ -5,6 +5,7 @@
 #include "dynamic_resolution.h"
 #include "frame_budget.h"
 #include "frame_pacing.h"
+#include "radiance_grid.h"
 #include "recommended_graphics.h"
 #include "recommended_graphics_benchmark.h"
 #include "sky_globals.h"
@@ -43,6 +44,7 @@ void initialize_graphics_module(ModuleInitializationLevel p_level) {
 		if (GLOBAL_DEF("rendering/weather/snow_on_materials", true)) {
 			BaseMaterial3D::set_extra_shader_code(WEATHER_SNOW_DECLARATIONS, WEATHER_SNOW_FRAGMENT);
 		}
+		GDREGISTER_CLASS(RadianceGrid);
 		GDREGISTER_CLASS(RecommendedGraphics);
 		GDREGISTER_INTERNAL_CLASS(RecommendedGraphicsBenchmark);
 		recommended_graphics = memnew(RecommendedGraphics);

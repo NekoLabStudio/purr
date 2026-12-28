@@ -147,6 +147,11 @@ private:
 	void _areas_changed();
 	void _joints_changed();
 	void _transform_changed();
+
+public:
+	virtual void space_shifted(const Vector3 &p_by) override;
+
+private:
 	void _motion_changed();
 	void _exceptions_changed();
 	void _axis_lock_changed();

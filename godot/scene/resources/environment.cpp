@@ -204,16 +204,6 @@ void Environment::_update_ambient_light() {
 
 // Tonemap
 
-void Environment::set_tonemapper(ToneMapper p_tone_mapper) {
-	tone_mapper = p_tone_mapper;
-	_update_tonemap();
-	notify_property_list_changed();
-}
-
-Environment::ToneMapper Environment::get_tonemapper() const {
-	return tone_mapper;
-}
-
 void Environment::set_tonemap_exposure(float p_exposure) {
 	tonemap_exposure = p_exposure;
 	_update_tonemap();
@@ -223,39 +213,48 @@ float Environment::get_tonemap_exposure() const {
 	return tonemap_exposure;
 }
 
-void Environment::set_tonemap_white(float p_white) {
-	tonemap_white = p_white;
-	_update_tonemap();
+void Environment::set_tonemap_parametric_slope(float p_slope) {
+	tonemap_parametric_slope = p_slope;
+	_update_tonemap_parametric();
 }
 
-float Environment::get_tonemap_white() const {
-	return tonemap_white;
+float Environment::get_tonemap_parametric_slope() const {
+	return tonemap_parametric_slope;
 }
 
-void Environment::set_tonemap_agx_white(float p_white) {
-	tonemap_agx_white = p_white;
-	_update_tonemap();
+void Environment::set_tonemap_parametric_toe(float p_toe) {
+	tonemap_parametric_toe = p_toe;
+	_update_tonemap_parametric();
 }
 
-float Environment::get_tonemap_agx_white() const {
-	return tonemap_agx_white;
+float Environment::get_tonemap_parametric_toe() const {
+	return tonemap_parametric_toe;
 }
 
-void Environment::set_tonemap_agx_contrast(float p_agx_contrast) {
-	tonemap_agx_contrast = p_agx_contrast;
-	RS::get_singleton()->environment_set_tonemap_agx_contrast(environment, p_agx_contrast);
+void Environment::set_tonemap_parametric_shoulder(float p_shoulder) {
+	tonemap_parametric_shoulder = p_shoulder;
+	_update_tonemap_parametric();
 }
 
-float Environment::get_tonemap_agx_contrast() const {
-	return tonemap_agx_contrast;
+float Environment::get_tonemap_parametric_shoulder() const {
+	return tonemap_parametric_shoulder;
+}
+
+void Environment::set_tonemap_parametric_white_clip(float p_white_clip) {
+	tonemap_parametric_white_clip = p_white_clip;
+	_update_tonemap_parametric();
+}
+
+float Environment::get_tonemap_parametric_white_clip() const {
+	return tonemap_parametric_white_clip;
+}
+
+void Environment::_update_tonemap_parametric() {
+	RS::get_singleton()->environment_set_tonemap_parametric(environment, tonemap_parametric_slope, tonemap_parametric_toe, tonemap_parametric_shoulder, tonemap_parametric_white_clip);
 }
 
 void Environment::_update_tonemap() {
-	RS::get_singleton()->environment_set_tonemap(
-			environment,
-			RSE::EnvironmentToneMapper(tone_mapper),
-			tonemap_exposure,
-			tone_mapper == TONE_MAPPER_AGX ? tonemap_agx_white : tonemap_white);
+	RS::get_singleton()->environment_set_tonemap_exposure(environment, tonemap_exposure);
 }
 
 // SSR
@@ -1143,55 +1142,16 @@ void Environment::_validate_property(PropertyInfo &p_property) const {
 		return;
 	}
 
-	if (p_property.name == "tonemap_white") {
-		if (tone_mapper == TONE_MAPPER_LINEAR || tone_mapper == TONE_MAPPER_AGX) {
-			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
-		}
-		return;
-	}
-
-	if (p_property.name == "tonemap_agx_white") {
-		if (tone_mapper != TONE_MAPPER_AGX) {
-			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
-		}
-		return;
-	}
-
-	if (p_property.name == "tonemap_agx_contrast") {
-		if (tone_mapper != TONE_MAPPER_AGX) {
-			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
-		}
-		return;
-	}
-
 	if (p_property.name == "glow_intensity") {
-		if (glow_blend_mode == GLOW_BLEND_MODE_MIX && OS::get_singleton()->get_current_rendering_method() != "gl_compatibility") {
+		if (glow_blend_mode == GLOW_BLEND_MODE_MIX) {
 			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
 		}
 		return;
 	}
 
-	if (OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
-		// Hide glow properties we do not support in GL Compatibility.
-		if (p_property.name.begins_with("glow_levels") || p_property.name == "glow_normalized" || p_property.name == "glow_strength" || p_property.name == "glow_mix" || p_property.name == "glow_blend_mode" || p_property.name == "glow_map_strength" || p_property.name == "glow_map") {
-			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
-			return;
-		}
-	} else {
-		if (p_property.name == "glow_mix" && glow_blend_mode != GLOW_BLEND_MODE_MIX) {
-			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
-			return;
-		}
-	}
-
-	if (OS::get_singleton()->get_current_rendering_method() != "forward_plus") {
-		// Hide SSAO properties that only work in Forward+.
-		if (p_property.name.begins_with("ssao_")) {
-			if ((p_property.name != "ssao_enabled") && (p_property.name != "ssao_radius") && (p_property.name != "ssao_intensity")) {
-				p_property.usage = PROPERTY_USAGE_NO_EDITOR;
-			}
-			return;
-		}
+	if (p_property.name == "glow_mix" && glow_blend_mode != GLOW_BLEND_MODE_MIX) {
+		p_property.usage = PROPERTY_USAGE_NO_EDITOR;
+		return;
 	}
 
 	if (p_property.name == "background_color") {
@@ -1299,23 +1259,23 @@ void Environment::_bind_methods() {
 
 	// Tonemap
 
-	ClassDB::bind_method(D_METHOD("set_tonemapper", "mode"), &Environment::set_tonemapper);
-	ClassDB::bind_method(D_METHOD("get_tonemapper"), &Environment::get_tonemapper);
 	ClassDB::bind_method(D_METHOD("set_tonemap_exposure", "exposure"), &Environment::set_tonemap_exposure);
 	ClassDB::bind_method(D_METHOD("get_tonemap_exposure"), &Environment::get_tonemap_exposure);
-	ClassDB::bind_method(D_METHOD("set_tonemap_white", "white"), &Environment::set_tonemap_white);
-	ClassDB::bind_method(D_METHOD("get_tonemap_white"), &Environment::get_tonemap_white);
-	ClassDB::bind_method(D_METHOD("set_tonemap_agx_white", "white"), &Environment::set_tonemap_agx_white);
-	ClassDB::bind_method(D_METHOD("get_tonemap_agx_white"), &Environment::get_tonemap_agx_white);
-	ClassDB::bind_method(D_METHOD("set_tonemap_agx_contrast", "contrast"), &Environment::set_tonemap_agx_contrast);
-	ClassDB::bind_method(D_METHOD("get_tonemap_agx_contrast"), &Environment::get_tonemap_agx_contrast);
+	ClassDB::bind_method(D_METHOD("set_tonemap_parametric_slope", "slope"), &Environment::set_tonemap_parametric_slope);
+	ClassDB::bind_method(D_METHOD("get_tonemap_parametric_slope"), &Environment::get_tonemap_parametric_slope);
+	ClassDB::bind_method(D_METHOD("set_tonemap_parametric_toe", "toe"), &Environment::set_tonemap_parametric_toe);
+	ClassDB::bind_method(D_METHOD("get_tonemap_parametric_toe"), &Environment::get_tonemap_parametric_toe);
+	ClassDB::bind_method(D_METHOD("set_tonemap_parametric_shoulder", "shoulder"), &Environment::set_tonemap_parametric_shoulder);
+	ClassDB::bind_method(D_METHOD("get_tonemap_parametric_shoulder"), &Environment::get_tonemap_parametric_shoulder);
+	ClassDB::bind_method(D_METHOD("set_tonemap_parametric_white_clip", "white_clip"), &Environment::set_tonemap_parametric_white_clip);
+	ClassDB::bind_method(D_METHOD("get_tonemap_parametric_white_clip"), &Environment::get_tonemap_parametric_white_clip);
 
 	ADD_GROUP("Tonemap", "tonemap_");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "tonemap_mode", PROPERTY_HINT_ENUM, "Linear,Reinhard,Filmic,ACES,AgX"), "set_tonemapper", "get_tonemapper");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_exposure", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater"), "set_tonemap_exposure", "get_tonemap_exposure");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_white", PROPERTY_HINT_RANGE, "1,16,0.01,or_greater"), "set_tonemap_white", "get_tonemap_white");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_agx_white", PROPERTY_HINT_RANGE, "2,16.5,0.01,or_greater"), "set_tonemap_agx_white", "get_tonemap_agx_white");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_agx_contrast", PROPERTY_HINT_RANGE, "1.0,2.0,0.01,or_greater"), "set_tonemap_agx_contrast", "get_tonemap_agx_contrast");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_parametric_slope", PROPERTY_HINT_RANGE, "0.1,2.0,0.01,or_greater"), "set_tonemap_parametric_slope", "get_tonemap_parametric_slope");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_parametric_toe", PROPERTY_HINT_RANGE, "0.01,1.0,0.01"), "set_tonemap_parametric_toe", "get_tonemap_parametric_toe");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_parametric_shoulder", PROPERTY_HINT_RANGE, "0.01,1.0,0.01"), "set_tonemap_parametric_shoulder", "get_tonemap_parametric_shoulder");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "tonemap_parametric_white_clip", PROPERTY_HINT_RANGE, "0.0,1.0,0.001"), "set_tonemap_parametric_white_clip", "get_tonemap_parametric_white_clip");
 
 	// SSR
 
@@ -1614,11 +1574,6 @@ void Environment::_bind_methods() {
 	BIND_ENUM_CONSTANT(REFLECTION_SOURCE_DISABLED);
 	BIND_ENUM_CONSTANT(REFLECTION_SOURCE_SKY);
 
-	BIND_ENUM_CONSTANT(TONE_MAPPER_LINEAR);
-	BIND_ENUM_CONSTANT(TONE_MAPPER_REINHARDT);
-	BIND_ENUM_CONSTANT(TONE_MAPPER_FILMIC);
-	BIND_ENUM_CONSTANT(TONE_MAPPER_ACES);
-	BIND_ENUM_CONSTANT(TONE_MAPPER_AGX);
 
 	BIND_ENUM_CONSTANT(GLOW_BLEND_MODE_ADDITIVE);
 	BIND_ENUM_CONSTANT(GLOW_BLEND_MODE_SCREEN);
@@ -1650,6 +1605,7 @@ Environment::Environment() {
 
 	_update_ambient_light();
 	_update_tonemap();
+	_update_tonemap_parametric();
 	_update_ssr();
 	_update_ssao();
 	_update_ssil();

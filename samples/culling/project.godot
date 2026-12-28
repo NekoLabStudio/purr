@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+config/name="Visibility under load"
+
+[rendering]
+limits/spatial_indexer/threaded_cull_minimum_instances=32
+
+[threading]
+worker_pool/max_threads=4

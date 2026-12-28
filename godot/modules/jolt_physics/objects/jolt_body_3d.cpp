@@ -477,6 +477,15 @@ void JoltBody3D::_joints_changed() {
 	wake_up();
 }
 
+// Where it's moving to (kinematic) moves too: left, it would be pulled back the whole shift in one step.
+// So do the ends of its joints held to the world.
+void JoltBody3D::space_shifted(const Vector3 &p_by) {
+	kinematic_transform.origin += p_by;
+	for (JoltJoint3D *joint : joints) {
+		joint->space_shifted(p_by);
+	}
+}
+
 void JoltBody3D::_transform_changed() {
 	wake_up();
 }

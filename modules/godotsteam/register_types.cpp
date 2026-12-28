@@ -42,6 +42,7 @@
 using namespace godot;
 #else
 #include "core/config/engine.h"
+#include "modules/purr/steam/steam_runtime.h"
 #include "core/object/class_db.h"
 #endif
 
@@ -56,6 +57,10 @@ static SteamProjectSettings *SteamProjectSettingsPtr = nullptr;
 
 void initialize_godotsteam_module(ModuleInitializationLevel level) {
 	if (level == MODULE_INITIALIZATION_LEVEL_CORE) {
+
+#ifndef GDEXTENSION
+		steam_runtime_open();
+#endif
 		GDREGISTER_CLASS(Steam);
 		GDREGISTER_CLASS(SteamProjectSettings);
 		SteamPtr = memnew(Steam);
@@ -105,6 +110,9 @@ void uninitialize_godotsteam_module(ModuleInitializationLevel level) {
 		memdelete(SteamProjectSettingsPtr);
 		SteamPtr = nullptr;
 		SteamProjectSettingsPtr = nullptr;
+#ifndef GDEXTENSION
+		steam_runtime_close();
+#endif
 	}
 }
 

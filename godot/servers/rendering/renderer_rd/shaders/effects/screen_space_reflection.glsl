@@ -19,6 +19,9 @@ layout(set = 0, binding = 5, std140) uniform SceneData {
 	vec4 eye_offset[2];
 }
 scene_data;
+#ifdef USE_TILE_MASK
+layout(set = 0, binding = 6) uniform sampler2D source_tile_mask;
+#endif
 
 layout(push_constant, std430) uniform Params {
 	ivec2 screen_size;
@@ -101,6 +104,14 @@ void main() {
 		return;
 	}
 
+#ifdef USE_TILE_MASK
+	if (texelFetch(source_tile_mask, ivec2(gl_WorkGroupID.xy), 0).r == 0.0) {
+		imageStore(output_color, pixel_pos, vec4(0.0));
+		imageStore(output_mip_level, pixel_pos, vec4(0.0));
+		return;
+	}
+#endif
+
 	vec4 color = vec4(0.0);
 	float mip_level = 0.0;
 
@@ -110,10 +121,7 @@ void main() {
 
 	bool should_trace = screen_pos.z != 0.0;
 	if (should_trace) {
-		vec3 pos = compute_view_pos(screen_pos);
-
 		vec4 normal_roughness = texelFetch(source_normal_roughness, pixel_pos, 0);
-		vec3 normal = normalize(normal_roughness.xyz * 2.0 - 1.0);
 		float roughness = normal_roughness.w;
 		if (roughness > 0.5) {
 			roughness = 1.0 - roughness;
@@ -127,6 +135,9 @@ void main() {
 			imageStore(output_mip_level, pixel_pos, vec4(0.0));
 			return;
 		}
+
+		vec3 pos = compute_view_pos(screen_pos);
+		vec3 normal = normalize(normal_roughness.xyz * 2.0 - 1.0);
 
 		vec3 geom_normal = normalize(compute_geometric_normal(pixel_pos, screen_pos.z, pos, 0.5));
 
@@ -315,7 +326,7 @@ void main() {
 			// and use a mip bias, `log2(/* screen_space_blur_radius */ + 1.0)`, to approximate the screen space blur.
 			// This + 1.0 is needed because mip level is logarithmic to the diameter (in pixels) of sampling region,
 			// which is 1 pixel when no blur is applied (log2(1) = 0).
-			mip_level = clamp(log2(blur_radius * max(params.screen_size.x, params.screen_size.y) / 16.0 + 1.0), 0, params.mipmaps - 1);
+			mip_level = clamp(log2(blur_radius * max(params.screen_size.x, params.screen_size.y) / 16.0 + 1.0), 0.0, float(min(params.mipmaps - 1, 5)));
 		}
 
 		// Because we still write mip level for invalid pixels to allow for smooth roughness transitions,

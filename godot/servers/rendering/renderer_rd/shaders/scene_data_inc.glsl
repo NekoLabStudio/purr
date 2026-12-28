@@ -61,8 +61,9 @@ struct SceneData {
 
 	vec4 ambient_light_color_energy;
 
-	vec3 reflection_color;
-	uint pad;
+	// A vec4 (rgb used), not a vec3 and a uint: Metal's shaders would hold a vec3 here as a
+	// packed float3, which makes multiview passes many times slower.
+	vec4 reflection_color;
 
 	float ambient_color_sky_mix;
 	float fog_density;

@@ -55,6 +55,7 @@ EditorExportPlatformIOS::~EditorExportPlatformIOS() {
 
 void EditorExportPlatformIOS::get_export_options(List<ExportOption> *r_options) const {
 	EditorExportPlatformAppleEmbedded::get_export_options(r_options);
+	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/liquid_glass_icon", PROPERTY_HINT_DIR), ""));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "application/targeted_device_family", PROPERTY_HINT_ENUM, "iPhone,iPad,iPhone & iPad"), 2));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/min_ios_version"), get_minimum_deployment_target()));
@@ -66,16 +67,14 @@ void EditorExportPlatformIOS::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::COLOR, "storyboard/custom_bg_color"), Color()));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "capabilities/performance_gaming_tier"), false));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "capabilities/performance_a12"), false));
 }
 
 bool EditorExportPlatformIOS::has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug) const {
 	bool valid = EditorExportPlatformAppleEmbedded::has_valid_export_configuration(p_preset, r_error, r_missing_templates, p_debug);
 
 	String err;
-	String rendering_method = get_project_setting(p_preset, "rendering/renderer/rendering_method.mobile");
 	String rendering_driver = get_project_setting(p_preset, "rendering/rendering_device/driver." + get_platform_name());
-	if ((rendering_method == "forward_plus" || rendering_method == "mobile") && rendering_driver == "metal") {
+	if (rendering_driver == "metal") {
 		float version = p_preset->get("application/min_ios_version").operator String().to_float();
 		if (version < 14.0) {
 			err += TTR("Metal renderer require iOS 14+.") + "\n";
@@ -91,16 +90,6 @@ bool EditorExportPlatformIOS::has_valid_export_configuration(const Ref<EditorExp
 	}
 
 	return valid;
-}
-
-bool EditorExportPlatformIOS::get_export_option_visibility(const EditorExportPreset *p_preset, const String &p_option) const {
-	if (p_preset) {
-		if (p_option == "capabilities/performance_a12") {
-			String rendering_method = get_project_setting(Ref<EditorExportPreset>(p_preset), "rendering/renderer/rendering_method.mobile");
-			return !(rendering_method == "forward_plus" || rendering_method == "mobile");
-		}
-	}
-	return EditorExportPlatformAppleEmbedded::get_export_option_visibility(p_preset, p_option);
 }
 
 HashMap<String, Variant> EditorExportPlatformIOS::get_custom_project_settings(const Ref<EditorExportPreset> &p_preset) const {
@@ -245,11 +234,10 @@ Vector<EditorExportPlatformAppleEmbedded::IconInfo> EditorExportPlatformIOS::get
 
 void EditorExportPlatformIOS::get_required_device_capabilities(const Ref<EditorExportPreset> &p_preset, Vector<String> &r_capabilities) const {
 	EditorExportPlatformAppleEmbedded::get_required_device_capabilities(p_preset, r_capabilities);
-	String rendering_method = get_project_setting(p_preset, "rendering/renderer/rendering_method.mobile");
 	if ((bool)p_preset->get("capabilities/performance_gaming_tier") && !r_capabilities.has("iphone-performance-gaming-tier")) {
 		r_capabilities.push_back("iphone-performance-gaming-tier");
 	}
-	if (((bool)p_preset->get("capabilities/performance_a12") || rendering_method == "forward_plus" || rendering_method == "mobile") && !r_capabilities.has("iphone-ipad-minimum-performance-a12")) {
+	if (!r_capabilities.has("iphone-ipad-minimum-performance-a12")) {
 		r_capabilities.push_back("iphone-ipad-minimum-performance-a12");
 	}
 }

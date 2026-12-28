@@ -38,6 +38,7 @@
 #include "core/templates/rb_set.h"
 #include "core/templates/rid.h"
 #include "core/templates/vector.h"
+#include "servers/rendering/render_target_warmup.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server_enums.h"
 
@@ -46,6 +47,7 @@
 template <typename Key, typename CreationClass, typename CreationFunction>
 class PipelineHashMapRD {
 private:
+	WorkerThreadPool *workers = nullptr;
 	CreationClass *creation_object = nullptr;
 	CreationFunction creation_function = nullptr;
 	Mutex *compilations_mutex = nullptr;
@@ -57,45 +59,41 @@ private:
 	HashMap<uint32_t, WorkerThreadPool::TaskID> compilation_tasks;
 	Mutex local_mutex;
 
-	bool _add_new_pipelines_to_map() {
-		thread_local Vector<uint32_t> hashes_added;
-		hashes_added.clear();
+	void _create_pipeline(Key p_key) {
+		(creation_object->*creation_function)(p_key);
+		RenderTargetWarmup::finished();
+	}
 
+	bool _add_new_pipelines_to_map() {
+		LocalVector<Pair<uint32_t, RID>> ready;
 		{
 			MutexLock lock(compiled_queue_mutex);
-			for (const Pair<uint32_t, RID> &pair : compiled_queue) {
-				hash_map[pair.first] = pair.second;
-				hashes_added.push_back(pair.first);
-			}
-
-			compiled_queue.clear();
+			ready = std::move(compiled_queue);
 		}
 
-		{
-			MutexLock local_lock(local_mutex);
-			for (uint32_t hash : hashes_added) {
-				HashMap<uint32_t, WorkerThreadPool::TaskID>::Iterator task_it = compilation_tasks.find(hash);
-				if (task_it != compilation_tasks.end()) {
-					compilation_tasks.remove(task_it);
-				}
-			}
+		for (const Pair<uint32_t, RID> &pair : ready) {
+			hash_map[pair.first] = pair.second;
+			// Publishing the RID is the last step of both compilation callbacks.
+			// Reap the pool task even when nobody had to wait for this pipeline.
+			// A synchronous draw may already have taken the task ID.
+			wait_for_pipeline(pair.first);
 		}
-
-		return !hashes_added.is_empty();
+		return !ready.is_empty();
 	}
 
 	void _wait_for_all_pipelines() {
-		thread_local LocalVector<WorkerThreadPool::TaskID> tasks_to_wait;
-		tasks_to_wait.clear();
+		LocalVector<WorkerThreadPool::TaskID> tasks_to_wait;
 		{
 			MutexLock local_lock(local_mutex);
-			for (KeyValue<uint32_t, WorkerThreadPool::TaskID> key_value : compilation_tasks) {
-				tasks_to_wait.push_back(key_value.value);
+			for (const KeyValue<uint32_t, WorkerThreadPool::TaskID> &entry : compilation_tasks) {
+				tasks_to_wait.push_back(entry.value);
 			}
+			// The final queue drain must not collect these IDs a second time.
+			compilation_tasks.clear();
 		}
 
 		for (WorkerThreadPool::TaskID task_id : tasks_to_wait) {
-			WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id);
+			workers->wait_for_task_completion(task_id);
 		}
 	}
 
@@ -148,7 +146,8 @@ public:
 #endif
 
 		// Queue a background compilation task.
-		WorkerThreadPool::TaskID task_id = WorkerThreadPool::get_singleton()->add_template_task(creation_object, creation_function, p_key, p_high_priority, "PipelineCompilation");
+		RenderTargetWarmup::enqueued();
+		WorkerThreadPool::TaskID task_id = workers->add_template_task(this, &PipelineHashMapRD::_create_pipeline, p_key, p_high_priority, "PipelineCompilation");
 		compilation_tasks.insert(p_key_hash, task_id);
 	}
 
@@ -164,6 +163,11 @@ public:
 
 			HashMap<uint32_t, WorkerThreadPool::TaskID>::Iterator task_it = compilation_tasks.find(p_key_hash);
 			if (task_it != compilation_tasks.end()) {
+				// A loader cannot wait on an older, unfinished task in the
+				// same pool. Keep its ID for the renderer or the final drain.
+				if (workers->get_caller_task_id() >= task_it->value && !workers->is_task_completed(task_it->value)) {
+					return;
+				}
 				// Wait for and remove the compilation task if it exists.
 				task_id_to_wait = task_it->value;
 				compilation_tasks.remove(task_it);
@@ -171,7 +175,7 @@ public:
 		}
 
 		if (task_id_to_wait != WorkerThreadPool::INVALID_TASK_ID) {
-			WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id_to_wait);
+			workers->wait_for_task_completion(task_id_to_wait);
 		}
 	}
 
@@ -229,7 +233,8 @@ public:
 		compilations_mutex = p_compilations_mutex;
 	}
 
-	void set_creation_object_and_function(CreationClass *p_creation_object, CreationFunction p_creation_function) {
+	void set_creation_object_and_function(CreationClass *p_creation_object, CreationFunction p_creation_function, WorkerThreadPool *p_workers = WorkerThreadPool::get_singleton()) {
+		workers = p_workers;
 		creation_object = p_creation_object;
 		creation_function = p_creation_function;
 	}

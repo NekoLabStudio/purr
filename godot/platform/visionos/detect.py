@@ -53,7 +53,6 @@ def get_flags():
         "supported": ["metal", "mono"],
         "builtin_pcre2_with_jit": False,
         "vulkan": False,
-        "opengl3": False,
     }
 
 
@@ -165,10 +164,6 @@ def configure(env: "SConsEnvironment"):
             ]
         )
         env.Prepend(CPPPATH=["#thirdparty/spirv-cross"])
-
-    if env["opengl3"]:
-        print_warning("The visionOS platform does not support the OpenGL rendering driver")
-        env["opengl3"] = False
 
     if env["sdl"]:
         if env["builtin_sdl"]:

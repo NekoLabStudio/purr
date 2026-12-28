@@ -48,13 +48,6 @@
 #include "servers/rendering/rendering_device.h"
 #endif
 
-#if defined(GLES3_ENABLED)
-#if defined(ANGLE_ENABLED)
-#include "gl_manager_windows_angle.h"
-#endif // ANGLE_ENABLED
-#include "gl_manager_windows_native.h"
-#endif // GLES3_ENABLED
-
 #include <windows.h>
 
 #include <io.h>
@@ -223,8 +216,6 @@ class DisplayServerWindows : public DisplayServer {
 	bool winink_disabled = false;
 
 	enum DriverID {
-		DRIVER_ID_COMPAT_OPENGL3 = 1 << 0,
-		DRIVER_ID_COMPAT_ANGLE_D3D11 = 1 << 1,
 		DRIVER_ID_RD_VULKAN = 1 << 2,
 		DRIVER_ID_RD_D3D12 = 1 << 3,
 	};
@@ -258,13 +249,6 @@ class DisplayServerWindows : public DisplayServer {
 	bool old_invalid;
 	int old_x, old_y;
 	Point2i center;
-
-#if defined(GLES3_ENABLED)
-#if defined(ANGLE_ENABLED)
-	GLManagerANGLE_Windows *gl_manager_angle = nullptr;
-#endif
-	GLManagerNative_Windows *gl_manager_native = nullptr;
-#endif
 
 #if defined(RD_ENABLED)
 	RenderingContextDriver *rendering_context = nullptr;
@@ -320,10 +304,6 @@ class DisplayServerWindows : public DisplayServer {
 		bool no_focus = false;
 		bool exclusive = false;
 		bool rendering_context_window_created = false;
-		bool gl_native_window_created = false;
-#ifdef ANGLE_ENABLED
-		bool gl_angle_window_created = false;
-#endif
 		bool mpass = false;
 		bool sharp_corners = false;
 		bool hide_from_capture = false;
@@ -416,10 +396,6 @@ class DisplayServerWindows : public DisplayServer {
 #ifdef RD_ENABLED
 	Error _create_rendering_context_window(DisplayServerEnums::WindowID p_window_id, const String &p_rendering_driver);
 	void _destroy_rendering_context_window(DisplayServerEnums::WindowID p_window_id);
-#endif
-
-#ifdef GLES3_ENABLED
-	Error _create_gl_window(DisplayServerEnums::WindowID p_window_id);
 #endif
 
 	DisplayServerEnums::WindowID window_id_counter = DisplayServerEnums::MAIN_WINDOW_ID;
@@ -659,7 +635,6 @@ public:
 
 	virtual void window_attach_instance_id(ObjectID p_instance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
 	virtual ObjectID window_get_attached_instance_id(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
-	virtual void gl_window_make_current(DisplayServerEnums::WindowID p_window_id) override;
 
 	virtual void window_set_rect_changed_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
 

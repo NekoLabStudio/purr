@@ -207,18 +207,10 @@ int RendererEnvironmentStorage::environment_get_camera_feed_id(RID p_env) const 
 
 // Tonemap
 
-void RendererEnvironmentStorage::environment_set_tonemap(RID p_env, RSE::EnvironmentToneMapper p_tone_mapper, float p_exposure, float p_white) {
+void RendererEnvironmentStorage::environment_set_tonemap_exposure(RID p_env, float p_exposure) {
 	Environment *env = environment_owner.get_or_null(p_env);
 	ERR_FAIL_NULL(env);
 	env->exposure = p_exposure;
-	env->tone_mapper = p_tone_mapper;
-	env->white = p_white;
-}
-
-RSE::EnvironmentToneMapper RendererEnvironmentStorage::environment_get_tone_mapper(RID p_env) const {
-	Environment *env = environment_owner.get_or_null(p_env);
-	ERR_FAIL_NULL_V(env, RSE::ENV_TONE_MAPPER_LINEAR);
-	return env->tone_mapper;
 }
 
 float RendererEnvironmentStorage::environment_get_exposure(RID p_env) const {
@@ -227,120 +219,43 @@ float RendererEnvironmentStorage::environment_get_exposure(RID p_env) const {
 	return env->exposure;
 }
 
-float RendererEnvironmentStorage::environment_get_white(RID p_env, bool p_limit_agx_white, float p_output_max_value) const {
-	Environment *env = environment_owner.get_or_null(p_env);
-	ERR_FAIL_NULL_V(env, 1.0);
-
-	// Glow with screen blend mode does not work when white < 1.0, so make sure
-	// it is at least 1.0 for all tonemappers:
-	if (env->tone_mapper == RSE::ENV_TONE_MAPPER_LINEAR) {
-		return p_output_max_value;
-	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_FILMIC || env->tone_mapper == RSE::ENV_TONE_MAPPER_ACES) {
-		// Filmic and ACES only support SDR; their white is stable regardless
-		// of output_max_value.
-		return MAX(1.0, env->white);
-	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_AGX) {
-		// AgX works best with a high white. 2.0 is the minimum required for
-		// good behavior with Mobile rendering method.
-		if (p_limit_agx_white) {
-			return 2.0;
-		} else {
-			float agx_white = MAX(2.0, env->white);
-			// Instead of constraining by matching the output_max_value, constrain
-			// by multiplying to ensure the desired non-uniform scaling behavior
-			// is maintained in the shoulder.
-			return agx_white * p_output_max_value;
-		}
-	} else { // Reinhard
-		// The Reinhard tonemapper is not designed to have a white parameter
-		// that is less than the output max value. This is especially important
-		// in the variable Extended Dynamic Range (EDR) paradigm where the
-		// output max value may change to be greater or less than the white
-		// parameter, depending on the available dynamic range.
-		return MAX(p_output_max_value, env->white);
-	}
+RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::_parametric_parameters(const Environment *p_env) {
+	// Kept in the range where the curve's toe, straight middle and shoulder stay in order.
+	TonemapParameters parameters = TonemapParameters();
+	parameters.parametric_slope = CLAMP(p_env->tonemap_parametric_slope, 0.1f, 4.0f);
+	parameters.parametric_toe = CLAMP(p_env->tonemap_parametric_toe, 0.01f, 1.0f);
+	parameters.parametric_shoulder = CLAMP(p_env->tonemap_parametric_shoulder, 0.01f, 1.0f);
+	parameters.parametric_white_clip = CLAMP(p_env->tonemap_parametric_white_clip, 0.0f, 1.0f);
+	return parameters;
 }
 
-void RendererEnvironmentStorage::environment_set_tonemap_agx_contrast(RID p_env, float p_agx_contrast) {
+float RendererEnvironmentStorage::environment_get_white(RID p_env) const {
+	// Scene value at display white for screen-blended glow. Match the
+	// shader's SDR shoulder, including its asymptote with no white clip.
+	const TonemapParameters params = environment_get_tonemap_parameters(p_env);
+	const float mid = 0.18f;
+	const float shoulder_y = 1.0f - params.parametric_shoulder * (1.0f - mid);
+	const float shoulder_x = log10(mid) + (shoulder_y - mid) / params.parametric_slope;
+	const float top = 1.0f + params.parametric_white_clip;
+	const float room = top - shoulder_y;
+	const float target = MIN(1.0f, top - 0.001f);
+	const float white_x = shoulder_x + room / params.parametric_slope * log(room / (top - target));
+	return Math::pow(10.0f, CLAMP(white_x, 0.0f, 4.8f));
+}
+
+void RendererEnvironmentStorage::environment_set_tonemap_parametric(RID p_env, float p_slope, float p_toe, float p_shoulder, float p_white_clip) {
 	Environment *env = environment_owner.get_or_null(p_env);
 	ERR_FAIL_NULL(env);
-	env->tonemap_agx_contrast = p_agx_contrast;
+	env->tonemap_parametric_slope = p_slope;
+	env->tonemap_parametric_toe = p_toe;
+	env->tonemap_parametric_shoulder = p_shoulder;
+	env->tonemap_parametric_white_clip = p_white_clip;
 }
 
-float RendererEnvironmentStorage::environment_get_tonemap_agx_contrast(RID p_env) const {
-	Environment *env = environment_owner.get_or_null(p_env);
-	ERR_FAIL_NULL_V(env, 1.0);
-	return env->tonemap_agx_contrast;
-}
-
-RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::environment_get_tonemap_parameters(RID p_env, bool p_limit_agx_white, float p_output_max_value) const {
+RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::environment_get_tonemap_parameters(RID p_env) const {
 	Environment *env = environment_owner.get_or_null(p_env);
 	ERR_FAIL_NULL_V(env, TonemapParameters());
-
-	float white = environment_get_white(p_env, p_limit_agx_white, p_output_max_value);
-	TonemapParameters tonemap_parameters = TonemapParameters();
-
-	if (env->tone_mapper == RSE::ENV_TONE_MAPPER_LINEAR) {
-		// Linear has no tonemapping parameters
-	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_REINHARD) {
-		tonemap_parameters.white_squared = (white * white) / p_output_max_value;
-	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_FILMIC) {
-		// These constants must match those in the shader code.
-		// exposure_bias: Input scale (color *= bias, white *= bias) to make the brightness consistent with other tonemappers
-		// also useful to scale the input to the range that the tonemapper is designed for (some require very high input values).
-		// Has no effect on the curve's general shape or visual properties.
-		const float exposure_bias = 2.0f;
-		const float A = 0.22f * exposure_bias * exposure_bias; // bias baked into constants for performance
-		const float B = 0.30f * exposure_bias;
-		const float C = 0.10f;
-		const float D = 0.20f;
-		const float E = 0.01f;
-		const float F = 0.30f;
-
-		tonemap_parameters.white_tonemapped = ((white * (A * white + C * B) + D * E) / (white * (A * white + B) + D * F)) - E / F;
-	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_ACES) {
-		// These constants must match those in the shader code.
-		const float exposure_bias = 1.8f;
-		const float A = 0.0245786f;
-		const float B = 0.000090537f;
-		const float C = 0.983729f;
-		const float D = 0.432951f;
-		const float E = 0.238081f;
-
-		white *= exposure_bias;
-		float white_tonemapped = (white * (white + A) - B) / (white * (C * white + D) + E);
-		tonemap_parameters.white_tonemapped = white_tonemapped;
-	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_AGX) {
-		// Calculate allenwp tonemapping curve parameters on the CPU to improve shader performance.
-		// Source and details: https://allenwp.com/blog/2025/05/29/allenwp-tonemapping-curve/
-
-		// These constants must match the those in the shader code.
-		// 18% "middle gray" is perceptually 50% of the brightness of reference white.
-		const float awp_crossover_point = 0.18;
-		// When output_max_value and/or awp_crossover_point are no longer constant, awp_shoulder_max can
-		// be calculated on the CPU and passed in as tonemap_parameters.tonemap_e.
-		const float awp_shoulder_max = p_output_max_value - awp_crossover_point;
-
-		float awp_high_clip = white;
-
-		// awp_toe_a is a solution generated by Mathematica that ensures intersection at awp_crossover_point.
-		float awp_toe_a = ((1.0 / awp_crossover_point) - 1.0) * pow(awp_crossover_point, env->tonemap_agx_contrast);
-		// Slope formula is simply the derivative of the toe function with an input of awp_crossover_point.
-		float awp_slope_denom = pow(awp_crossover_point, env->tonemap_agx_contrast) + awp_toe_a;
-		float awp_slope = (env->tonemap_agx_contrast * pow(awp_crossover_point, env->tonemap_agx_contrast - 1.0) * awp_toe_a) / (awp_slope_denom * awp_slope_denom);
-
-		float awp_w = awp_high_clip - awp_crossover_point;
-		awp_w = awp_w * awp_w;
-		awp_w = awp_w / awp_shoulder_max;
-		awp_w = awp_w * awp_slope;
-
-		tonemap_parameters.awp_contrast = env->tonemap_agx_contrast;
-		tonemap_parameters.awp_toe_a = awp_toe_a;
-		tonemap_parameters.awp_slope = awp_slope;
-		tonemap_parameters.awp_w = awp_w;
-	}
-
-	return tonemap_parameters;
+	return _parametric_parameters(env);
 }
 
 // Fog
@@ -695,11 +610,6 @@ float RendererEnvironmentStorage::environment_get_ssr_depth_tolerance(RID p_env)
 void RendererEnvironmentStorage::environment_set_ssao(RID p_env, bool p_enable, float p_radius, float p_intensity, float p_power, float p_detail, float p_horizon, float p_sharpness, float p_light_affect, float p_ao_channel_affect) {
 	Environment *env = environment_owner.get_or_null(p_env);
 	ERR_FAIL_NULL(env);
-#ifdef DEBUG_ENABLED
-	if (OS::get_singleton()->get_current_rendering_method() == "mobile" && p_enable) {
-		WARN_PRINT_ONCE_ED("Screen-space ambient occlusion (SSAO) is only available when using the Forward+ or Compatibility renderers.");
-	}
-#endif
 	env->ssao_enabled = p_enable;
 	env->ssao_radius = p_radius;
 	env->ssao_intensity = p_intensity;

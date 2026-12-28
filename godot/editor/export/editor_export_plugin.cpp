@@ -149,6 +149,14 @@ const Vector<String> &EditorExportPlugin::get_macos_plugin_files() const {
 	return macos_plugin_files;
 }
 
+void EditorExportPlugin::add_macos_plist_content(const String &p_plist_content) {
+	macos_plist_content += p_plist_content + "\n";
+}
+
+String EditorExportPlugin::get_macos_plist_content() const {
+	return macos_plist_content;
+}
+
 void EditorExportPlugin::add_apple_embedded_platform_project_static_lib(const String &p_path) {
 	apple_embedded_platform_project_static_libs.push_back(p_path);
 }
@@ -162,7 +170,7 @@ Variant EditorExportPlugin::get_option(const StringName &p_name) const {
 	return export_preset->get(p_name);
 }
 
-String EditorExportPlugin::_has_valid_export_configuration(const Ref<EditorExportPlatform> &p_export_platform, const Ref<EditorExportPreset> &p_preset) {
+String EditorExportPlugin::_has_valid_export_configuration(const Ref<EditorExportPlatform> &p_export_platform, const Ref<EditorExportPreset> &p_preset, bool &r_valid) {
 	String warning;
 	if (!supports_platform(p_export_platform)) {
 		warning += vformat(TTR("Plugin \"%s\" is not supported on \"%s\""), get_name(), p_export_platform->get_name());
@@ -177,6 +185,9 @@ String EditorExportPlugin::_has_valid_export_configuration(const Ref<EditorExpor
 		String option_warning = _get_export_option_warning(p_export_platform, E.option.name);
 		if (!option_warning.is_empty()) {
 			warning += option_warning + "\n";
+			if (E.required) {
+				r_valid = false;
+			}
 		}
 	}
 
@@ -383,6 +394,7 @@ void EditorExportPlugin::_bind_methods() {
 #endif
 
 	ClassDB::bind_method(D_METHOD("add_macos_plugin_file", "path"), &EditorExportPlugin::add_macos_plugin_file);
+	ClassDB::bind_method(D_METHOD("add_macos_plist_content", "plist_content"), &EditorExportPlugin::add_macos_plist_content);
 	ClassDB::bind_method(D_METHOD("skip"), &EditorExportPlugin::skip);
 	ClassDB::bind_method(D_METHOD("get_option", "name"), &EditorExportPlugin::get_option);
 

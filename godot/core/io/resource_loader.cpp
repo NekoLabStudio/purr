@@ -225,6 +225,7 @@ void ResourceFormatLoader::_bind_methods() {
 // This should be robust enough to be called redundantly without issues.
 void ResourceLoader::LoadToken::clear() {
 	WorkerThreadPool::TaskID task_to_await = 0;
+	bool restarted = false;
 
 	{
 		MutexLock thread_load_lock(thread_load_mutex);
@@ -238,8 +239,9 @@ void ResourceLoader::LoadToken::clear() {
 			} else {
 				DEV_ASSERT(thread_load_tasks.has(local_path));
 				ThreadLoadTask &load_task = thread_load_tasks[local_path];
-				if (load_task.task_id && !load_task.awaited) {
+				if (load_task.task_id) {
 					task_to_await = load_task.task_id;
+					restarted = load_task.awaited;
 				}
 				// Removing a task which is still in progress would be catastrophic.
 				// Tokens must be alive until the task thread function is done.
@@ -260,9 +262,17 @@ void ResourceLoader::LoadToken::clear() {
 
 	// If task is unused, await it here, locally, now the token data is consistent.
 	if (task_to_await) {
+		// Restarting a load inline joins the resource, but leaves the original
+		// pool task to reclaim. Its own callback can be the last token owner.
+		// Collect that task on the main queue after the callback returns.
+		WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
+		if ((restarted && !Thread::is_main_thread()) || task_to_await == pool->get_caller_task_id()) {
+			MessageQueue::get_main_singleton()->push_callable(callable_mp(pool, &WorkerThreadPool::wait_for_task_completion).bind(task_to_await));
+			return;
+		}
 		int load_nesting_backup = load_nesting;
 		load_nesting = 0;
-		WorkerThreadPool::get_singleton()->wait_for_task_completion(task_to_await);
+		pool->wait_for_task_completion(task_to_await);
 		DEV_ASSERT(load_nesting == 0);
 		load_nesting = load_nesting_backup;
 	}
@@ -506,7 +516,6 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 		}
 
 		if (status != THREAD_LOAD_IN_PROGRESS) {
-			load_task.load_token->unreference();
 			thread_load_mutex.lock();
 			if (thread_waiting_on_backup.is_empty()) {
 				thread_waiting_on.erase(thread_index);
@@ -514,6 +523,12 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 				thread_waiting_on[thread_index] = thread_waiting_on_backup;
 			}
 			thread_load_mutex.unlock();
+			// A different caller completed this load. It may already have
+			// released the resource and all but this worker's reference.
+			LoadToken *token = load_task.load_token;
+			if (token->unreference()) {
+				memdelete(token);
+			}
 			return;
 		}
 
@@ -671,9 +686,6 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 
 	thread_load_mutex.unlock();
 
-	// It's safe now to let the task go in case no one else was grabbing the token.
-	load_task.load_token->unreference();
-
 	if (load_nesting == 0) {
 		if (own_mq_override) {
 			MessageQueue::set_thread_singleton_override(nullptr);
@@ -684,6 +696,13 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 	curr_load_task = curr_load_task_backup;
 
 	print_verbose(vformat("Completed load for: '%s' remapped '%s' at thread %d", load_task.local_path, remapped_path, thread_index));
+
+	// Destroying the last token erases load_task. Release it after the
+	// last use of the task, including diagnostic output.
+	LoadToken *token = load_task.load_token;
+	if (token->unreference()) {
+		memdelete(token);
+	}
 }
 
 String ResourceLoader::_validate_local_path(const String &p_path) {

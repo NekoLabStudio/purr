@@ -49,6 +49,10 @@ class World3D : public Resource {
 private:
 	RID scenario;
 	mutable RID space;
+	// What shift() has moved the scenario and the space by, in all: nodes compare what they last
+	// sent the servers against these, so they needn't send it again after a shift.
+	Vector3 rendering_shift;
+	Vector3 physics_shift;
 #ifndef NAVIGATION_3D_DISABLED
 	mutable RID navigation_map;
 #endif // NAVIGATION_3D_DISABLED
@@ -74,6 +78,10 @@ public:
 	RID get_navigation_map() const;
 #endif // NAVIGATION_3D_DISABLED
 	RID get_scenario() const;
+
+	void shift(const Vector3 &p_by);
+	Vector3 get_rendering_shift() const { return rendering_shift; }
+	Vector3 get_physics_shift() const { return physics_shift; }
 
 	void set_environment(const Ref<Environment> &p_environment);
 	Ref<Environment> get_environment() const;

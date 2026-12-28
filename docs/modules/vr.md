@@ -137,7 +137,7 @@ When a Vision Pro is on the same network while VR runs, the game asks macOS to s
 
 On a Mac, `VR` also holds the player's choices for the headset, saved with the game's other data and used when VR next starts: the size each eye is drawn at (`eye_scale`), and for Steam Link the refresh rate, the bitrate and whether the Mac goes quiet while the headset plays the sound. A Vision Pro always runs at 90 Hz. See [VR](../reference/VR.md).
 
-Measure frame times on your target headset when choosing anti-aliasing and upscaling settings for Forward+ or Mobile.
+Measure frame times on your target headset when choosing anti-aliasing and upscaling settings for your project.
 
 ## Tracking limits
 

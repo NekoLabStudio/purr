@@ -112,6 +112,7 @@ public:
 
 	FUNCRID(space);
 	FUNC2(space_set_active, RID, bool);
+	FUNC2R(bool, space_shift, RID, const Vector3 &);
 	FUNC1RC(bool, space_is_active, RID);
 
 	FUNC3(space_set_param, RID, PS3DE::SpaceParameter, real_t);

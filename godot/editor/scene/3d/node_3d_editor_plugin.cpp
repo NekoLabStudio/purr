@@ -414,7 +414,6 @@ Dictionary Node3DEditor::get_state() const {
 		pd["environ_ground_color"] = environ_ground_color->get_pick_color();
 		pd["environ_energy"] = environ_energy->get_value();
 		pd["environ_glow_enabled"] = environ_glow_button->is_pressed();
-		pd["environ_tonemap_enabled"] = environ_tonemap_button->is_pressed();
 		pd["environ_ao_enabled"] = environ_ao_button->is_pressed();
 		pd["environ_gi_enabled"] = environ_gi_button->is_pressed();
 		pd["sun_shadow_max_distance"] = sun_shadow_max_distance->get_value();
@@ -573,7 +572,6 @@ void Node3DEditor::set_state(const Dictionary &p_state) {
 		environ_ground_color->set_pick_color(pd["environ_ground_color"]);
 		environ_energy->set_value_no_signal(pd["environ_energy"]);
 		environ_glow_button->set_pressed_no_signal(pd["environ_glow_enabled"]);
-		environ_tonemap_button->set_pressed_no_signal(pd["environ_tonemap_enabled"]);
 		environ_ao_button->set_pressed_no_signal(pd["environ_ao_enabled"]);
 		environ_gi_button->set_pressed_no_signal(pd["environ_gi_enabled"]);
 		sun_shadow_max_distance->set_value_no_signal(pd["sun_shadow_max_distance"]);
@@ -3119,7 +3117,6 @@ void Node3DEditor::_preview_settings_changed() {
 		environment->set_ssao_enabled(environ_ao_button->is_pressed());
 		environment->set_glow_enabled(environ_glow_button->is_pressed());
 		environment->set_sdfgi_enabled(environ_gi_button->is_pressed());
-		environment->set_tonemapper(environ_tonemap_button->is_pressed() ? Environment::TONE_MAPPER_FILMIC : Environment::TONE_MAPPER_LINEAR);
 	}
 }
 
@@ -3140,10 +3137,9 @@ void Node3DEditor::_load_default_preview_settings() {
 	environ_sky_color->set_pick_color(Color(0.385, 0.454, 0.55));
 	environ_ground_color->set_pick_color(Color(0.2, 0.169, 0.133));
 	environ_energy->set_value_no_signal(1.0);
-	if (OS::get_singleton()->get_current_rendering_method() != "gl_compatibility" && OS::get_singleton()->get_current_rendering_method() != "dummy") {
+	if (OS::get_singleton()->get_current_rendering_method() != "dummy") {
 		environ_glow_button->set_pressed_no_signal(true);
 	}
-	environ_tonemap_button->set_pressed_no_signal(false);
 	environ_ao_button->set_pressed_no_signal(false);
 	environ_gi_button->set_pressed_no_signal(false);
 	sun_shadow_max_distance->set_value_no_signal(100);
@@ -3326,16 +3322,6 @@ void Node3DEditor::_environ_set_glow() {
 	undo_redo->create_action(TTR("Set Preview Environment Glow"));
 	undo_redo->add_do_method(environ_glow_button, "set_pressed", environ_glow_button->is_pressed());
 	undo_redo->add_undo_method(environ_glow_button, "set_pressed", !environ_glow_button->is_pressed());
-	undo_redo->add_do_method(this, "_preview_settings_changed");
-	undo_redo->add_undo_method(this, "_preview_settings_changed");
-	undo_redo->commit_action();
-}
-
-void Node3DEditor::_environ_set_tonemap() {
-	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(TTR("Set Preview Environment Tonemap"));
-	undo_redo->add_do_method(environ_tonemap_button, "set_pressed", environ_tonemap_button->is_pressed());
-	undo_redo->add_undo_method(environ_tonemap_button, "set_pressed", !environ_tonemap_button->is_pressed());
 	undo_redo->add_do_method(this, "_preview_settings_changed");
 	undo_redo->add_undo_method(this, "_preview_settings_changed");
 	undo_redo->commit_action();
@@ -4082,12 +4068,6 @@ void fragment() {
 		environ_glow_button->set_toggle_mode(true);
 		environ_glow_button->connect(SceneStringName(pressed), callable_mp(this, &Node3DEditor::_environ_set_glow), CONNECT_DEFERRED);
 		fx_vb->add_child(environ_glow_button);
-		environ_tonemap_button = memnew(Button);
-		environ_tonemap_button->set_text(TTRC("Tonemap"));
-		environ_tonemap_button->set_h_size_flags(SIZE_EXPAND_FILL);
-		environ_tonemap_button->set_toggle_mode(true);
-		environ_tonemap_button->connect(SceneStringName(pressed), callable_mp(this, &Node3DEditor::_environ_set_tonemap), CONNECT_DEFERRED);
-		fx_vb->add_child(environ_tonemap_button);
 		environ_gi_button = memnew(Button);
 		environ_gi_button->set_text(TTRC("GI"));
 		environ_gi_button->set_h_size_flags(SIZE_EXPAND_FILL);

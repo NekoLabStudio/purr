@@ -56,6 +56,13 @@ private:
 	bool area = false;
 
 	RID rid;
+
+	// The transform last sent to the physics server, and the world's physics shift then: after a
+	// shift (World3D::shift()) the server has already moved it, so it isn't sent again.
+	Transform3D sent_transform;
+	Vector3 sent_shift;
+	bool transform_sent = false;
+	void _set_server_transform(const Transform3D &p_transform);
 	uint32_t callback_lock = 0;
 
 	DisableMode disable_mode = DISABLE_MODE_REMOVE;
@@ -112,7 +119,7 @@ protected:
 	void _notification(int p_what);
 	static void _bind_methods();
 
-	void _on_transform_changed();
+	void _on_transform_changed(bool p_always = false);
 
 	friend class Viewport;
 	virtual void _input_event_call(Camera3D *p_camera, const Ref<InputEvent> &p_input_event, const Vector3 &p_pos, const Vector3 &p_normal, int p_shape);
@@ -177,6 +184,9 @@ public:
 	bool get_capture_input_on_drag() const;
 
 	_FORCE_INLINE_ RID get_rid() const { return rid; }
+	// Sends the body's or area's transform as it is now: for a node the world shifted on the server
+	// while it stayed where it was (outside what moved, or top-level).
+	void update_server_transform();
 
 	PackedStringArray get_configuration_warnings() const override;
 

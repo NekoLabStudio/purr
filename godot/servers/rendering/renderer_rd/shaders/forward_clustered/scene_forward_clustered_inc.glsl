@@ -349,6 +349,7 @@ struct ImplementationData {
 	float volumetric_fog_inv_length;
 	float volumetric_fog_detail_spread;
 	uint volumetric_fog_pad;
+	vec4 radiance_centre_scale;
 };
 
 layout(set = 1, binding = 1, std140) uniform ImplementationDataBlock {
@@ -399,7 +400,7 @@ layout(set = 1, binding = 6) uniform texture2D directional_shadow_atlas;
 
 layout(set = 1, binding = 7) uniform texture2DArray lightmap_textures[MAX_LIGHTMAP_TEXTURES * 2];
 
-layout(set = 1, binding = 8) uniform texture3D voxel_gi_textures[MAX_VOXEL_GI_INSTANCES];
+layout(set = 1, binding = 8) uniform texture3D voxel_gi_textures[MAX_VOXEL_TEXTURES];
 
 layout(set = 1, binding = 9, std430) buffer restrict readonly ClusterBuffer {
 	uint data[];
@@ -479,6 +480,7 @@ layout(set = 1, binding = 32, std140) uniform VoxelGIs {
 voxel_gi_instances;
 
 layout(set = 1, binding = 33) uniform texture3D volumetric_fog_texture;
+layout(set = 1, binding = 39) uniform texture3D indirect_radiance;
 
 #ifdef USE_MULTIVIEW
 layout(set = 1, binding = 34) uniform texture2DArray ssil_buffer;

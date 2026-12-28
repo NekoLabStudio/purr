@@ -136,7 +136,10 @@ void Init::doInit() try {
 #if USE_GNUTLS
 	// Nothing to do
 #elif USE_MBEDTLS
-	// Nothing to do
+	// Mbed TLS 4 does its cryptography through PSA, which must be set up first (calling it again
+	// is harmless).
+	if (psa_crypto_init() != PSA_SUCCESS)
+		throw std::runtime_error("Unable to initialize PSA Crypto");
 #else
 	openssl::init();
 #endif

@@ -107,4 +107,8 @@ public:
 	void destroy();
 
 	virtual void rebuild() {}
+
+	// Its space moved everything by p_by (JoltSpace3D::shift()): an end held to the world is in world space, so it
+	// moves too. Left, the next step would pull its body back the whole shift.
+	void space_shifted(const Vector3 &p_by);
 };

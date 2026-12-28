@@ -27,7 +27,6 @@ add_definitions(
         -DUNIX_ENABLED
         -DVULKAN_ENABLED
         -DANDROID_ENABLED
-        -DGLES3_ENABLED
         -DTOOLS_ENABLED
         -DDEBUG_ENABLED
         -DRD_ENABLED

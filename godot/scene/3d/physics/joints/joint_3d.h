@@ -63,6 +63,8 @@ protected:
 
 public:
 	virtual PackedStringArray get_configuration_warnings() const override;
+	virtual void world_shifted(const Vector3 &p_by) override;
+	void update_server_transform();
 
 	void set_node_a(const NodePath &p_node_a);
 	NodePath get_node_a() const;

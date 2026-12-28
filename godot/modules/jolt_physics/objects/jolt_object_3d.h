@@ -89,6 +89,12 @@ protected:
 	virtual void _space_changed() {}
 
 public:
+	// Its space moved everything by p_by (JoltSpace3D::shift()): anything it keeps in world space moves too.
+	virtual void space_shifted(const Vector3 &p_by) {}
+
+protected:
+
+public:
 	explicit JoltObject3D(ObjectType p_object_type);
 	virtual ~JoltObject3D() = 0;
 

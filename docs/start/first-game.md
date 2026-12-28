@@ -4,7 +4,7 @@ Make a button that adds one coin each time you press it. Close the game and star
 
 ## Make a scene
 
-1. Choose Create in the Project Manager. Name the project, keep Forward+ and open the project.
+1. Choose Create in the Project Manager. Name the project and open it.
 2. Create a scene with a `VBoxContainer` as its root. In the 2D toolbar, choose the Center layout preset. The container places its children in a column.
 3. Add a `Label` and a `Button` as children of the container. Keep their default names. Set the button's Text to **Collect a coin**.
 4. Save the scene as `main.tscn`. Attach a GDScript to the root and replace its contents with the following code.

@@ -28,7 +28,7 @@ Check [the Godot version](UPSTREAM.txt) before opening an existing project. Purr
 
 ## Building
 
-On a Mac with Xcode and SCons, run `./build.sh` for the editor. See [Building from source](docs/start/building.md) for SDKs and templates and [Contributing](CONTRIBUTING.md) for the repository layout, patches and release process.
+On a Mac with Xcode and SCons, run `./build.sh` for the editor. See [Building from source](docs/start/building.md) for SDKs and templates and [Contributing](CONTRIBUTING.md) for the repository layout, upstream integration and release process.
 
 ## License
 

@@ -48,6 +48,9 @@ void ReflectionProbePool::remove_site(int p_id) {
 	_drop(p_id);
 	if (Vector<int> *ids = grid.getptr(_square(site->transform.origin))) {
 		ids->erase(p_id);
+		if (ids->is_empty()) {
+			grid.erase(_square(site->transform.origin));
+		}
 	}
 	waiting.erase(p_id);
 	stale.erase(p_id);
@@ -69,12 +72,7 @@ int ReflectionProbePool::get_site_count() const {
 }
 
 PackedInt32Array ReflectionProbePool::get_placed_sites() const {
-	PackedInt32Array placed;
-	for (const KeyValue<int, Site> &each : sites) {
-		if (each.value.probe.is_valid()) {
-			placed.push_back(each.key);
-		}
-	}
+	PackedInt32Array placed = active;
 	placed.sort();
 	return placed;
 }
@@ -82,12 +80,7 @@ PackedInt32Array ReflectionProbePool::get_placed_sites() const {
 // Every probe is captured again, one a frame: for a change of light (the hour, the weather) that
 // what they reflect should show.
 void ReflectionProbePool::recapture() {
-	stale.clear();
-	for (const KeyValue<int, Site> &each : sites) {
-		if (each.value.probe.is_valid()) {
-			stale.push_back(each.key);
-		}
-	}
+	stale = active;
 }
 
 // The nearest sites within reach get probes; the rest lose theirs.
@@ -99,7 +92,7 @@ void ReflectionProbePool::_look() {
 	struct Found {
 		float distance = 0.0;
 		int id = -1;
-		bool operator<(const Found &p_other) const { return distance < p_other.distance; }
+		bool operator<(const Found &p_other) const { return distance == p_other.distance ? id < p_other.id : distance < p_other.distance; }
 	};
 	Vector<Found> found;
 	const Vector2i from = _square(eye - Vector3(reach, 0, reach));
@@ -114,7 +107,10 @@ void ReflectionProbePool::_look() {
 				const Vector3 at = sites[id].transform.origin;
 				const float distance = at.distance_to(eye);
 				if (distance <= reach && (height_reach <= 0.0 || Math::abs(at.y - eye.y) <= height_reach)) {
-					found.push_back({ distance, id });
+					// Keep an incumbent through small head movements on a
+					// boundary. Never extend its actual horizontal or vertical reach.
+					const float bias = sites[id].probe.is_valid() ? MIN(1.5f, reach * 0.05f) : 0.0f;
+					found.push_back({ distance - bias, id });
 				}
 			}
 		}
@@ -128,10 +124,11 @@ void ReflectionProbePool::_look() {
 			waiting.push_back(found[i].id);
 		}
 	}
-	for (KeyValue<int, Site> &each : sites) {
-		if (each.value.probe.is_valid() && !wanted.has(each.key)) {
-			_drop(each.key);
-			stale.erase(each.key);
+	for (int i = active.size() - 1; i >= 0; --i) {
+		const int id = active[i];
+		if (!wanted.has(id)) {
+			_drop(id);
+			stale.erase(id);
 		}
 	}
 }
@@ -151,6 +148,7 @@ void ReflectionProbePool::_place(int p_id) {
 	probe->set_visible(true);
 	add_child(probe, false, INTERNAL_MODE_BACK);
 	site->probe = probe->get_instance_id();
+	active.push_back(p_id);
 }
 
 void ReflectionProbePool::_drop(int p_id) {
@@ -161,6 +159,7 @@ void ReflectionProbePool::_drop(int p_id) {
 	if (Node *probe = ObjectDB::get_instance<Node>(site->probe)) {
 		probe->queue_free();
 	}
+	active.erase(p_id);
 	site->probe = ObjectID();
 }
 
@@ -204,6 +203,7 @@ int ReflectionProbePool::get_count() const {
 
 void ReflectionProbePool::set_reach(float p_reach) {
 	reach = MAX(p_reach, 0.0f);
+	look_in = 0.0;
 }
 
 float ReflectionProbePool::get_reach() const {

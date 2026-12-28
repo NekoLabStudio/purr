@@ -97,6 +97,9 @@ public:
 	virtual RID space_create() = 0;
 	virtual void space_set_active(RID p_space, bool p_active) = 0;
 	virtual bool space_is_active(RID p_space) const = 0;
+	// Moves everything in the space by p_by at once, for a floating origin; false where the physics
+	// engine can't (its objects then have to be moved one by one).
+	virtual bool space_shift(RID p_space, const Vector3 &p_by) { return false; }
 
 	virtual void space_set_param(RID p_space, PS3DE::SpaceParameter p_param, real_t p_value) = 0;
 	virtual real_t space_get_param(RID p_space, PS3DE::SpaceParameter p_param) const = 0;

@@ -377,6 +377,7 @@ jobs:
           bin=godot/bin
           cp $bin/godot.windows.editor.x86_64.exe dist/editor/Purr.exe
           python modules/purr/party/build.py dist/editor --compiler g++
+          python support/install-fsr.py dist/editor
           test -s dist/editor/purr_party.dll
           test ! -e dist/editor/PartyWin.dll
           cp $bin/godot.windows.editor.x86_64.console.exe dist/editor/Purr_console.exe
@@ -431,6 +432,7 @@ jobs:
           mkdir -p dist/templates
           bin=godot/bin
           python modules/purr/party/build.py dist/templates --compiler g++
+          python support/install-fsr.py dist/templates
           test -s dist/templates/purr_party.dll
           test ! -e dist/templates/PartyWin.dll
           for target in debug release; do

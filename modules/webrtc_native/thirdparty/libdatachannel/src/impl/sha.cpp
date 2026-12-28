@@ -17,7 +17,7 @@
 
 #elif USE_MBEDTLS
 
-#include <mbedtls/sha1.h>
+#include <psa/crypto.h>
 
 #else
 
@@ -50,8 +50,11 @@ binary Sha1(const byte *data, size_t size) {
 #elif USE_MBEDTLS
 
 	binary output(20);
-	mbedtls_sha1(reinterpret_cast<const unsigned char *>(data), size,
-	             reinterpret_cast<unsigned char *>(output.data()));
+	size_t length = 0;
+	if (psa_hash_compute(PSA_ALG_SHA_1, reinterpret_cast<const uint8_t *>(data), size,
+	                     reinterpret_cast<uint8_t *>(output.data()), output.size(),
+	                     &length) != PSA_SUCCESS)
+		throw std::runtime_error("SHA-1 failed");
 	return output;
 
 #else

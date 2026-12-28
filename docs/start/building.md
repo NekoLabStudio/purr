@@ -17,9 +17,28 @@ Then, from the repository:
 ./build.sh tvos       # the Apple TV export templates
 ```
 
-The binaries end up in `godot/bin/`. `build.sh` applies Purr's patches to the Godot source for the build and removes them afterwards, so `godot/` always matches the Godot release.
+The binaries end up in `godot/bin/`. Edit the engine directly in `godot/`. The build verifies the source version and branding before compiling and leaves local edits in place.
 
-The editor uses Metal. To build the Vulkan renderer as well, install the Vulkan SDK first with `support/install-vulkan-sdk-macos.sh`.
+The Mac editor runs on Metal. It can bake Vulkan shaders for Windows with no Vulkan SDK installed. Enable `shader_baker/enabled` in the preset and export with a live rendering device. A headless export skips baking. Check the verbose export log for `Shader baker queued` and the `.vulkan.cache` files in the pack. Baking supplies the intermediate shaders. The player's GPU driver still builds its pipelines.
+
+To run Vulkan on the Mac as well, set `VULKAN_SDK_PATH` to the Vulkan SDK directory or the static `MoltenVK.xcframework` directory. For the latter, use the directory that contains `macos-arm64_x86_64/libMoltenVK.a`. You can keep the dependency outside the checkout.
+
+```sh
+VULKAN_SDK_PATH="/Volumes/Build Disk/MoltenVK.xcframework" ./build.sh
+for driver in metal vulkan; do
+    godot/bin/godot.macos.editor.arm64 --path samples/graphics --windowed --xr-mode off --rendering-driver "$driver" -s renderer_test.gd
+done
+```
+
+Check that the reported driver matches the one requested and the pixel test reports zero failures. Vulkan via MoltenVK uses the Mac GPU. Windows and Android still need their own driver tests.
+
+For a standard Vulkan SDK installation in your home directory, run `support/install-vulkan-sdk-macos.sh`.
+
+To test cross-driver baking, keep the two editor binaries from the same source revision and run the following from the repository. The test exports on Metal, reads the pack on Vulkan and checks pixels, compute output, shader reuse and cache repair.
+
+```sh
+python3 support/test-shader-baker.py /path/to/metal-editor --vulkan-player /path/to/vulkan-editor
+```
 
 ## Optional SDK headers
 
@@ -35,4 +54,6 @@ Run `purr --headless --path samples/platform_sdks -s test.gd` without SDK paths 
 
 ## Windows
 
-The release workflow builds Windows on GitHub's Windows runners with Visual Studio. To build for Windows on a Mac, install mingw-w64 (`brew install mingw-w64`) and run SCons from `godot/` with `platform=windows use_mingw=yes`, after applying the patches the same way `build.sh` does.
+The release workflow builds Windows on GitHub's Windows runners with Visual Studio. To build for Windows on a Mac, install mingw-w64 (`brew install mingw-w64`) and run SCons from `godot/` with `platform=windows use_mingw=yes`. Install the Direct3D 12 dependencies with `python3 misc/scripts/install_d3d12_sdk_windows.py` first. Use the same `profile=../build/purr.py custom_modules=../modules` as the Mac build and enable both `vulkan=yes d3d12=yes`. If building without Steamworks headers, pass `module_godotsteam_enabled=no`.
+
+On Windows, run `purr --path samples/graphics --rendering-driver d3d12 -s renderer_test.gd` from the repository root. Repeat with `--rendering-driver vulkan`. The test needs a window and a GPU for pixel readback.

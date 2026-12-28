@@ -2790,6 +2790,17 @@ RDD::CommandBufferID RenderingDeviceDriverD3D12::command_buffer_create(CommandPo
 	return CommandBufferID(cmd_buf_info);
 }
 
+void *RenderingDeviceDriverD3D12::command_buffer_for_external_compute(CommandBufferID p_cmd_buffer) {
+	CommandBufferInfo *info = reinterpret_cast<CommandBufferInfo *>(p_cmd_buffer.id);
+	info->graphics_pso = nullptr;
+	info->graphics_root_signature_crc = 0;
+	info->compute_pso = nullptr;
+	info->compute_root_signature_crc = 0;
+	info->pending_dyn_params = true;
+	info->descriptor_heaps_set = false;
+	return info->cmd_list.Get();
+}
+
 bool RenderingDeviceDriverD3D12::command_buffer_begin(CommandBufferID p_cmd_buffer) {
 	const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
 	HRESULT res = cmd_buf_info->cmd_allocator->Reset();

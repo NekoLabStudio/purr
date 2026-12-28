@@ -352,7 +352,6 @@ void Terrain3D::_setup_mouse_picking() {
 	_mouse_vp->add_child(_mouse_cam, true);
 	Ref<Environment> env;
 	env.instantiate();
-	env->set_tonemapper(Environment::TONE_MAPPER_LINEAR);
 	_mouse_cam->set_environment(env);
 	Ref<Compositor> comp;
 	comp.instantiate();
@@ -852,11 +851,11 @@ void Terrain3D::_stream_regions(const Vector2 &p_target, const bool p_wait) {
 	}
 	// Collision near the camera only changes when the ground under it does.
 	if (_collision) {
-		bool near = !_collision->is_dynamic_mode();
-		for (int i = 0; i < added.size() && !near; i++) {
-			near = _region_distance(Ref<Terrain3DRegion>(added[i])->get_location(), target) <= real_t(_collision->get_radius()) + side;
+		bool update_collision = !_collision->is_dynamic_mode();
+		for (int i = 0; i < added.size() && !update_collision; i++) {
+			update_collision = _region_distance(Ref<Terrain3DRegion>(added[i])->get_location(), target) <= real_t(_collision->get_radius()) + side;
 		}
-		if (near) {
+		if (update_collision) {
 			_collision->update(V2I_MAX, true);
 		}
 	}

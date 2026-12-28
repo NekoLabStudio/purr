@@ -91,6 +91,9 @@ CopyEffects::CopyEffects(BitField<RasterEffects> p_raster_effects) {
 		copy_modes.push_back("\n#define MODE_GAUSSIAN_BLUR\n#define DST_IMAGE_8BIT\n");
 		copy_modes.push_back("\n#define MODE_GAUSSIAN_BLUR\n#define MODE_GLOW\n");
 		copy_modes.push_back("\n#define MODE_GAUSSIAN_BLUR\n#define MODE_GLOW\n#define GLOW_USE_AUTO_EXPOSURE\n");
+		copy_modes.push_back("\n#define MODE_GLOW_DOWNSAMPLE\n");
+		copy_modes.push_back("\n#define MODE_GLOW_DOWNSAMPLE\n#define GLOW_USE_AUTO_EXPOSURE\n");
+		copy_modes.push_back("\n#define MODE_GLOW_COMPOSITE\n");
 		copy_modes.push_back("\n#define MODE_SIMPLE_COPY\n");
 		copy_modes.push_back("\n#define MODE_SIMPLE_COPY\n#define DST_IMAGE_8BIT\n");
 		copy_modes.push_back("\n#define MODE_SIMPLE_COPY_DEPTH\n");
@@ -156,6 +159,23 @@ CopyEffects::CopyEffects(BitField<RasterEffects> p_raster_effects) {
 		dss.depth_compare_operator = RD::COMPARE_OP_ALWAYS;
 		dss.enable_depth_write = true;
 		cube_to_dp.pipeline.setup(shader, RD::RENDER_PRIMITIVE_TRIANGLES, RD::PipelineRasterizationState(), RD::PipelineMultisampleState(), dss, RD::PipelineColorBlendState(), 0);
+	}
+
+	{
+		copy_depth_to_fb.shader.initialize({ "\n", "\n#define USE_MULTIVIEW\n" });
+		if (!RendererCompositorRD::get_singleton()->is_xr_enabled()) {
+			copy_depth_to_fb.shader.set_variant_enabled(1, false);
+		}
+		copy_depth_to_fb.shader_version = copy_depth_to_fb.shader.version_create();
+		RD::PipelineDepthStencilState dss;
+		dss.enable_depth_test = true;
+		dss.depth_compare_operator = RD::COMPARE_OP_ALWAYS;
+		dss.enable_depth_write = true;
+		for (int i = 0; i < 2; i++) {
+			if (copy_depth_to_fb.shader.is_variant_enabled(i)) {
+				copy_depth_to_fb.pipelines[i].setup(copy_depth_to_fb.shader.version_get_shader(copy_depth_to_fb.shader_version, i), RD::RENDER_PRIMITIVE_TRIANGLES, RD::PipelineRasterizationState(), RD::PipelineMultisampleState(), dss, RD::PipelineColorBlendState(), 0);
+			}
+		}
 	}
 
 	{
@@ -392,6 +412,7 @@ CopyEffects::~CopyEffects() {
 
 	copy_to_fb.shader.version_free(copy_to_fb.shader_version);
 	cube_to_dp.shader.version_free(cube_to_dp.shader_version);
+	copy_depth_to_fb.shader.version_free(copy_depth_to_fb.shader_version);
 	cube_to_octmap.shader.version_free(cube_to_octmap.shader_version);
 
 	singleton = nullptr;
@@ -673,6 +694,28 @@ void CopyEffects::copy_to_fb_rect(RID p_source_rd_texture, RID p_dest_framebuffe
 	RD::get_singleton()->draw_list_end();
 }
 
+void CopyEffects::copy_depth_to_framebuffer(RID p_source_depth, RID p_dest_framebuffer, bool p_multiview) {
+	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+	ERR_FAIL_NULL(uniform_set_cache);
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	ERR_FAIL_NULL(material_storage);
+
+	const int variant = p_multiview ? 1 : 0;
+	RID shader = copy_depth_to_fb.shader.version_get_shader(copy_depth_to_fb.shader_version, variant);
+	ERR_FAIL_COND(shader.is_null());
+
+	// Depth isn't blended between texels.
+	RID sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	RD::Uniform u_source(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, p_source_depth }));
+
+	RD::DrawListID draw_list = RD::get_singleton()->draw_list_begin(p_dest_framebuffer, RD::DRAW_DEFAULT_ALL);
+	RD::get_singleton()->draw_list_bind_render_pipeline(draw_list, copy_depth_to_fb.pipelines[variant].get_render_pipeline(RD::INVALID_ID, RD::get_singleton()->framebuffer_get_format(p_dest_framebuffer)));
+	RD::get_singleton()->draw_list_bind_uniform_set(draw_list, uniform_set_cache->get_cache(shader, 0, u_source), 0);
+	RD::get_singleton()->draw_list_bind_index_array(draw_list, material_storage->get_quad_index_array());
+	RD::get_singleton()->draw_list_draw(draw_list, true);
+	RD::get_singleton()->draw_list_end();
+}
+
 void CopyEffects::copy_to_drawlist(RD::DrawListID p_draw_list, RD::FramebufferFormatID p_fb_format, RID p_source_rd_texture, bool p_linear, float p_linear_luminance_multiplier) {
 	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
 	ERR_FAIL_NULL(uniform_set_cache);
@@ -807,7 +850,7 @@ void CopyEffects::gaussian_blur_raster(RID p_source_rd_texture, RID p_dest_textu
 	RD::get_singleton()->draw_list_end();
 }
 
-void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, const Size2i &p_size, float p_strength, bool p_first_pass, float p_luminance_cap, float p_exposure, float p_bloom, float p_hdr_bleed_threshold, float p_hdr_bleed_scale, RID p_auto_exposure, float p_auto_exposure_scale) {
+void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, const Size2i &p_size, float p_strength, bool p_first_pass, float p_luminance_cap, float p_exposure, float p_bloom, float p_hdr_bleed_threshold, float p_hdr_bleed_scale, RID p_auto_exposure, float p_auto_exposure_scale, bool p_fast_downsample) {
 	ERR_FAIL_COND_MSG(raster_effects.has_flag(RASTER_EFFECT_GAUSSIAN_BLUR), "Can't use the compute version of the gaussian glow.");
 
 	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
@@ -817,7 +860,13 @@ void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, con
 
 	memset(&copy.push_constant, 0, sizeof(CopyPushConstant));
 
-	CopyMode copy_mode = p_first_pass && p_auto_exposure.is_valid() ? COPY_MODE_GAUSSIAN_GLOW_AUTO_EXPOSURE : COPY_MODE_GAUSSIAN_GLOW;
+	bool use_auto_exposure = p_first_pass && p_auto_exposure.is_valid();
+	CopyMode copy_mode;
+	if (p_fast_downsample) {
+		copy_mode = use_auto_exposure ? COPY_MODE_GAUSSIAN_GLOW_DOWNSAMPLE_AUTO_EXPOSURE : COPY_MODE_GAUSSIAN_GLOW_DOWNSAMPLE;
+	} else {
+		copy_mode = use_auto_exposure ? COPY_MODE_GAUSSIAN_GLOW_AUTO_EXPOSURE : COPY_MODE_GAUSSIAN_GLOW;
+	}
 	uint32_t base_flags = 0;
 
 	copy.push_constant.section[2] = p_size.x;
@@ -855,6 +904,49 @@ void CopyEffects::gaussian_glow(RID p_source_rd_texture, RID p_back_texture, con
 	RD::get_singleton()->compute_list_set_push_constant(compute_list, &copy.push_constant, sizeof(CopyPushConstant));
 
 	RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_size.width, p_size.height, 1);
+	RD::get_singleton()->compute_list_end();
+}
+
+void CopyEffects::glow_composite(RID p_source_rd_texture, RID p_dest_texture, const Size2i &p_dest_size, const Size2i &p_base_size, int p_min_level, int p_max_level, const float *p_levels, bool p_bicubic) {
+	ERR_FAIL_COND_MSG(raster_effects.has_flag(RASTER_EFFECT_GAUSSIAN_BLUR), "Can't use the compute version of the glow composite.");
+
+	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+	ERR_FAIL_NULL(uniform_set_cache);
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	ERR_FAIL_NULL(material_storage);
+
+	memset(&copy.push_constant, 0, sizeof(CopyPushConstant));
+
+	copy.push_constant.section[0] = p_min_level;
+	copy.push_constant.section[1] = p_max_level;
+	copy.push_constant.section[2] = p_dest_size.x;
+	copy.push_constant.section[3] = p_dest_size.y;
+	copy.push_constant.target[0] = p_base_size.x;
+	copy.push_constant.target[1] = p_base_size.y;
+	copy.push_constant.flags = p_bicubic ? COPY_FLAG_GLOW_BICUBIC : 0;
+
+	copy.push_constant.glow_strength = p_levels[0];
+	copy.push_constant.glow_bloom = p_levels[1];
+	copy.push_constant.glow_hdr_threshold = p_levels[2];
+	copy.push_constant.glow_hdr_scale = p_levels[3];
+	copy.push_constant.glow_exposure = p_levels[4];
+	copy.push_constant.glow_white = p_levels[5];
+	copy.push_constant.glow_luminance_cap = p_levels[6];
+
+	RID mipmap_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+
+	RD::Uniform u_source_rd_texture(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ mipmap_sampler, p_source_rd_texture }));
+	RD::Uniform u_dest_texture(RD::UNIFORM_TYPE_IMAGE, 0, p_dest_texture);
+
+	RID shader = copy.shader.version_get_shader(copy.shader_version, COPY_MODE_GLOW_COMPOSITE);
+	ERR_FAIL_COND(shader.is_null());
+
+	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, copy.pipelines[COPY_MODE_GLOW_COMPOSITE].get_rid());
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 0, u_source_rd_texture), 0);
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 3, u_dest_texture), 3);
+	RD::get_singleton()->compute_list_set_push_constant(compute_list, &copy.push_constant, sizeof(CopyPushConstant));
+	RD::get_singleton()->compute_list_dispatch_threads(compute_list, p_dest_size.width, p_dest_size.height, 1);
 	RD::get_singleton()->compute_list_end();
 }
 

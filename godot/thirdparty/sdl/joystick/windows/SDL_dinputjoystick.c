@@ -746,10 +746,11 @@ bool SDL_DINPUT_JoystickOpen(SDL_Joystick *joystick, JoyStick_DeviceData *joysti
     }
 
     /* Acquire shared access. Exclusive access is required for forces,
-     * though. */
+     * though. Purr: shared, so Purr's force feedback (which needs
+     * exclusive access) can take wheels while they're read here. */
     result =
         IDirectInputDevice8_SetCooperativeLevel(joystick->hwdata->InputDevice, SDL_HelperWindow,
-                                                DISCL_EXCLUSIVE |
+                                                DISCL_NONEXCLUSIVE |
                                                     DISCL_BACKGROUND);
     if (FAILED(result)) {
         return SetDIerror("IDirectInputDevice8::SetCooperativeLevel", result);

@@ -36,7 +36,11 @@
 #include "core/os/os.h"
 #import "drivers/apple_embedded/apple_embedded.h"
 #import "drivers/apple_embedded/godot_app_delegate_service_apple_embedded.h"
+#ifdef TVOS_ENABLED
+#import "drivers/apple_embedded/godot_keyboard_input_field.h"
+#else
 #import "drivers/apple_embedded/godot_keyboard_input_view.h"
+#endif
 #import "drivers/apple_embedded/godot_view_apple_embedded.h"
 #import "drivers/apple_embedded/godot_view_controller.h"
 #import "drivers/apple_embedded/key_mapping_apple_embedded.h"
@@ -112,15 +116,6 @@ DisplayServerAppleEmbedded::DisplayServerAppleEmbedded(const String &p_rendering
 		if (rendering_context->initialize() != OK) {
 			memdelete(rendering_context);
 			rendering_context = nullptr;
-#if defined(GLES3_ENABLED)
-			bool fallback_to_opengl3 = GLOBAL_GET("rendering/rendering_device/fallback_to_opengl3");
-			if (fallback_to_opengl3 && rendering_driver != "opengl3") {
-				WARN_PRINT("Your device does not seem to support MoltenVK or Metal, switching to OpenGL 3.");
-				rendering_driver = "opengl3";
-				OS::get_singleton()->set_current_rendering_method("gl_compatibility", OS::RENDERING_SOURCE_FALLBACK);
-				OS::get_singleton()->set_current_rendering_driver_name(rendering_driver, OS::RENDERING_SOURCE_FALLBACK);
-			} else
-#endif
 			{
 				ERR_PRINT(vformat("Failed to initialize %s context", rendering_driver));
 				r_error = ERR_UNAVAILABLE;
@@ -157,19 +152,6 @@ DisplayServerAppleEmbedded::DisplayServerAppleEmbedded(const String &p_rendering
 		rendering_device->screen_create(DisplayServerEnums::MAIN_WINDOW_ID);
 
 		RendererCompositorRD::make_current();
-		has_made_render_compositor_current = true;
-	}
-#endif
-
-#if defined(GLES3_ENABLED)
-	if (rendering_driver == "opengl3") {
-		CALayer *layer = [GDTAppDelegateService.viewController.godotView initializeRenderingForDriver:@"opengl3"];
-
-		if (!layer) {
-			ERR_FAIL_MSG("Failed to create iOS OpenGLES rendering layer.");
-		}
-
-		RasterizerGLES3::make_current(false);
 		has_made_render_compositor_current = true;
 	}
 #endif
@@ -228,9 +210,6 @@ Vector<String> DisplayServerAppleEmbedded::get_rendering_drivers_func() {
 	if (@available(ios 14.0, *)) {
 		drivers.push_back("metal");
 	}
-#endif
-#if defined(GLES3_ENABLED)
-	drivers.push_back("opengl3");
 #endif
 
 	return drivers;
@@ -764,6 +743,9 @@ void DisplayServerAppleEmbedded::virtual_keyboard_show(const String &p_existing_
 
 	GDTAppDelegateService.viewController.keyboardView.keyboardType = UIKeyboardTypeDefault;
 	GDTAppDelegateService.viewController.keyboardView.textContentType = nil;
+#ifdef TVOS_ENABLED
+	GDTAppDelegateService.viewController.keyboardView.godotMaxLength = p_max_length;
+#endif
 	switch (p_type) {
 		case DisplayServerEnums::KEYBOARD_TYPE_DEFAULT: {
 			GDTAppDelegateService.viewController.keyboardView.keyboardType = UIKeyboardTypeDefault;
@@ -806,7 +788,11 @@ bool DisplayServerAppleEmbedded::is_keyboard_active() const {
 }
 
 void DisplayServerAppleEmbedded::virtual_keyboard_hide() {
+#ifdef TVOS_ENABLED
+	[GDTAppDelegateService.viewController.keyboardView godot_hideKeyboard];
+#else
 	[GDTAppDelegateService.viewController.keyboardView resignFirstResponder];
+#endif
 }
 
 void DisplayServerAppleEmbedded::virtual_keyboard_set_height(int height) {
@@ -826,13 +812,19 @@ bool DisplayServerAppleEmbedded::has_hardware_keyboard() const {
 }
 
 void DisplayServerAppleEmbedded::clipboard_set(const String &p_text) {
+#ifndef TVOS_ENABLED
 	[UIPasteboard generalPasteboard].string = [NSString stringWithUTF8String:p_text.utf8().get_data()];
+#endif
 }
 
 String DisplayServerAppleEmbedded::clipboard_get() const {
+#ifndef TVOS_ENABLED
 	NSString *text = [UIPasteboard generalPasteboard].string;
 
 	return String::utf8([text UTF8String]);
+#else
+	return String();
+#endif
 }
 
 void DisplayServerAppleEmbedded::screen_set_keep_on(bool p_enable) {

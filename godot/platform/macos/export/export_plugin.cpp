@@ -110,15 +110,6 @@ String EditorExportPlatformMacOS::get_export_option_warning(const EditorExportPr
 			}
 		}
 
-		if (p_name == "shader_baker/enabled" && bool(p_preset->get("shader_baker/enabled"))) {
-			String export_renderer = GLOBAL_GET("rendering/renderer/rendering_method");
-			if (OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
-				return TTR("\"Shader Baker\" is not supported when using the Compatibility renderer.");
-			} else if (OS::get_singleton()->get_current_rendering_method() != export_renderer) {
-				return vformat(TTR("The editor is currently using a different renderer than what the target platform will use. \"Shader Baker\" won't be able to include core shaders. Switch to the \"%s\" renderer temporarily to fix this."), export_renderer);
-			}
-		}
-
 		if (p_name == "codesign/certificate_file" || p_name == "codesign/certificate_password" || p_name == "codesign/identity") {
 			if (dist_type == 2) {
 				if (ad_hoc) {
@@ -360,7 +351,6 @@ bool EditorExportPlatformMacOS::get_export_option_visibility(const EditorExportP
 				p_option == "custom_template/debug" ||
 				p_option == "custom_template/release" ||
 				p_option == "application/additional_plist_content" ||
-				p_option == "application/export_angle" ||
 				p_option == "application/icon_interpolation" ||
 				p_option == "application/signature" ||
 				p_option == "display/high_res" ||
@@ -484,7 +474,7 @@ void EditorExportPlatformMacOS::get_export_options(List<ExportOption> *r_options
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/release", PROPERTY_HINT_GLOBAL_FILE, "*.zip"), ""));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "debug/export_console_wrapper", PROPERTY_HINT_ENUM, "No,Debug Only,Debug and Release"), 1));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "debug/export_debug_symbols", PROPERTY_HINT_ENUM, "No,Debug Only,Debug and Release"), 1));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "debug/export_debug_symbols", PROPERTY_HINT_ENUM, "No,Debug Only,Debug and Release"), 0));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/liquid_glass_icon", PROPERTY_HINT_FILE, "*.icon"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/icon", PROPERTY_HINT_FILE, "*.icns,*.png,*.webp,*.svg"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "application/icon_interpolation", PROPERTY_HINT_ENUM, "Nearest neighbor,Bilinear,Cubic,Trilinear,Lanczos"), 4));
@@ -497,10 +487,10 @@ void EditorExportPlatformMacOS::get_export_options(List<ExportOption> *r_options
 	r_options->push_back(ExportOption(PropertyInfo(Variant::DICTIONARY, "application/copyright_localized", PROPERTY_HINT_LOCALIZABLE_STRING), Dictionary()));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/min_macos_version_x86_64"), "11.00"));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/min_macos_version_arm64"), "13.00"));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "application/export_angle", PROPERTY_HINT_ENUM, "Auto,Yes,No"), 0, true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "display/high_res"), true));
 
-	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false));
+	// On for new presets, so players don't wait on shaders compiling, except where it can't work.
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), true));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/additional_plist_content", PROPERTY_HINT_MULTILINE_TEXT, "monospace,no_wrap"), ""));
 
@@ -1400,6 +1390,10 @@ void EditorExportPlatformMacOS::_code_sign_directory(const Ref<EditorExportPrese
 					ent_path = p_helper_ent_path;
 					set_bundle_id = true;
 				}
+			} else if (!sandbox && FileAccess::exists(current_file_path) && MachO::get_filetype(current_file_path) == 2) {
+				// A helper executable runs with the hardened runtime as the game does, so it needs
+				// the game's entitlements to do what the game may (record audio, for example).
+				ent_path = p_ent_path;
 			}
 			_code_sign(p_preset, current_file_path, ent_path, false, set_bundle_id);
 			if (is_executable(current_file_path)) {
@@ -1668,6 +1662,10 @@ Error EditorExportPlatformMacOS::_copy_and_sign_files(Ref<DirAccess> &dir_access
 						ent_path = p_helper_ent_path;
 						set_bundle_id = true;
 					}
+				} else if (!p_sandbox && FileAccess::exists(p_in_app_path) && MachO::get_filetype(p_in_app_path) == 2) {
+					// A helper executable runs with the hardened runtime as the game does, so it
+					// needs the game's entitlements to do what the game may (record audio, for example).
+					ent_path = p_ent_path;
 				}
 				_code_sign(p_preset, p_in_app_path, ent_path, false, set_bundle_id);
 			}
@@ -2268,14 +2266,6 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
 	// Now process our template.
 	bool found_binary = false;
 
-	int export_angle = p_preset->get("application/export_angle");
-	bool include_angle_libs = false;
-	if (export_angle == 0) {
-		include_angle_libs = String(get_project_setting(p_preset, "rendering/gl_compatibility/driver.macos")) == "opengl3_angle";
-	} else if (export_angle == 1) {
-		include_angle_libs = true;
-	}
-
 	HashMap<String, Vector<PackedByteArray>> universal_binaries;
 	while (ret == UNZ_OK && err == OK) {
 		// Get filename.
@@ -2325,18 +2315,10 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
 			continue; // next
 		}
 
-		if (file == "Contents/Frameworks/libEGL.dylib") {
-			if (!include_angle_libs) {
-				ret = unzGoToNextFile(src_pkg_zip);
-				continue; // skip
-			}
-		}
-
-		if (file == "Contents/Frameworks/libGLESv2.dylib") {
-			if (!include_angle_libs) {
-				ret = unzGoToNextFile(src_pkg_zip);
-				continue; // skip
-			}
+		// Do not copy graphics libraries from an older export template.
+		if (file == "Contents/Frameworks/libEGL.dylib" || file == "Contents/Frameworks/libGLESv2.dylib") {
+			ret = unzGoToNextFile(src_pkg_zip);
+			continue;
 		}
 
 		if (file == "Contents/Info.plist") {
@@ -2572,6 +2554,27 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
 		String pack_path = tmp_app_path_name + "/Contents/Resources/" + pkg_name + ".pck";
 		Vector<SharedObject> shared_objects;
 		err = save_pack(p_preset, p_debug, pack_path, &shared_objects);
+
+		// Export plugins add to Info.plist as they run (while the pack is saved), after the
+		// template's plist was filled in, so their keys go in now, before signing.
+		if (err == OK) {
+			String plugins_plist_content;
+			for (const Ref<EditorExportPlugin> &plugin : EditorExport::get_singleton()->get_export_plugins()) {
+				plugins_plist_content += plugin->get_macos_plist_content();
+			}
+			if (!plugins_plist_content.is_empty()) {
+				const String plist_path = tmp_app_path_name.path_join("Contents/Info.plist");
+				String plist = FileAccess::get_file_as_string(plist_path);
+				int end = plist.rfind("</dict>");
+				if (end < 0) {
+					add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), TTR("Could not add export plugins' entries to Info.plist."));
+					err = ERR_FILE_CORRUPT;
+				} else {
+					Ref<FileAccess> f = FileAccess::open(plist_path, FileAccess::WRITE);
+					f->store_string(plist.substr(0, end) + plugins_plist_content + plist.substr(end));
+				}
+			}
+		}
 
 		bool lib_validation = p_preset->get("codesign/entitlements/disable_library_validation");
 		if (!shared_objects.is_empty() && sign_enabled && ad_hoc && !lib_validation) {

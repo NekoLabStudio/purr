@@ -629,10 +629,6 @@ void DisplayServer::window_set_mouse_passthrough(const Vector<Vector2> &p_region
 	ERR_FAIL_MSG("Mouse passthrough not supported by this display server.");
 }
 
-void DisplayServer::gl_window_make_current(DisplayServerEnums::WindowID p_window_id) {
-	// noop except in gles
-}
-
 void DisplayServer::window_set_ime_active(const bool p_active, DisplayServerEnums::WindowID p_window) {
 	WARN_PRINT("IME not supported by this display server.");
 }
@@ -2125,7 +2121,7 @@ bool DisplayServer::is_rendering_device_supported() {
 	Error err;
 
 #if defined(WINDOWS_ENABLED) || defined(LINUXBSD_ENABLED)
-	// On some drivers combining OpenGL and RenderingDevice can result in crash, offload the check to the subprocess.
+	// Isolate driver failures during the pre-launch device test.
 	List<String> arguments;
 	arguments.push_back("--test-rd-support");
 	if (get_singleton()) {
@@ -2192,85 +2188,9 @@ bool DisplayServer::is_rendering_device_supported() {
 }
 
 bool DisplayServer::can_create_rendering_device() {
-	if (get_singleton() && get_singleton()->get_name() == "headless") {
-		return false;
-	}
-
-#if defined(RD_ENABLED)
-	RenderingDevice *device = RenderingDevice::get_singleton();
-	if (device) {
-		return true;
-	}
-
-	if (created_rendering_device == DisplayServerEnums::RenderingDeviceCreationStatus::SUCCESS) {
-		return true;
-	} else if (created_rendering_device == DisplayServerEnums::RenderingDeviceCreationStatus::FAILURE) {
-		return false;
-	}
-
-	Error err;
-
-#ifdef WINDOWS_ENABLED
-	// On some NVIDIA drivers combining OpenGL and RenderingDevice can result in crash, offload the check to the subprocess.
-	List<String> arguments;
-	arguments.push_back("--test-rd-creation");
-
-	String pipe;
-	int exitcode = 0;
-	err = OS::get_singleton()->execute(OS::get_singleton()->get_executable_path(), arguments, &pipe, &exitcode);
-	if (err == OK && exitcode == 0) {
-		created_rendering_device = DisplayServerEnums::RenderingDeviceCreationStatus::SUCCESS;
-		return true;
-	} else {
-		created_rendering_device = DisplayServerEnums::RenderingDeviceCreationStatus::FAILURE;
-	}
-#else // WINDOWS_ENABLED
-
-	RenderingContextDriver *rcd = nullptr;
-
-#if defined(VULKAN_ENABLED)
-	rcd = memnew(RenderingContextDriverVulkan);
-#endif
-#ifdef D3D12_ENABLED
-	if (rcd == nullptr) {
-		rcd = memnew(RenderingContextDriverD3D12);
-	}
-#endif
-#ifdef METAL_ENABLED
-	if (rcd == nullptr) {
-		GODOT_CLANG_WARNING_PUSH_AND_IGNORE("-Wunguarded-availability")
-		// Eliminate "RenderingContextDriverMetal is only available on iOS 14.0 or newer".
-		rcd = memnew(RenderingContextDriverMetal);
-		GODOT_CLANG_WARNING_POP
-	}
-#endif
-
-	if (rcd != nullptr) {
-		err = rcd->initialize();
-		if (err == OK) {
-			RenderingDevice *rd = memnew(RenderingDevice);
-			err = rd->initialize(rcd);
-			memdelete(rd);
-			rd = nullptr;
-			if (err == OK) {
-				// Creating a RenderingDevice is quite slow.
-				// Cache the result for future usage, so that it's much faster on subsequent calls.
-				created_rendering_device = DisplayServerEnums::RenderingDeviceCreationStatus::SUCCESS;
-				memdelete(rcd);
-				rcd = nullptr;
-				return true;
-			} else {
-				created_rendering_device = DisplayServerEnums::RenderingDeviceCreationStatus::FAILURE;
-			}
-		}
-
-		memdelete(rcd);
-		rcd = nullptr;
-	}
-
-#endif // WINDOWS_ENABLED
-#endif // RD_ENABLED
-	return false;
+	// Every graphical display already owns the device. Headless runs
+	// have none and must never open a second display to try a driver.
+	return RenderingDevice::get_singleton() != nullptr && (!get_singleton() || get_singleton()->get_name() != "headless");
 }
 
 DisplayServer::DisplayServer() {

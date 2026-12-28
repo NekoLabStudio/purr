@@ -90,6 +90,7 @@ private:
 		BaseTemplateUserdata *template_userdata = nullptr;
 		int pool_thread_index = -1;
 
+		void process_group_elements();
 		void free_template_userdata();
 		Task() :
 				completed(false),
@@ -195,7 +196,7 @@ private:
 #endif
 
 	TaskID _add_task(const Callable &p_callable, void (*p_func)(void *), void *p_userdata, BaseTemplateUserdata *p_template_userdata, bool p_high_priority, const String &p_description, bool p_pump_task = false);
-	GroupID _add_group_task(const Callable &p_callable, void (*p_func)(void *, uint32_t), void *p_userdata, BaseTemplateUserdata *p_template_userdata, int p_elements, int p_tasks, bool p_high_priority, const String &p_description);
+	GroupID _add_group_task(const Callable &p_callable, void (*p_func)(void *, uint32_t), void *p_userdata, BaseTemplateUserdata *p_template_userdata, int p_elements, int p_tasks, bool p_high_priority, const String &p_description, bool p_include_caller = false);
 
 	template <typename C, typename M, typename U>
 	struct TaskUserData : public BaseTemplateUserdata {
@@ -212,6 +213,8 @@ private:
 		C *instance;
 		M method;
 		U userdata;
+		GroupUserData(C *p_instance, M p_method, U p_userdata) :
+				instance(p_instance), method(p_method), userdata(p_userdata) {}
 		virtual void callback_indexed(uint32_t p_index) override {
 			(instance->*method)(p_index, userdata);
 		}
@@ -255,12 +258,27 @@ public:
 	template <typename C, typename M, typename U>
 	GroupID add_template_group_task(C *p_instance, M p_method, U p_userdata, int p_elements, int p_tasks = -1, bool p_high_priority = false, const String &p_description = String()) {
 		typedef GroupUserData<C, M, U> GroupUD;
-		GroupUD *ud = memnew(GroupUD);
-		ud->instance = p_instance;
-		ud->method = p_method;
-		ud->userdata = p_userdata;
+		GroupUD *ud = memnew(GroupUD(p_instance, p_method, p_userdata));
 		return _add_group_task(Callable(), nullptr, nullptr, ud, p_elements, p_tasks, p_high_priority, p_description);
 	}
+	// Synchronous native work only. Each index must be safe to execute on
+	// the caller as well as a pool thread, independently of thread identity.
+	template <typename C, typename M, typename U>
+	void run_template_group_task(C *p_instance, M p_method, U p_userdata, int p_elements, const String &p_description) {
+		ERR_FAIL_COND(p_elements < 0);
+		if (p_elements <= 1 || get_thread_count() <= 1) {
+			for (int i = 0; i < p_elements; i++) {
+				(p_instance->*p_method)(i, p_userdata);
+			}
+			return;
+		}
+
+		typedef GroupUserData<C, M, U> GroupUD;
+		GroupUD *ud = memnew(GroupUD(p_instance, p_method, p_userdata));
+		GroupID id = _add_group_task(Callable(), nullptr, nullptr, ud, p_elements, -1, true, p_description, true);
+		wait_for_group_task_completion(id);
+	}
+
 	GroupID add_native_group_task(void (*p_func)(void *, uint32_t), void *p_userdata, int p_elements, int p_tasks = -1, bool p_high_priority = false, const String &p_description = String());
 	GroupID add_group_task(const Callable &p_action, int p_elements, int p_tasks = -1, bool p_high_priority = false, const String &p_description = String());
 	uint32_t get_group_processed_element_count(GroupID p_group) const;

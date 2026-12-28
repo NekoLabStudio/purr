@@ -256,6 +256,12 @@ public:
 
 			return true;
 		}
+		_ALWAYS_INLINE_ real_t distance_to_squared(const Vector3 &p_point) const {
+			real_t dx = MAX(bounds[0] - p_point.x, MAX(real_t(0.0), p_point.x - bounds[3]));
+			real_t dy = MAX(bounds[1] - p_point.y, MAX(real_t(0.0), p_point.y - bounds[4]));
+			real_t dz = MAX(bounds[2] - p_point.z, MAX(real_t(0.0), p_point.z - bounds[5]));
+			return dx * dx + dy * dy + dz * dz;
+		}
 	};
 
 	struct InstanceVisibilityNotifierData;
@@ -303,6 +309,7 @@ public:
 		// This creates a delay for occlusion culling, which prevents flickering
 		// when jittering the raster occlusion projection.
 		uint64_t occlusion_timeout = 0;
+		float shadow_max_distance_sq = 0.0f;
 	};
 
 	struct InstanceVisibilityData {
@@ -382,6 +389,7 @@ public:
 	virtual void scenario_set_environment(RID p_scenario, RID p_environment);
 	virtual void scenario_set_camera_attributes(RID p_scenario, RID p_attributes);
 	virtual void scenario_set_fallback_environment(RID p_scenario, RID p_environment);
+	virtual void scenario_shift(RID p_scenario, const Vector3 &p_by);
 	virtual void scenario_set_compositor(RID p_scenario, RID p_compositor);
 	virtual void scenario_set_reflection_atlas_size(RID p_scenario, int p_reflection_size, int p_reflection_count);
 	virtual bool is_scenario(RID p_scenario) const;
@@ -427,6 +435,7 @@ public:
 		Vector<RID> materials;
 
 		RSE::ShadowCastingSetting cast_shadows;
+		float shadow_max_distance = 0.0f;
 
 		uint32_t layer_mask;
 		// Fit in 32 bits.
@@ -692,6 +701,30 @@ public:
 	SpinLock visible_notifier_list_lock;
 	SelfList<InstanceVisibilityNotifierData>::List visible_notifier_list;
 
+	// The cascades of a directional light's shadow as last drawn, so the far ones can be kept for a
+	// few frames instead of drawn again each frame (rendering/lights_and_shadows/directional_shadow/cache_far_splits).
+	struct DirectionalShadowCache {
+		struct Cascade {
+			bool valid = false;
+			uint64_t frame = 0;
+			Vector3 center; // The sphere the cascade covers, with room for the camera to move.
+			real_t radius = 0;
+			Projection projection;
+			Transform3D transform;
+			real_t zfar = 0;
+			real_t split = 0;
+			real_t shadow_texel_size = 0;
+			real_t bias_scale = 0;
+			Vector2 uv_scale;
+		};
+		const void *owner = nullptr; // The render buffers the atlas was last drawn for.
+		int shadow_index = -1;
+		uint32_t cascade_count = 0;
+		real_t texture_size = 0;
+		Vector3 light_direction;
+		Cascade cascades[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES];
+	};
+
 	struct InstanceLightData : public InstanceBaseData {
 		RID instance;
 		uint64_t last_version;
@@ -707,6 +740,8 @@ public:
 		RSE::LightBakeMode bake_mode;
 		uint32_t max_sdfgi_cascade = 2;
 		uint32_t cull_mask = 0xFFFFFFFF;
+
+		DirectionalShadowCache directional_shadow_cache;
 
 	private:
 		// Instead of a single dirty flag, we maintain a count
@@ -1015,6 +1050,7 @@ public:
 	RendererSceneRender::RenderSDFGIData render_sdfgi_data[SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE];
 	RendererSceneRender::RenderSDFGIUpdateData sdfgi_update_data;
 
+	uint32_t sdfgi_geometry_mask = 0xFFFFFFFF;
 	uint32_t thread_cull_threshold = 200;
 
 	mutable RID_Owner<Instance, true> instance_owner{ 65536, 4194304 };
@@ -1060,6 +1096,7 @@ public:
 
 	virtual void instance_geometry_set_flag(RID p_instance, RSE::InstanceFlags p_flags, bool p_enabled);
 	virtual void instance_geometry_set_cast_shadows_setting(RID p_instance, RSE::ShadowCastingSetting p_shadow_casting_setting);
+	virtual void instance_geometry_set_shadow_max_distance(RID p_instance, float p_distance);
 	virtual void instance_geometry_set_material_override(RID p_instance, RID p_material);
 	virtual void instance_geometry_set_material_overlay(RID p_instance, RID p_material);
 
@@ -1082,7 +1119,9 @@ public:
 	_FORCE_INLINE_ void _update_instance_lightmap_captures(Instance *p_instance) const;
 	void _unpair_instance(Instance *p_instance);
 
-	void _light_instance_setup_directional_shadow(int p_shadow_index, Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect);
+	bool directional_shadow_cache_far_splits = true;
+
+	void _light_instance_setup_directional_shadow(int p_shadow_index, Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, const void *p_owner);
 
 	_FORCE_INLINE_ bool _light_instance_update_shadow(Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, RID p_shadow_atlas, Scenario *p_scenario, float p_screen_mesh_lod_threshold, uint32_t p_visible_layers = 0xFFFFFF);
 
@@ -1104,6 +1143,7 @@ public:
 				real_t bias_scale;
 				real_t range_begin;
 				Vector2 uv_scale;
+				bool reused = false; // Kept from an earlier frame: not culled or drawn this time.
 
 			} cascades[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES]; //max 4 cascades
 			uint32_t cascade_count;
@@ -1150,6 +1190,10 @@ public:
 		Instance *render_reflection_probe = nullptr;
 		const RendererSceneOcclusionCull::HZBuffer *occlusion_buffer;
 		const Projection *camera_matrix;
+		// What the occlusion buffers were drawn from: the camera, or a stereo camera's two eyes.
+		const RendererSceneOcclusionCull::HZBuffer *second_eye_occlusion_buffer = nullptr;
+		Transform3D occlusion_transforms[2];
+		const Projection *occlusion_projections[2] = { nullptr, nullptr };
 		uint64_t visibility_viewport_mask;
 	};
 
@@ -1247,11 +1291,10 @@ public:
 	PASS1RC(RSE::EnvironmentReflectionSource, environment_get_reflection_source, RID)
 
 	// Tonemap
-	PASS4(environment_set_tonemap, RID, RSE::EnvironmentToneMapper, float, float)
-	PASS2(environment_set_tonemap_agx_contrast, RID, float)
-	PASS1RC(RSE::EnvironmentToneMapper, environment_get_tone_mapper, RID)
+	PASS2(environment_set_tonemap_exposure, RID, float)
+	PASS5(environment_set_tonemap_parametric, RID, float, float, float, float)
 	PASS1RC(float, environment_get_exposure, RID)
-	PASS3RC(float, environment_get_white, RID, bool, float)
+	PASS1RC(float, environment_get_white, RID)
 
 	// Fog
 	PASS11(environment_set_fog, RID, bool, const Color &, float, float, float, float, float, float, float, RSE::EnvironmentFogMode)

@@ -82,7 +82,7 @@ func _on_lightning_flashed(distance: float) -> void:
 
 ### Wet surfaces
 
-Add a `WetSurfacesEffect` to the environment's `Compositor` and the world gets wet with the rain, whatever its materials: what the rain reaches darkens and takes on a sheen, and flat ground gathers puddles that reflect what's above them and ripple while it rains. Metal and glass don't darken, walls get less wet than the ground, and what's under a roof stays dry. `darkening`, `puddles` and `reflections` set how much of each. It needs the Forward+ renderer, and reflects only what's on screen.
+Add a `WetSurfacesEffect` to the environment's `Compositor` and the world gets wet with the rain, whatever its materials: what the rain reaches darkens and takes on a sheen, and flat ground gathers puddles that reflect what's above them and ripple while it rains. Metal and glass don't darken, walls get less wet than the ground, and what's under a roof stays dry. `darkening`, `puddles` and `reflections` set how much of each. Reflections use only what’s on screen.
 
 ## Wind
 

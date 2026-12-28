@@ -630,7 +630,7 @@ Error SteamMultiplayerPeer::host_with_lobby(uint64_t p_lobby_id) {
 	return OK;
 }
 
-Error SteamMultiplayerPeer::connect_to_lobby(uint64_t p_lobby_id) {
+Error SteamMultiplayerPeer::connect_to_lobby(uint64_t p_lobby_id, int p_peer_id) {
 	ERR_FAIL_COND_V(connection_status != CONNECTION_DISCONNECTED, ERR_ALREADY_IN_USE);
 	// k_steamIDNil is a CSteamID in the SDK but doesn't jive with the Flat API, should be 0?
 	ERR_FAIL_COND_V_MSG(SteamAPI_ISteamMatchmaking_GetLobbyOwner(
@@ -644,6 +644,12 @@ Error SteamMultiplayerPeer::connect_to_lobby(uint64_t p_lobby_id) {
 	Error client_created = create_client(SteamAPI_ISteamMatchmaking_GetLobbyOwner(
 			SteamAPI_SteamMatchmaking(), p_lobby_id));
 	ERR_FAIL_COND_V(client_created != OK, client_created);
+
+	// Reconnecting to a new host as the same peer, so what it owns stays its own. The ID only
+	// goes to the others once connected (in its first ping), so it can still change here.
+	if (p_peer_id > 1) {
+		unique_id = p_peer_id;
+	}
 
 	// Connect to the rest of the members
 	int count = SteamAPI_ISteamMatchmaking_GetNumLobbyMembers(
@@ -759,8 +765,8 @@ void SteamMultiplayerPeer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("host_with_lobby", "lobby_id"),
 			&SteamMultiplayerPeer::host_with_lobby);
-	ClassDB::bind_method(D_METHOD("connect_to_lobby", "lobby_id"),
-			&SteamMultiplayerPeer::connect_to_lobby);
+	ClassDB::bind_method(D_METHOD("connect_to_lobby", "lobby_id", "peer_id"),
+			&SteamMultiplayerPeer::connect_to_lobby, DEFVAL(0));
 
 	ClassDB::bind_method(D_METHOD("get_steam_id_for_peer_id", "peer_id"),
 			&SteamMultiplayerPeer::get_steam_id_for_peer_id);

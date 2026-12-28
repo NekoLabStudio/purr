@@ -31,10 +31,10 @@ Templates must match your editor version. See [Exporting](exporting.md) for supp
 Purr opens Godot projects of the Godot version it's based on (see the release notes). Five things work differently:
 
 - There's no C#. Games are written in GDScript, and code that needs to be closer to the engine in C++, as an engine module or a GDExtension. A C# project opens, but its C# scripts don't run.
-- There's no Compatibility (OpenGL) renderer. Purr runs on Vulkan, Direct3D 12 and Metal, so there are no web exports.
+- Purr uses one clustered renderer across desktop and mobile, with Vulkan, Direct3D 12 and Metal drivers. OpenGL and web exports are unsupported.
 - 3D physics is always Jolt, including in projects that never chose a physics engine. 2D physics is Godot's.
 - APIs Godot has deprecated are left out. Check the parser errors for calls you need to update.
-- New environments use the Parametric tonemapper, a film-like curve that keeps mid grey and rolls highlights off into white. Godot's default was Linear, so an environment that never chose a tonemapper looks different in Purr: set Tonemap > Mode back to Linear to keep the old look.
+- Every 3D view uses the Parametric display curve. It anchors middle grey and rolls highlights toward the display peak. Set exposure for the scene and adjust the slope, toe, shoulder or white clip to shape contrast. Offscreen HDR textures preserve linear values until the final view.
 
 GDExtensions need to be built against Purr's API. Run the editor with `--headless --dump-extension-api` and build the extension against the `extension_api.json` it writes.
 

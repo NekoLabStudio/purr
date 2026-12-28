@@ -49,11 +49,8 @@ jobs:
             xmllint --noout --schema godot/doc/class.xsd "$file"
           done
 
-      # Applied for real (this is a throwaway checkout): later patches build on earlier ones,
-      # which `git apply --check` can't follow.
-      - name: Check the patches apply
-        if: steps.scope.outputs.docs_only != 'true'
-        run: git apply patches/*.patch
+      - name: Verify checked-in engine sources
+        run: python3 support/check-source.py
 
   macos:
     needs: docs

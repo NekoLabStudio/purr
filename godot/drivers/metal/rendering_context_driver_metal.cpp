@@ -40,6 +40,9 @@
 
 #include <objc/message.h>
 #include <os/log.h>
+
+#include <atomic>
+#include <memory>
 #include <os/signpost.h>
 
 #if defined(VISIONOS_ENABLED) && defined(MODULE_VISIONOS_XR_ENABLED)
@@ -152,10 +155,14 @@ class API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) SurfaceLayer final : pub
 	uint32_t rear = -1;
 	uint32_t front = 0;
 	uint32_t count = 0;
+	// Drawables handed to the compositor and not yet on screen. Without V-Sync a frame skips the
+	// window while one is still waiting, rather than blocking in nextDrawable until the compositor
+	// (which runs at the display's rate, even with display sync off) frees one.
+	std::shared_ptr<std::atomic<int>> waiting = std::make_shared<std::atomic<int>>(0);
 
 public:
 	SurfaceLayer(CA::MetalLayer *p_layer, MTL::Device *p_device) :
-			Surface(p_device), layer(p_layer) {
+			Surface(p_device), layer(p_layer->retain()) {
 		layer->setAllowsNextDrawableTimeout(true);
 		layer->setFramebufferOnly(true);
 		layer->setOpaque(!OS::get_singleton()->is_layered_allowed());
@@ -164,6 +171,7 @@ public:
 	}
 
 	~SurfaceLayer() override {
+		layer->release();
 		layer = nullptr;
 	}
 
@@ -230,6 +238,9 @@ public:
 		if (count == frame_buffers.size()) {
 			return RDD::FramebufferID();
 		}
+		if (vsync_mode == DisplayServerEnums::VSYNC_DISABLED && waiting->load() > 0) {
+			return RDD::FramebufferID();
+		}
 
 		rear = (rear + 1) % frame_buffers.size();
 		count++;
@@ -257,6 +268,8 @@ public:
 			if (vsync_mode != DisplayServerEnums::VSYNC_DISABLED) {
 				p_cmd_buffer->get_command_buffer()->presentDrawableAfterMinimumDuration(drawable, present_minimum_duration);
 			} else {
+				waiting->fetch_add(1);
+				drawable->addPresentedHandler([waiting = waiting](MTL::Drawable *) { waiting->fetch_sub(1); });
 				p_cmd_buffer->get_command_buffer()->presentDrawable(drawable);
 			}
 		}

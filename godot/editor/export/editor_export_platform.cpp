@@ -2390,11 +2390,14 @@ Error EditorExportPlatform::save_zip(const Ref<EditorExportPreset> &p_preset, bo
 		p_save_func = _save_zip_file;
 	}
 
-	String tmppath = EditorPaths::get_singleton()->get_temp_dir().path_join("packtmp");
+	// Another export may finish while this one is waiting for shader workers.
+	// Each editor must rename only the archive it opened.
+	const String tmppath = EditorPaths::get_singleton()->get_temp_dir().path_join(vformat("packtmp-%d-%d", OS::get_singleton()->get_process_id(), OS::get_singleton()->get_ticks_usec()));
 
 	Ref<FileAccess> io_fa;
 	zlib_filefunc_def io = zipio_create_io(&io_fa);
 	zipFile zip = zipOpen2(tmppath.utf8().get_data(), APPEND_STATUS_CREATE, nullptr, &io);
+	ERR_FAIL_NULL_V_MSG(zip, ERR_CANT_CREATE, vformat("Cannot create temporary archive: %s", tmppath));
 
 	ZipData zd;
 	zd.ep = &ep;
@@ -2405,6 +2408,7 @@ Error EditorExportPlatform::save_zip(const Ref<EditorExportPreset> &p_preset, bo
 	if (err != OK && err != ERR_SKIP) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Save ZIP"), TTR("Failed to export project files."));
 		zipClose(zip, nullptr);
+		DirAccess::remove_absolute(tmppath);
 		return err;
 	}
 
@@ -2530,7 +2534,7 @@ bool EditorExportPlatform::can_export(const Ref<EditorExportPreset> &p_preset, S
 			continue;
 		}
 
-		String plugin_warning = export_plugins.write[i]->_has_valid_export_configuration(export_platform, p_preset);
+		String plugin_warning = export_plugins.write[i]->_has_valid_export_configuration(export_platform, p_preset, valid);
 		if (!plugin_warning.is_empty()) {
 			export_plugins_warning += plugin_warning;
 		}

@@ -146,6 +146,8 @@ public:
 	void remove_object(const JPH::BodyID &p_jolt_id);
 	void flush_pending_objects();
 
+	void shift(const Vector3 &p_by);
+
 	void set_is_object_sleeping(const JPH::BodyID &p_jolt_id, bool p_enable);
 
 	void enqueue_call_queries(SelfList<JoltBody3D> *p_body);

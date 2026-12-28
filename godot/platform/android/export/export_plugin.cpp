@@ -897,9 +897,8 @@ bool EditorExportPlatformAndroid::_has_manage_external_storage_permission(const 
 }
 
 bool EditorExportPlatformAndroid::_uses_vulkan(const Ref<EditorExportPreset> &p_preset) const {
-	String rendering_method = get_project_setting(p_preset, "rendering/renderer/rendering_method.mobile");
 	String rendering_driver = get_project_setting(p_preset, "rendering/rendering_device/driver.android");
-	return (rendering_method == "forward_plus" || rendering_method == "mobile") && rendering_driver == "vulkan";
+	return rendering_driver == "vulkan";
 }
 
 void EditorExportPlatformAndroid::_notification(int p_what) {
@@ -951,11 +950,9 @@ void EditorExportPlatformAndroid::_get_manifest_info(const Ref<EditorExportPrese
 		};
 		r_features.append(vulkan_level);
 
-		// Require vulkan version 1.1 if fallback_to_opengl3 is disabled.
-		bool vulkan_1_1_required = !GLOBAL_GET("rendering/rendering_device/fallback_to_opengl3");
 		FeatureInfo vulkan_version = {
 			"android.hardware.vulkan.version", // name
-			vulkan_1_1_required, // required
+			true, // required
 			"0x401000" // version - Encoded value for api version 1.1
 		};
 		r_features.append(vulkan_version);
@@ -963,7 +960,7 @@ void EditorExportPlatformAndroid::_get_manifest_info(const Ref<EditorExportPrese
 
 	MetadataInfo rendering_method_metadata = {
 		"org.godotengine.rendering.method",
-		p_preset->get_project_setting("rendering/renderer/rendering_method.mobile")
+		"forward_plus"
 	};
 	r_metadata.append(rendering_method_metadata);
 
@@ -982,7 +979,6 @@ void EditorExportPlatformAndroid::_write_tmp_manifest(const Ref<EditorExportPres
 			"    xmlns:tools=\"http://schemas.android.com/tools\">\n";
 
 	manifest_text += _get_screen_sizes_tag(p_preset);
-	manifest_text += _get_gles_tag();
 
 	Vector<String> perms;
 	Vector<FeatureInfo> features;
@@ -2120,13 +2116,6 @@ String EditorExportPlatformAndroid::get_export_option_warning(const EditorExport
 			if (!bool(p_preset->get("package/show_in_app_library")) && !gradle_build_enabled) {
 				return TTR("\"Use Gradle Build\" must be enabled to disable \"Show In App Library\".");
 			}
-		} else if (p_name == "shader_baker/enabled" && bool(p_preset->get("shader_baker/enabled"))) {
-			String export_renderer = GLOBAL_GET("rendering/renderer/rendering_method.mobile");
-			if (OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
-				return TTR("\"Shader Baker\" is not supported when using the Compatibility renderer.");
-			} else if (OS::get_singleton()->get_current_rendering_method() != export_renderer) {
-				return vformat(TTR("The editor is currently using a different renderer than what the target platform will use. \"Shader Baker\" won't be able to include core shaders. Switch to the \"%s\" renderer temporarily to fix this."), export_renderer);
-			}
 		}
 	}
 	return String();
@@ -2197,7 +2186,8 @@ void EditorExportPlatformAndroid::get_export_options(List<ExportOption> *r_optio
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "graphics/opengl_debug"), false));
 
-	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false));
+	// On for new presets, so players don't wait on shaders compiling, except where it can't work.
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), true));
 
 #ifndef XR_DISABLED
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "xr_features/xr_mode", PROPERTY_HINT_ENUM, "Regular,OpenXR"), XR_MODE_REGULAR, false, true));
@@ -2945,13 +2935,6 @@ bool EditorExportPlatformAndroid::has_valid_project_configuration(const Ref<Edit
 		}
 	}
 
-	String current_renderer = get_project_setting(p_preset, "rendering/renderer/rendering_method.mobile");
-	if (current_renderer == "forward_plus") {
-		// Warning only, so don't override `valid`.
-		err += vformat(TTR("The \"%s\" renderer is designed for Desktop devices, and is not suitable for Android devices."), current_renderer);
-		err += "\n";
-	}
-
 	if (_uses_vulkan(p_preset)) {
 		String min_sdk_str = p_preset->get("gradle_build/min_sdk");
 		int min_sdk_int = AndroidSDKManager::VULKAN_MIN_SDK_VERSION;
@@ -2960,10 +2943,9 @@ bool EditorExportPlatformAndroid::has_valid_project_configuration(const Ref<Edit
 				min_sdk_int = min_sdk_str.to_int();
 			}
 		}
-		bool fallback_to_opengl3 = GLOBAL_GET("rendering/rendering_device/fallback_to_opengl3");
-		if (min_sdk_int < AndroidSDKManager::VULKAN_MIN_SDK_VERSION && !fallback_to_opengl3) {
+		if (min_sdk_int < AndroidSDKManager::VULKAN_MIN_SDK_VERSION) {
 			// Warning only, so don't override `valid`.
-			err += vformat(TTR("\"Min SDK\" should be greater or equal to %d for the \"%s\" renderer."), AndroidSDKManager::VULKAN_MIN_SDK_VERSION, current_renderer);
+			err += vformat(TTR("\"Min SDK\" should be greater or equal to %d for the \"%s\" renderer."), AndroidSDKManager::VULKAN_MIN_SDK_VERSION, "Vulkan");
 			err += "\n";
 		}
 	}

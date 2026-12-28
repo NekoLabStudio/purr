@@ -52,6 +52,8 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/io/marshalls.h"
 #include "core/os/os.h"
 #include "core/string/ustring.h"
@@ -534,9 +536,11 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_shared_from_slice(Text
 	};
 
 	MTL::TextureType textureType = VIEW_TYPES[src_texture->textureType()];
+	// A view of multisampled layers must stay multisampled: Metal refuses a plain 2D view of them.
+	const bool multisampled = src_texture->textureType() == MTL::TextureType2DMultisample || src_texture->textureType() == MTL::TextureType2DMultisampleArray;
 	switch (p_slice_type) {
 		case TEXTURE_SLICE_2D: {
-			textureType = MTL::TextureType2D;
+			textureType = multisampled ? MTL::TextureType2DMultisample : MTL::TextureType2D;
 		} break;
 		case TEXTURE_SLICE_3D: {
 			textureType = MTL::TextureType3D;
@@ -545,7 +549,7 @@ RDD::TextureID RenderingDeviceDriverMetal::texture_create_shared_from_slice(Text
 			textureType = MTL::TextureTypeCube;
 		} break;
 		case TEXTURE_SLICE_2D_ARRAY: {
-			textureType = MTL::TextureType2DArray;
+			textureType = multisampled ? MTL::TextureType2DMultisampleArray : MTL::TextureType2DArray;
 		} break;
 		case TEXTURE_SLICE_MAX: {
 			ERR_FAIL_V_MSG(TextureID(), "Invalid texture slice type");
@@ -863,6 +867,7 @@ RDD::VertexFormatID RenderingDeviceDriverMetal::vertex_format_create(Span<Vertex
 	MTL::VertexDescriptor *desc = MTL::VertexDescriptor::vertexDescriptor();
 
 	for (const VertexAttributeBindingsMap::KV &kv : p_vertex_bindings) {
+		ERR_FAIL_COND_V(kv.key >= device_properties->limits.maxVertexInputBindings, VertexFormatID());
 		uint32_t idx = get_metal_buffer_index_for_vertex_attribute_binding(kv.key);
 		MTL::VertexBufferLayoutDescriptor *ld = desc->layouts()->object(idx);
 		if (kv.value.stride != 0) {
@@ -1169,11 +1174,6 @@ RDD::ShaderID RenderingDeviceDriverMetal::shader_create_from_container(const Ref
 	Ref<RenderingShaderContainerMetal> shader_container = p_shader_container;
 	using RSCM = RenderingShaderContainerMetal;
 
-	if (shader_container->is_invalid()) {
-		WARN_PRINT("Metal shader container is invalid and will be recompiled.");
-		return RDD::ShaderID();
-	}
-
 	CharString shader_name = shader_container->shader_name;
 	RSCM::HeaderData &mtl_reflection_data = shader_container->mtl_reflection_data;
 	Vector<RenderingShaderContainer::Shader> &shaders = shader_container->shaders;
@@ -1193,14 +1193,7 @@ RDD::ShaderID RenderingDeviceDriverMetal::shader_create_from_container(const Ref
 			RDD::ShaderID(),
 			"Shader was generated for a newer Apple GPU");
 
-	NS::SharedPtr<MTL::CompileOptions> options = NS::TransferPtr(MTL::CompileOptions::alloc()->init());
-	uint32_t major = mtl_reflection_data.msl_version / 10000;
-	uint32_t minor = (mtl_reflection_data.msl_version / 100) % 100;
-	options->setLanguageVersion(MTL::LanguageVersion((major << 0x10) + minor));
-	if (__builtin_available(macOS 15.0, iOS 18.0, tvOS 18.0, visionOS 2.0, *)) {
-		options->setEnableLogging(mtl_reflection_data.needs_debug_logging());
-	}
-
+	NS::SharedPtr<MTL::CompileOptions> options;
 	HashMap<RDD::ShaderStage, std::shared_ptr<MDLibrary>> libraries;
 
 	PipelineType pipeline_type = PIPELINE_TYPE_RASTERIZATION;
@@ -1225,31 +1218,54 @@ RDD::ShaderID RenderingDeviceDriverMetal::shader_create_from_container(const Ref
 			decompressed_code = shader.code_compressed_bytes;
 		}
 
+		ERR_FAIL_COND_V_MSG(uint64_t(shader_data.source_size) + shader_data.library_size > uint64_t(decompressed_code.size()),
+				RDD::ShaderID(), "Invalid Metal shader stage size.");
+		ERR_FAIL_COND_V_MSG(shader_data.library_size && mtl_reflection_data.os_min_version > device_properties->os_version,
+				RDD::ShaderID(), "Metal shader binary was generated for a newer target OS");
+
 		ShaderCacheEntry *cd = memnew(ShaderCacheEntry(*this, shader_data.hash));
 		cd->name = shader_name;
 		cd->stage = shader.shader_stage;
 
-		NS::SharedPtr<NS::String> source = NS::TransferPtr(NS::String::alloc()->init((void *)decompressed_code.ptr(), shader_data.source_size, NS::UTF8StringEncoding));
+		// Only developer builds need a copy of the source for binary stages.
+		NS::SharedPtr<NS::String> source;
+#ifndef DEV_ENABLED
+		if (!shader_data.library_size)
+#endif
+		{
+			source = NS::TransferPtr(NS::String::alloc()->init((void *)decompressed_code.ptr(), shader_data.source_size, NS::UTF8StringEncoding));
+		}
 
 		std::shared_ptr<MDLibrary> library;
 		if (shader_data.library_size > 0) {
-			ERR_FAIL_COND_V_MSG(mtl_reflection_data.os_min_version > device_properties->os_version,
-					RDD::ShaderID(),
-					"Metal shader binary was generated for a newer target OS");
 			dispatch_data_t binary = dispatch_data_create(decompressed_code.ptr() + shader_data.source_size, shader_data.library_size, dispatch_get_main_queue(), DISPATCH_DATA_DESTRUCTOR_DEFAULT);
 			library = MDLibrary::create(cd, device,
 #if DEV_ENABLED
 					source.get(),
 #endif
 					binary);
+#if !OS_OBJECT_USE_OBJC
+			// dispatch_data_create returns an owned copy. In C++ ARC does
+			// not release it after newLibrary has consumed the binary.
+			dispatch_release(binary);
+#endif
 		} else {
+			if (!options) {
+				options = NS::TransferPtr(MTL::CompileOptions::alloc()->init());
+				uint32_t major = mtl_reflection_data.msl_version / 10000;
+				uint32_t minor = (mtl_reflection_data.msl_version / 100) % 100;
+				options->setLanguageVersion(MTL::LanguageVersion((major << 0x10) + minor));
+				if (__builtin_available(macOS 15.0, iOS 18.0, tvOS 18.0, visionOS 2.0, *)) {
+					options->setEnableLogging(mtl_reflection_data.needs_debug_logging());
+				}
+			}
 			options->setPreserveInvariance(shader_data.is_position_invariant);
 #if __MAC_OS_X_VERSION_MIN_REQUIRED >= 150000 || __IPHONE_OS_VERSION_MIN_REQUIRED >= 180000 || __TV_OS_VERSION_MIN_REQUIRED >= 180000 || defined(VISIONOS_ENABLED)
 			options->setMathMode(MTL::MathModeFast);
 #else
 			options->setFastMathEnabled(true);
 #endif
-			library = MDLibrary::create(cd, device, source.get(), options.get(), _shader_load_strategy);
+			library = MDLibrary::create(cd, device, source.get(), options.get());
 		}
 
 		shader_cache_set_entry(shader_data.hash, cd);
@@ -1637,40 +1653,205 @@ String RenderingDeviceDriverMetal::_pipeline_get_cache_path() const {
 	return path;
 }
 
+// Metal reads archives directly from file URLs. Keep loaded files immutable:
+// appending to an imported archive can serialize its dependencies many times.
+// Each worker archive collects only this session's misses. The count and total
+// size are bounded per adapter, with separate editor and project caches.
+#ifdef MACOS_ENABLED
+// A desktop and stereo session can each add 300–360 MiB of distinct
+// pipelines. A mode switch after shader changes can add another 128 MiB
+// in one launch. Keep both sets where the volume has room.
+static constexpr int64_t MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024;
+#else
+static constexpr int64_t MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
+#endif
+
+RenderingDeviceDriverMetal::PipelineWriter *RenderingDeviceDriverMetal::_try_lock_archive_writer(std::unique_lock<Mutex> &r_lock) {
+	// A few isolated misses on a warm launch should occupy a single
+	// file. Use another archive only for concurrent compiler jobs.
+	for (PipelineWriter &writer : writers) {
+		r_lock = std::unique_lock<Mutex>(writer.mutex, std::try_to_lock);
+		if (r_lock.owns_lock()) {
+			return &writer;
+		}
+	}
+	// Adding functions compiles synchronously. During a burst, let Metal
+	// build this pipeline directly instead of blocking the render thread
+	// and all remaining workers behind a handful of archive writers.
+	archive_bypasses++;
+	return nullptr;
+}
+
 bool RenderingDeviceDriverMetal::pipeline_cache_create(const Vector<uint8_t> &p_data) {
-	return false;
-	// TODO: Convert to metal-cpp when pipeline caching is re-enabled
-	// CharString path = _pipeline_get_cache_path().utf8();
-	// NS::SharedPtr<MTL::BinaryArchiveDescriptor> desc = NS::TransferPtr(MTL::BinaryArchiveDescriptor::alloc()->init());
-	// NS::Error *error = nullptr;
-	// archive = NS::TransferPtr(device->newBinaryArchive(desc.get(), &error));
-	// return true;
+	const String path = _pipeline_get_cache_path();
+	if (DirAccess::make_dir_recursive_absolute(path.get_base_dir()) != OK) {
+		return false;
+	}
+	NS::SharedPtr<MTL::BinaryArchiveDescriptor> desc = NS::TransferPtr(MTL::BinaryArchiveDescriptor::alloc()->init());
+	NS::Error *error = nullptr;
+	NS::SharedPtr<MTL::BinaryArchive> inputs[ARCHIVE_SLOTS];
+	NS::Object *sources[ARCHIVE_SLOTS];
+	int count = 0;
+	for (int i = 0; i < ARCHIVE_SLOTS; i++) {
+		const String file = i ? path + "." + itos(i) : path;
+		const int64_t bytes = FileAccess::exists(file) ? FileAccess::get_size(file) : 0;
+		if (bytes > 0 && bytes <= MAX_ARCHIVE_BYTES - int64_t(archive_bytes)) {
+			desc->setUrl(NS::URL::fileURLWithPath(conv::to_nsstring(file)));
+			error = nullptr;
+			inputs[count] = NS::TransferPtr(device->newBinaryArchive(desc.get(), &error));
+			if (inputs[count]) {
+				sources[count] = inputs[count].get();
+				count++;
+				archive_bytes += bytes;
+				continue;
+			}
+			print_verbose("Metal pipeline archive rejected. Compiling fresh pipelines.");
+		}
+	}
+	if (count) {
+		archive_sources = NS::TransferPtr(NS::Array::alloc()->init(sources, count));
+	}
+	desc->setUrl(nullptr);
+	for (PipelineWriter &writer : writers) {
+		error = nullptr;
+		writer.archive = NS::TransferPtr(device->newBinaryArchive(desc.get(), &error));
+		if (!writer.archive) {
+			pipeline_cache_free();
+			return false;
+		}
+	}
+	return true;
 }
 
 void RenderingDeviceDriverMetal::pipeline_cache_free() {
-	archive = nullptr;
+	print_verbose(vformat("Metal pipeline archive: %d hits, %d additions.", archive_hits.load(), archive_count.load()));
+	if (archive_bypasses.load() != 0) {
+		print_verbose(vformat("Metal pipelines compiled directly while archive writers were busy: %d.", archive_bypasses.load()));
+	}
+	archive_sources = nullptr;
+	for (PipelineWriter &writer : writers) {
+		writer.archive = nullptr;
+	}
 }
 
 size_t RenderingDeviceDriverMetal::pipeline_cache_query_size() {
-	return archive_count * 1024;
+	// The driver's archive has no in-memory size query. A dirty byte
+	// requests one save at shutdown without periodic stalls while drawing.
+	return MAX(archive_bytes, size_t(1)) + int(archive_count.load() != 0);
 }
 
 Vector<uint8_t> RenderingDeviceDriverMetal::pipeline_cache_serialize() {
-	if (!archive) {
-		return Vector<uint8_t>();
+	// Capture the actual sizes at shutdown. A prior launch might have
+	// changed the files after we loaded them. Keep the newest archives,
+	// never evict a writer we just saved, and don't touch any live inputs
+	// until the replacement is complete on disk.
+	const String path = _pipeline_get_cache_path();
+	struct Slot {
+		String file;
+		int64_t bytes = 0;
+		uint64_t modified = 0;
+		bool saved = false;
+	};
+	Slot slots[ARCHIVE_SLOTS];
+	int64_t room = MAX_ARCHIVE_BYTES;
+#ifdef MACOS_ENABLED
+	// Read all existing hits even on a nearly full disk. Limit growth
+	// before writing, including on volumes without a free-space query.
+	const Ref<DirAccess> dir = DirAccess::open(path.get_base_dir());
+	const uint64_t free_bytes = dir.is_valid() ? dir->get_space_left() : 0;
+	if (Engine::get_singleton()->is_editor_hint() || free_bytes < (uint64_t(4) << 30)) {
+		room = 512 * 1024 * 1024;
+	} else if (free_bytes < (uint64_t(8) << 30)) {
+		room = 896 * 1024 * 1024;
 	}
-
-	// TODO: Convert to metal-cpp when pipeline caching is re-enabled
-	// CharString path = _pipeline_get_cache_path().utf8();
-	// NS::URL *target = NS::URL::fileURLWithPath(NS::String::string(path.get_data(), NS::UTF8StringEncoding));
-	// NS::Error *error = nullptr;
-	// if (archive->serializeToURL(target, &error)) {
-	//     return Vector<uint8_t>();
-	// } else {
-	//     print_line(error->localizedDescription()->utf8String());
-	//     return Vector<uint8_t>();
-	// }
-	return Vector<uint8_t>();
+#endif
+	for (int i = 0; i < ARCHIVE_SLOTS; i++) {
+		Slot &slot = slots[i];
+		slot.file = i ? path + "." + itos(i) : path;
+		if (FileAccess::exists(slot.file)) {
+			slot.bytes = MAX(int64_t(0), int64_t(FileAccess::get_size(slot.file)));
+			slot.modified = FileAccess::get_modified_time(slot.file);
+			room -= slot.bytes;
+		}
+	}
+	for (PipelineWriter &writer : writers) {
+		MutexLock lock(writer.mutex);
+		if (!writer.dirty) {
+			continue;
+		}
+		const String temporary = path + "." + itos(OS::get_singleton()->get_process_id()) + ".tmp";
+		NS::Error *error = nullptr;
+		if (writer.archive->serializeToURL(NS::URL::fileURLWithPath(conv::to_nsstring(temporary)), &error)) {
+			const int64_t bytes = FileAccess::exists(temporary) ? FileAccess::get_size(temporary) : 0;
+			// A busy launch can produce one shard larger than any
+			// individual old file. Reserve a set of oldest slots before
+			// touching any of them. Otherwise a full cache can reject
+			// every miss forever, even on an identical second launch.
+			Slot *victims[ARCHIVE_SLOTS];
+			int count = 0;
+			for (Slot &slot : slots) {
+				if (slot.saved) {
+					continue;
+				}
+				int j = count++;
+				// When space is tight, recycle small deltas before
+				// replacing a complete worker from a cold launch. Never
+				// evict a 90 MiB shard just to fit a few new pipelines.
+				auto prefer = [bytes, room](const Slot &p_a, const Slot &p_b) {
+					// If only the file count is exhausted, a larger
+					// victim buys no more space for this write. Recycle
+					// the smallest delta, oldest first on equal sizes.
+					if (room >= bytes && p_a.bytes != p_b.bytes) {
+						return p_a.bytes < p_b.bytes;
+					}
+					const int64_t limit = MAX(bytes * 4, int64_t(4 * 1024 * 1024));
+					if ((p_a.bytes > limit) != (p_b.bytes > limit)) {
+						return p_a.bytes <= limit;
+					}
+					return p_a.modified < p_b.modified;
+				};
+				while (j && prefer(slot, *victims[j - 1])) {
+					victims[j] = victims[j - 1];
+					j--;
+				}
+				victims[j] = &slot;
+			}
+			int needed = 0;
+			int64_t available = room;
+			while (needed < count && (!needed || available < bytes)) {
+				available += victims[needed++]->bytes;
+			}
+			if (needed && bytes > 0 && bytes <= available && DirAccess::rename_absolute(temporary, victims[0]->file) == OK) {
+				room += victims[0]->bytes - bytes;
+				victims[0]->saved = true;
+				for (int i = 1; i < needed; ++i) {
+					Slot &slot = *victims[i];
+					if (slot.bytes == 0) {
+						continue;
+					}
+					// Another running instance may have replaced this shard.
+					if (FileAccess::get_modified_time(slot.file) == slot.modified &&
+							int64_t(FileAccess::get_size(slot.file)) == slot.bytes &&
+							DirAccess::remove_absolute(slot.file) == OK) {
+						room += slot.bytes;
+						slot.bytes = 0;
+						slot.modified = 0;
+					}
+				}
+				writer.dirty = false;
+				print_verbose(vformat("Metal pipeline archive saved (%.1f MiB).", bytes / 1048576.0));
+				continue;
+			}
+		}
+		if (error) {
+			print_verbose(String("Metal pipeline archive: ") + error->localizedDescription()->utf8String());
+		}
+		if (FileAccess::exists(temporary)) {
+			DirAccess::remove_absolute(temporary);
+		}
+		print_verbose("Unable to replace the Metal pipeline archive within its budget. Keeping the previous cache.");
+	}
+	return {}; // Metal wrote the archives directly.
 }
 
 #pragma mark - Rendering
@@ -2251,30 +2432,36 @@ RDD::PipelineID RenderingDeviceDriverMetal::render_pipeline_create(
 		desc->setFragmentFunction(std::get<NS::SharedPtr<MTL::Function>>(function_or_err).get());
 	}
 
-	MTL::PipelineOption options = MTL::PipelineOptionNone;
-	MTL::BinaryArchive *arc = archive.get();
-	if (arc) {
-		NS::SharedPtr<NS::Array> archives = NS::TransferPtr(NS::Array::array(reinterpret_cast<NS::Object *const *>(&arc), 1)->retain());
-		desc->setBinaryArchives(archives.get());
-		if (archive_fail_on_miss) {
-			options |= MTL::PipelineOptionFailOnBinaryArchiveMiss;
+	NS::Error *error = nullptr;
+	const bool caching = writers[0].archive.get() != nullptr;
+	if (caching) {
+		if (archive_sources || archive_fail_on_miss) {
+			desc->setBinaryArchives(archive_sources.get());
+			pipeline->state = NS::TransferPtr(device->newRenderPipelineState(desc.get(), MTL::PipelineOptionFailOnBinaryArchiveMiss, nullptr, &error));
+			if (pipeline->state) {
+				archive_hits++;
+			}
+		}
+		if (!pipeline->state && !archive_fail_on_miss) {
+			error = nullptr;
+			desc->setBinaryArchives(nullptr);
+			std::unique_lock<Mutex> lock;
+			PipelineWriter *writer = _try_lock_archive_writer(lock);
+			if (writer && writer->archive->addRenderPipelineFunctions(desc.get(), &error)) {
+				writer->dirty = true;
+				archive_count++;
+				desc->setBinaryArchives(NS::Array::array(writer->archive.get()));
+			}
 		}
 	}
-
-	NS::Error *error = nullptr;
-	pipeline->state = NS::TransferPtr(device->newRenderPipelineState(desc.get(), options, nullptr, &error));
+	if (!pipeline->state && (!caching || !archive_fail_on_miss)) {
+		error = nullptr;
+		pipeline->state = NS::TransferPtr(device->newRenderPipelineState(desc.get(), MTL::PipelineOptionNone, nullptr, &error));
+	}
 	pipeline->shader = shader;
 
-	ERR_FAIL_COND_V_MSG(error != nullptr, PipelineID(), String("error creating pipeline: ") + error->localizedDescription()->utf8String());
+	ERR_FAIL_COND_V_MSG(!pipeline->state && error != nullptr, PipelineID(), String("error creating pipeline: ") + error->localizedDescription()->utf8String());
 	ERR_FAIL_COND_V_MSG(!pipeline->state, PipelineID(), "Failed to create render pipeline state");
-
-	if (arc) {
-		if (arc->addRenderPipelineFunctions(desc.get(), &error)) {
-			archive_count += 1;
-		} else {
-			print_error(error->localizedDescription()->utf8String());
-		}
-	}
 
 	return PipelineID(pipeline);
 }
@@ -2343,32 +2530,39 @@ RDD::PipelineID RenderingDeviceDriverMetal::compute_pipeline_create(ShaderID p_s
 		}
 	}
 
-	MTL::PipelineOption options = MTL::PipelineOptionNone;
-	MTL::BinaryArchive *arc = archive.get();
-	if (arc) {
-		NS::SharedPtr<NS::Array> archives = NS::TransferPtr(NS::Array::array(reinterpret_cast<NS::Object *const *>(&arc), 1)->retain());
-		desc->setBinaryArchives(archives.get());
-		if (archive_fail_on_miss) {
-			options |= MTL::PipelineOptionFailOnBinaryArchiveMiss;
+	NS::SharedPtr<MTL::ComputePipelineState> state;
+	NS::Error *error = nullptr;
+	const bool caching = writers[0].archive.get() != nullptr;
+	if (caching) {
+		if (archive_sources || archive_fail_on_miss) {
+			desc->setBinaryArchives(archive_sources.get());
+			state = NS::TransferPtr(device->newComputePipelineState(desc.get(), MTL::PipelineOptionFailOnBinaryArchiveMiss, nullptr, &error));
+			if (state) {
+				archive_hits++;
+			}
+		}
+		if (!state && !archive_fail_on_miss) {
+			error = nullptr;
+			desc->setBinaryArchives(nullptr);
+			std::unique_lock<Mutex> lock;
+			PipelineWriter *writer = _try_lock_archive_writer(lock);
+			if (writer && writer->archive->addComputePipelineFunctions(desc.get(), &error)) {
+				writer->dirty = true;
+				archive_count++;
+				desc->setBinaryArchives(NS::Array::array(writer->archive.get()));
+			}
 		}
 	}
-
-	NS::Error *error = nullptr;
-	NS::SharedPtr<MTL::ComputePipelineState> state = NS::TransferPtr(device->newComputePipelineState(desc.get(), options, nullptr, &error));
-	ERR_FAIL_COND_V_MSG(error != nullptr, PipelineID(), String("error creating pipeline: ") + error->localizedDescription()->utf8String());
+	if (!state && (!caching || !archive_fail_on_miss)) {
+		error = nullptr;
+		state = NS::TransferPtr(device->newComputePipelineState(desc.get(), MTL::PipelineOptionNone, nullptr, &error));
+	}
+	ERR_FAIL_COND_V_MSG(!state && error != nullptr, PipelineID(), String("error creating pipeline: ") + error->localizedDescription()->utf8String());
 	ERR_FAIL_COND_V_MSG(!state, PipelineID(), "Failed to create compute pipeline state");
 
 	MDComputePipeline *pipeline = new MDComputePipeline(state);
 	pipeline->compute_state.local = shader->local;
 	pipeline->shader = shader;
-
-	if (arc) {
-		if (arc->addComputePipelineFunctions(desc.get(), &error)) {
-			archive_count += 1;
-		} else {
-			print_error(error->localizedDescription()->utf8String());
-		}
-	}
 
 	return PipelineID(pipeline);
 }
@@ -2877,14 +3071,6 @@ RenderingDeviceDriverMetal::RenderingDeviceDriverMetal(RenderingContextDriverMet
 		sync_mode = HazardTracking;
 	}
 
-#if TARGET_OS_OSX
-	if (String res = OS::get_singleton()->get_environment("GODOT_MTL_SHADER_LOAD_STRATEGY"); res == U"lazy") {
-		_shader_load_strategy = ShaderLoadStrategy::LAZY;
-	}
-#else
-	// Always use the lazy strategy on other OSs like iOS, tvOS, or visionOS.
-	_shader_load_strategy = ShaderLoadStrategy::LAZY;
-#endif
 }
 
 RenderingDeviceDriverMetal::~RenderingDeviceDriverMetal() {
@@ -2957,6 +3143,8 @@ static MetalDeviceProfile device_profile_from_properties(MetalDeviceProperties *
 	res.min_os_version = MinOsVersion(os_version.majorVersion, os_version.minorVersion, os_version.patchVersion);
 #if TARGET_OS_OSX
 	res.platform = DP::Platform::macOS;
+#elif TARGET_OS_TV
+	res.platform = DP::Platform::tvOS;
 #elif TARGET_OS_IPHONE
 	res.platform = DP::Platform::iOS;
 #elif TARGET_OS_VISION

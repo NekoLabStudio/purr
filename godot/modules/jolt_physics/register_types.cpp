@@ -36,6 +36,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
+#include "modules/modules_enabled.gen.h" // For godot_physics_3d.
 #include "servers/physics_3d/physics_server_3d_manager.h"
 #include "servers/physics_3d/physics_server_3d_wrap_mt.h"
 
@@ -58,6 +59,11 @@ void initialize_jolt_physics_module(ModuleInitializationLevel p_level) {
 
 	jolt_initialize();
 	PhysicsServer3DManager::get_singleton()->register_server(PhysicsServer3DManager::JOLT_PHYSICS_NAME, callable_mp_static(&create_jolt_physics_server));
+#ifndef MODULE_GODOT_PHYSICS_3D_ENABLED
+	// Without Godot Physics, Jolt is the only 3D physics engine, so it becomes the default.
+	// Otherwise projects that don't choose an engine would fall back to the dummy server.
+	PhysicsServer3DManager::get_singleton()->set_default_server(PhysicsServer3DManager::JOLT_PHYSICS_NAME);
+#endif
 	JoltProjectSettings::register_settings();
 }
 

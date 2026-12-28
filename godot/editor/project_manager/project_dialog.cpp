@@ -491,41 +491,7 @@ void ProjectDialog::_reset_name() {
 }
 
 void ProjectDialog::_renderer_selected() {
-	if (!renderer_button_group->get_pressed_button()) {
-		return;
-	}
-
-	String renderer_type = renderer_button_group->get_pressed_button()->get_meta(SNAME("rendering_method"));
-
-	bool rd_error = false;
-
-	if (renderer_type == "forward_plus") {
-		renderer_info->set_text(
-				String::utf8("•  ") + TTR("Supports desktop platforms only.") +
-				String::utf8("\n•  ") + TTR("Advanced 3D graphics available.") +
-				String::utf8("\n•  ") + TTR("Can scale to large complex scenes.") +
-				String::utf8("\n•  ") + TTR("Uses RenderingDevice backend.") +
-				String::utf8("\n•  ") + TTR("Slower rendering of simple scenes."));
-		rd_error = !rendering_device_supported;
-	} else if (renderer_type == "mobile") {
-		renderer_info->set_text(
-				String::utf8("•  ") + TTR("Supports desktop + mobile platforms.") +
-				String::utf8("\n•  ") + TTR("Less advanced 3D graphics.") +
-				String::utf8("\n•  ") + TTR("Less scalable for complex scenes.") +
-				String::utf8("\n•  ") + TTR("Uses RenderingDevice backend.") +
-				String::utf8("\n•  ") + TTR("Fast rendering of simple scenes."));
-		rd_error = !rendering_device_supported;
-	} else if (renderer_type == "gl_compatibility") {
-		renderer_info->set_text(
-				String::utf8("•  ") + TTR("Supports desktop, mobile + web platforms.") +
-				String::utf8("\n•  ") + TTR("Least advanced 3D graphics.") +
-				String::utf8("\n•  ") + TTR("Intended for low-end/older devices.") +
-				String::utf8("\n•  ") + TTR("Uses OpenGL 3 backend (OpenGL 3.3/ES 3.0/WebGL2).") +
-				String::utf8("\n•  ") + TTR("Fastest rendering of simple scenes."));
-	} else {
-		WARN_PRINT("Unknown renderer type. Please report this as a bug on GitHub.");
-	}
-
+	const bool rd_error = !rendering_device_supported;
 	rd_not_supported->set_visible(rd_error);
 	if (rd_error) {
 		// Needs to be set here since theme colors aren't available at startup.
@@ -573,27 +539,7 @@ void ProjectDialog::ok_pressed() {
 		PackedStringArray project_features = ProjectSettings::get_required_features();
 		ProjectSettings::CustomMap initial_settings;
 
-		// Be sure to change this code if/when renderers are changed.
-		// Default values are "forward_plus" for the main setting, "mobile" for the mobile override,
-		// and "gl_compatibility" for the web override.
-		String renderer_type = renderer_button_group->get_pressed_button()->get_meta(SNAME("rendering_method"));
-		initial_settings["rendering/renderer/rendering_method"] = renderer_type;
-
-		EditorSettings::get_singleton()->set("project_manager/default_renderer", renderer_type);
-		EditorSettings::get_singleton()->save();
-
-		if (renderer_type == "forward_plus") {
-			project_features.push_back("Forward Plus");
-		} else if (renderer_type == "mobile") {
-			project_features.push_back("Mobile");
-		} else if (renderer_type == "gl_compatibility") {
-			project_features.push_back("GL Compatibility");
-			// Also change the default renderer for the mobile override.
-			initial_settings["rendering/renderer/rendering_method.mobile"] = "gl_compatibility";
-		} else {
-			WARN_PRINT("Unknown renderer type. Please report this as a bug on GitHub.");
-		}
-
+		project_features.push_back("Forward Plus");
 		project_features.sort();
 		initial_settings["application/config/features"] = project_features;
 		initial_settings["application/config/name"] = project_name->get_text().strip_edges();
@@ -926,16 +872,6 @@ void ProjectDialog::show_dialog(bool p_reset_name, bool p_is_confirmed) {
 			if (!rendering_device_checked) {
 				rendering_device_supported = DisplayServer::is_rendering_device_supported();
 
-				if (!rendering_device_supported) {
-					List<BaseButton *> buttons;
-					renderer_button_group->get_buttons(&buttons);
-					for (BaseButton *button : buttons) {
-						if (button->get_meta(SNAME("rendering_method")) == "gl_compatibility") {
-							button->set_pressed(true);
-							break;
-						}
-					}
-				}
 				_renderer_selected();
 				rendering_device_checked = true;
 			}
@@ -1106,103 +1042,17 @@ ProjectDialog::ProjectDialog() {
 	msg->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	vb->add_child(msg);
 
-	// Renderer selection.
+	// A project needs a supported driver. All use the same rendering method.
 	renderer_container = memnew(VBoxContainer);
 	vb->add_child(renderer_container);
-	l = memnew(Label);
-	l->set_text(TTRC("Renderer:"));
-	renderer_container->add_child(l);
-	HBoxContainer *rshc = memnew(HBoxContainer);
-	renderer_container->add_child(rshc);
-	renderer_button_group.instantiate();
-
-	// Left hand side, used for checkboxes to select renderer.
-	Container *rvb = memnew(VBoxContainer);
-	rshc->add_child(rvb);
-
-	String default_renderer_type = "forward_plus";
-	if (EditorSettings::get_singleton()->has_setting("project_manager/default_renderer")) {
-		default_renderer_type = EditorSettings::get_singleton()->get_setting("project_manager/default_renderer");
-	}
-
-	Button *rs_button = memnew(CheckBox);
-	rs_button->set_button_group(renderer_button_group);
-	rs_button->set_text(TTRC("Forward+"));
-	rs_button->set_accessibility_name(TTRC("Renderer:"));
-#if !defined(RD_ENABLED) || !defined(FORWARD_RD_ENABLED)
-	rs_button->set_disabled(true);
-	rs_button->set_tooltip_text(TTRC("Either RenderingDevice or the Forward+ rendering method was disabled at compile time."));
-#endif
-	rs_button->set_meta(SNAME("rendering_method"), "forward_plus");
-	rs_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectDialog::_renderer_selected));
-	rvb->add_child(rs_button);
-	if (default_renderer_type == "forward_plus") {
-		rs_button->set_pressed(true);
-	}
-	rs_button = memnew(CheckBox);
-	rs_button->set_button_group(renderer_button_group);
-	rs_button->set_text(TTRC("Mobile"));
-	rs_button->set_accessibility_name(TTRC("Renderer:"));
-#if !defined(RD_ENABLED) || !defined(MOBILE_RD_ENABLED)
-	rs_button->set_disabled(true);
-	rs_button->set_tooltip_text(TTRC("Either RenderingDevice or the Mobile rendering method was disabled at compile time."));
-#endif
-	rs_button->set_meta(SNAME("rendering_method"), "mobile");
-	rs_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectDialog::_renderer_selected));
-	rvb->add_child(rs_button);
-	if (default_renderer_type == "mobile") {
-		rs_button->set_pressed(true);
-	}
-	rs_button = memnew(CheckBox);
-	rs_button->set_button_group(renderer_button_group);
-	rs_button->set_text(TTRC("Compatibility"));
-	rs_button->set_accessibility_name(TTRC("Renderer:"));
-#if !defined(GLES3_ENABLED)
-	rs_button->set_disabled(true);
-#endif
-	rs_button->set_meta(SNAME("rendering_method"), "gl_compatibility");
-	rs_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectDialog::_renderer_selected));
-	rvb->add_child(rs_button);
-	LinkButton *ri_link = memnew(LinkButton);
-	ri_link->set_text(TTRC("More information"));
-	ri_link->set_uri(GODOT_VERSION_DOCS_URL "/tutorials/rendering/renderers.html");
-	ri_link->set_h_size_flags(Control::SIZE_SHRINK_CENTER);
-	rvb->add_child(ri_link);
-#if defined(GLES3_ENABLED)
-	if (default_renderer_type == "gl_compatibility") {
-		rs_button->set_pressed(true);
-	}
-#endif
-	rshc->add_child(memnew(VSeparator));
-
-	// Right hand side, used for text explaining each choice.
-	rvb = memnew(VBoxContainer);
-	rvb->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	rshc->add_child(rvb);
-	renderer_info = memnew(Label);
-	renderer_info->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	renderer_info->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
-	renderer_info->set_modulate(Color(1, 1, 1, 0.7));
-	rvb->add_child(renderer_info);
-
 	rd_not_supported = memnew(Label);
 	rd_not_supported->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
-	rd_not_supported->set_text(vformat(TTR("RenderingDevice-based methods not available on this GPU:\n%s\nPlease use the Compatibility renderer."), RenderingServer::get_singleton()->get_video_adapter_name()));
+	rd_not_supported->set_text(vformat(TTR("No supported rendering driver is available on %s."), RenderingServer::get_singleton()->get_video_adapter_name()));
 	rd_not_supported->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	rd_not_supported->set_custom_minimum_size(Size2(200, 0) * EDSCALE);
 	rd_not_supported->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	rd_not_supported->set_visible(false);
 	renderer_container->add_child(rd_not_supported);
-
-	l = memnew(Label);
-	l->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
-	l->set_text(TTRC("The renderer can be changed later, but scenes may need to be adjusted."));
-	// Add some extra spacing to separate it from the list above and the buttons below.
-	l->set_custom_minimum_size(Size2(0, 40) * EDSCALE);
-	l->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-	l->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-	l->set_modulate(Color(1, 1, 1, 0.7));
-	renderer_container->add_child(l);
 
 	default_files_container = memnew(HBoxContainer);
 	vb->add_child(default_files_container);

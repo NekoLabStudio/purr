@@ -201,13 +201,6 @@ String EditorExportPlatformAppleEmbedded::get_export_option_warning(const Editor
 			if (access == 0) {
 				return TTR("At least one system boot time access reason should be selected.");
 			}
-		} else if (p_name == "shader_baker/enabled" && bool(p_preset->get("shader_baker/enabled"))) {
-			String export_renderer = GLOBAL_GET("rendering/renderer/rendering_method.mobile");
-			if (OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
-				return TTR("\"Shader Baker\" doesn't work with the Compatibility renderer.");
-			} else if (OS::get_singleton()->get_current_rendering_method() != export_renderer) {
-				return vformat(TTR("The editor is currently using a different renderer than what the target platform will use. \"Shader Baker\" won't be able to include core shaders. Switch to the \"%s\" renderer temporarily to fix this."), export_renderer);
-			}
 		}
 	}
 	return String();
@@ -275,7 +268,7 @@ void EditorExportPlatformAppleEmbedded::get_export_options(List<ExportOption> *r
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "application/export_method_debug", PROPERTY_HINT_ENUM, "App Store,Development,Ad-Hoc,Enterprise"), 1));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/code_sign_identity_debug", PROPERTY_HINT_PLACEHOLDER_TEXT, "Apple Development"), ""));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/code_sign_identity_release", PROPERTY_HINT_PLACEHOLDER_TEXT, "Apple Distribution"), ""));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/code_sign_identity_release", PROPERTY_HINT_PLACEHOLDER_TEXT, "Apple Development"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/provisioning_profile_uuid_debug", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_SECRET), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/provisioning_profile_uuid_release", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_SECRET), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "application/provisioning_profile_specifier_debug", PROPERTY_HINT_PLACEHOLDER_TEXT, ""), ""));
@@ -330,10 +323,13 @@ void EditorExportPlatformAppleEmbedded::get_export_options(List<ExportOption> *r
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "entitlements/push_notifications", PROPERTY_HINT_ENUM, "Disabled,Production,Development"), "Disabled"));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "entitlements/additional", PROPERTY_HINT_MULTILINE_TEXT, "monospace,no_wrap"), ""));
 
-	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "capabilities/access_wifi"), false));
+	if (_supports_device_capability_options()) {
+		r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "capabilities/access_wifi"), false));
+	}
 	r_options->push_back(ExportOption(PropertyInfo(Variant::PACKED_STRING_ARRAY, "capabilities/additional"), PackedStringArray()));
 
-	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), false));
+	// On for new presets, so players don't wait on shaders compiling, except where it can't work.
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), true));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "user_data/accessible_from_files_app"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "user_data/accessible_from_itunes_sharing"), false));
@@ -378,7 +374,9 @@ void EditorExportPlatformAppleEmbedded::get_export_options(List<ExportOption> *r
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "icons/icon_1024x1024", PROPERTY_HINT_FILE_PATH, "*.svg,*.png,*.webp,*.jpg,*.jpeg"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "icons/icon_1024x1024_dark", PROPERTY_HINT_FILE_PATH, "*.svg,*.png,*.webp,*.jpg,*.jpeg"), ""));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "icons/icon_1024x1024_tinted", PROPERTY_HINT_FILE_PATH, "*.svg,*.png,*.webp,*.jpg,*.jpeg"), ""));
+	if (_supports_tinted_icons()) {
+		r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "icons/icon_1024x1024_tinted", PROPERTY_HINT_FILE_PATH, "*.svg,*.png,*.webp,*.jpg,*.jpeg"), ""));
+	}
 
 	HashSet<String> used_names;
 
@@ -388,7 +386,9 @@ void EditorExportPlatformAppleEmbedded::get_export_options(List<ExportOption> *r
 			used_names.insert(icon_infos[i].preset_key);
 			r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, String(icon_infos[i].preset_key), PROPERTY_HINT_FILE_PATH, "*.png,*.jpg,*.jpeg"), ""));
 			r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, String(icon_infos[i].preset_key) + "_dark", PROPERTY_HINT_FILE_PATH, "*.png,*.jpg,*.jpeg"), ""));
-			r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, String(icon_infos[i].preset_key) + "_tinted", PROPERTY_HINT_FILE_PATH, "*.png,*.jpg,*.jpeg"), ""));
+			if (_supports_tinted_icons()) {
+				r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, String(icon_infos[i].preset_key) + "_tinted", PROPERTY_HINT_FILE_PATH, "*.png,*.jpg,*.jpeg"), ""));
+			}
 		}
 	}
 }
@@ -518,6 +518,11 @@ String EditorExportPlatformAppleEmbedded::_process_config_file_line(const Ref<Ed
 		}
 		if ((bool)p_preset->get("entitlements/increased_memory_limit")) {
 			entitlements += "<key>com.apple.developer.kernel.increased-memory-limit</key>\n<true/>\n";
+		}
+		// tvOS only (its exporter declares the option).
+		const String user_management = p_preset->get("entitlements/user_management");
+		if (!user_management.is_empty()) {
+			entitlements += "<key>com.apple.developer.user-management</key>\n<array>\n<string>" + user_management + "</string>\n</array>\n";
 		}
 		entitlements += p_preset->get("entitlements/additional").operator String() + "\n";
 
@@ -878,12 +883,8 @@ Error EditorExportPlatformAppleEmbedded::_codesign(String p_file, void *p_userda
 		CodesignData *data = static_cast<CodesignData *>(p_userdata);
 		print_line(String("Signing ") + p_file);
 
-		String sign_id;
-		if (data->debug) {
-			sign_id = data->preset->get("application/code_sign_identity_debug").operator String().is_empty() ? "Apple Development" : data->preset->get("application/code_sign_identity_debug");
-		} else {
-			sign_id = data->preset->get("application/code_sign_identity_release").operator String().is_empty() ? "Apple Distribution" : data->preset->get("application/code_sign_identity_release");
-		}
+		const CodeSigningDetails signing(data->preset);
+		const String &sign_id = data->debug ? signing.debug_signing_identity : signing.release_signing_identity;
 
 		List<String> codesign_args;
 		codesign_args.push_back("-f");
@@ -1177,6 +1178,8 @@ void EditorExportPlatformAppleEmbedded::_add_assets_to_project(const String &p_o
 			}
 
 			type = "wrapper.xcframework";
+		} else if (asset.exported_path.ends_with(".icon")) {
+			type = "folder.iconcomposer.icon";
 		} else if (asset.exported_path.ends_with(".dylib")) {
 			type = "compiled.mach-o.dylib";
 		} else if (asset.exported_path.ends_with(".a")) {
@@ -1815,7 +1818,7 @@ Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<Editor
 					for (String n = da->get_next(); !n.is_empty(); n = da->get_next()) {
 						if (!n.begins_with(".")) { // Ignore ".", ".." and hidden files.
 							if (da->current_is_dir()) {
-								if (n == "dylibs" || n == "Images.xcassets" || n.ends_with(".lproj") || n == "godot-publish-dotnet" || n.ends_with(".xcframework") || n.ends_with(".framework")) {
+								if (n == "dylibs" || n == "Images.xcassets" || n == "AppIcon.icon" || n.ends_with(".lproj") || n == "godot-publish-dotnet" || n.ends_with(".xcframework") || n.ends_with(".framework")) {
 									expected_files++;
 								}
 							} else {
@@ -2159,20 +2162,36 @@ Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<Editor
 		}
 	}
 
-	String iconset_dir = binary_dir + "/Images.xcassets/" + _get_iconset_dir_name() + "/";
-	err = OK;
-	if (!tmp_app_path->dir_exists(iconset_dir)) {
-		err = tmp_app_path->make_dir_recursive(iconset_dir);
-	}
-	if (err != OK) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not create a directory at path \"%s\"."), iconset_dir));
-		return err;
-	}
+	const String composer = get_platform_name() == "ios" ? String(p_preset->get("application/liquid_glass_icon")) : String();
+	if (!composer.is_empty()) {
+		// Compile the package as a resource with the target's existing AppIcon name.
+		const String source = ProjectSettings::get_singleton()->globalize_path(composer).trim_suffix("/");
+		if (!source.ends_with(".icon") || !FileAccess::exists(source.path_join("icon.json"))) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Export Icons"), TTR("Select an Icon Composer .icon directory containing icon.json."));
+			return ERR_FILE_NOT_FOUND;
+		}
+		err = tmp_app_path->copy_dir(source, binary_dir.path_join("AppIcon.icon"));
+		if (err != OK) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Export Icons"), TTR("Could not copy the Icon Composer package."));
+			return err;
+		}
+		assets.push_back({ binary_name.path_join("AppIcon.icon"), false, false });
+	} else {
+		String iconset_dir = binary_dir + "/Images.xcassets/" + _get_iconset_dir_name() + "/";
+		err = OK;
+		if (!tmp_app_path->dir_exists(iconset_dir)) {
+			err = tmp_app_path->make_dir_recursive(iconset_dir);
+		}
+		if (err != OK) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not create a directory at path \"%s\"."), iconset_dir));
+			return err;
+		}
 
-	err = _export_icons(p_preset, iconset_dir);
-	if (err != OK) {
-		// Message is supplied by the subroutine method.
-		return err;
+		err = _export_icons(p_preset, iconset_dir);
+		if (err != OK) {
+			// Message is supplied by the subroutine method.
+			return err;
+		}
 	}
 
 	{

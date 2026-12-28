@@ -167,6 +167,8 @@ void TextureStreaming::texture_remove(RID p_rid) {
 }
 
 void TextureStreaming::_texture_remove_impl(CompletionVoid *p_completion, RID p_rid) {
+	bool should_complete = true;
+
 	StreamingState *state = streaming_info_owner.get_or_null(p_rid);
 	if (state) {
 		state->removing.store(true, std::memory_order_relaxed);
@@ -175,12 +177,16 @@ void TextureStreaming::_texture_remove_impl(CompletionVoid *p_completion, RID p_
 
 		if (texture_reload_thread.is_started()) {
 			// Finalize removal on the I/O thread after any earlier reload jobs have drained.
-			io_command_queue.push_internal("_texture_remove_finalize", this, &TextureStreaming::_texture_remove_finalize, p_rid);
+			io_command_queue.push_internal("_texture_remove_finalize", this, &TextureStreaming::_texture_remove_finalize, p_completion, p_rid);
+			should_complete = false;
 		} else {
 			streaming_info_owner.free(p_rid);
 		}
 	}
-	p_completion->complete();
+
+	if (should_complete) {
+		p_completion->complete();
+	}
 }
 
 void TextureStreaming::texture_update(RID p_rid, int p_width, int p_height, int p_min_lod, int p_max_lod) {
@@ -279,12 +285,6 @@ void TextureStreaming::_on_settings_changed() {
 void TextureStreaming::_start_streaming() {
 	if (feedback_buffer_thread.is_started()) {
 		return; // Already running.
-	}
-
-	const String rendering_method = OS::get_singleton()->get_current_rendering_method();
-	if (rendering_method == "gl_compatibility") {
-		WARN_PRINT("Texture streaming is not supported with the Compatibility renderer.");
-		return;
 	}
 
 	feedback_buffer_thread.start(_feedback_buffer_thread_func, this);
@@ -851,11 +851,12 @@ void TextureStreaming::_do_texture_reload(RID p_state_rid) {
 	}
 }
 
-void TextureStreaming::_texture_remove_finalize(RID p_state_rid) {
+void TextureStreaming::_texture_remove_finalize(CompletionVoid *p_completion, RID p_state_rid) {
 	StreamingState *state = streaming_info_owner.get_or_null(p_state_rid);
 	if (state) {
 		streaming_info_owner.free(p_state_rid);
 	}
+	p_completion->complete();
 }
 
 void TextureStreaming::flush_texture_streaming() {
