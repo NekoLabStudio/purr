@@ -30,6 +30,7 @@
 
 #include "rendering_shader_container_metal.h"
 
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/marshalls.h"
 #include "core/os/os.h"
@@ -226,6 +227,15 @@ Error RenderingShaderContainerMetal::compile_metal_source(const char *p_source, 
 
 		if (exit_code != 0) {
 			ERR_PRINT(vformat("metal-dsymutil Compiler exited with error code: %d", exit_code));
+		}
+		// The source it takes out goes into a companion beside the library,
+		// which outlives the temporary file. Baking a game makes thousands.
+		const String companion = result_file->get_path_absolute() + ".dSYM";
+		if (DirAccess::exists(companion)) {
+			Ref<DirAccess> dir = DirAccess::open(companion);
+			if (dir.is_valid() && dir->erase_contents_recursive() == OK) {
+				DirAccess::remove_absolute(companion);
+			}
 		}
 		int len = result_file->get_length();
 		ERR_FAIL_COND_V_MSG(len == 0, ERR_CANT_CREATE, "metal-dsymutil tool created empty library");
