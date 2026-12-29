@@ -26,3 +26,4 @@ together when the version is tagged.
 - [DeviceStatus](../reference/DeviceStatus.md) exposes active UIKit view divisions and notifies games when they change on iOS 27.1 and later.
 
 - Rebuild Apple templates alongside the editor. iOS and tvOS exports now link native location and health handlers only when enabled. iOS accepts Icon Composer packages and tvOS preserves proportions when fitting square icons.
+- Fixed a rare crash when several threads ran the same GDScript line for the first time, comparing or adding values with no declared type.
