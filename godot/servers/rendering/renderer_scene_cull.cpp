@@ -2502,11 +2502,22 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 
 			// This trick here is what stabilizes the shadow (make potential jaggies to not move)
 			// at the cost of some wasted resolution. Still, the quality increase is very well worth it.
+			// Purr: the texels are counted from the light's own position, which a directional
+			// light has no other use for. Counted from the world's origin, a light that turns
+			// slides them past everything far from it: a sun moving with the clock redrew
+			// every shadow's edge each frame, 3 km out by centimetres. The nearest cascade
+			// follows the position exactly, so one kept on a vehicle holds still in its cab
+			// as it drives; the others follow it in steps, standing still on the ground.
 			const real_t unit = (radius + soft_shadow_expand) * 4.0 / texture_size;
-			x_max_cam = Math::snapped(x_vec.dot(center) + radius + soft_shadow_expand, unit);
-			x_min_cam = Math::snapped(x_vec.dot(center) - radius - soft_shadow_expand, unit);
-			y_max_cam = Math::snapped(y_vec.dot(center) + radius + soft_shadow_expand, unit);
-			y_min_cam = Math::snapped(y_vec.dot(center) - radius - soft_shadow_expand, unit);
+			const Vector3 anchor = i == 0 ? transform.origin : transform.origin.snappedf(16.0);
+			const real_t x_anchor = x_vec.dot(anchor);
+			const real_t y_anchor = y_vec.dot(anchor);
+			const real_t x_center = x_vec.dot(center - anchor);
+			const real_t y_center = y_vec.dot(center - anchor);
+			x_max_cam = x_anchor + Math::snapped(x_center + radius + soft_shadow_expand, unit);
+			x_min_cam = x_anchor + Math::snapped(x_center - radius - soft_shadow_expand, unit);
+			y_max_cam = y_anchor + Math::snapped(y_center + radius + soft_shadow_expand, unit);
+			y_min_cam = y_anchor + Math::snapped(y_center - radius - soft_shadow_expand, unit);
 		}
 
 		//now that we know all ranges, we can proceed to make the light frustum planes, for culling octree

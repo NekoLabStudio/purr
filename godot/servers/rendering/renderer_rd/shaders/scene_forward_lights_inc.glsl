@@ -417,6 +417,12 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
 	float blocker_count = 0.0;
 	float blocker_average = 0.0;
 
+	// Purr: never narrower than a couple of the map's texels. A penumbra shrinks to
+	// nothing close to what casts it, and under a texel wide its edge was the texels'
+	// own staircase: every shadow inside a vehicle's cab, a hand's width from its caster.
+	const vec2 softest = scene_data_block.data.directional_shadow_pixel_size * 2.25;
+	tex_scale = max(tex_scale, softest);
+
 	mat2 disk_rotation;
 	{
 		float r = quick_hash(gl_FragCoord.xy + vec2(taa_frame_count * 5.588238)) * 2.0 * M_PI;
@@ -439,7 +445,7 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
 		//blockers found, do soft shadow
 		blocker_average /= blocker_count;
 		float penumbra = (-pssm_coord.z + blocker_average) / (1.0 - blocker_average);
-		tex_scale *= penumbra;
+		tex_scale = max(tex_scale * penumbra, softest);
 
 		float s = 0.0;
 
