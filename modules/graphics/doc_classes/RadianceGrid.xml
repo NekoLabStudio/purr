@@ -7,6 +7,8 @@
 		Build a grid from the nearby static triangles in stable world coordinates. Relight the same geometry when the sky, sun or local emitters change. All cameras using the bound environment sample the same field before material occlusion, including stereo views. Geometry outside the camera still contributes. Small grids compute one diffuse bounce with approximate visibility. Widths of 32 and above compute two and resolve separate irradiance for each of the six axis directions. Thin surfaces below half the probe spacing can leak light.
 		Call [method voxelize] and [method trace] on a worker with immutable inputs. Keep the published grid alive until its replacement is ready. Use [method publish], [method rebase] and [method detach] on the main thread. The field fades to the environment at its boundaries.
 	</description>
+	<tutorials>
+	</tutorials>
 	<methods>
 		<method name="bake_transmission" qualifiers="static">
 			<return type="PackedVector4Array" />
