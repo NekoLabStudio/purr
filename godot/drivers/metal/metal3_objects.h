@@ -83,7 +83,6 @@ using ::MDRenderShader;
 using ::MDShader;
 using ::MDUniformSet;
 using ::ShaderCacheEntry;
-using ::ShaderLoadStrategy;
 using ::UniformInfo;
 using ::UniformSet;
 
@@ -362,6 +361,7 @@ private:
 #pragma mark - Render
 
 	void _render_set_dirty_state();
+	void _bind_vertex_streams(bool p_offsets_only);
 	void _render_bind_uniform_sets();
 	void _set_arg_buffer(MTL::RenderCommandEncoder *p_enc, const UniformSet &p_shader_set, MTL::Buffer *p_buffer, uint32_t p_offset, uint32_t p_set_index);
 	void _bind_uniforms_argument_buffers(MDUniformSet *p_set, MDShader *p_shader, uint32_t p_set_index, uint32_t p_dynamic_offsets);

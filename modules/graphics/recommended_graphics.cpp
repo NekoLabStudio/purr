@@ -121,16 +121,16 @@ RecommendedGraphics::Tier RecommendedGraphics::get_tier() const {
 Dictionary RecommendedGraphics::get_settings(Tier p_tier, bool p_headset) const {
 	ERR_FAIL_INDEX_V_MSG((int)p_tier, (int)std_size(TIER_SETTINGS), Dictionary(), "Unknown graphics tier: use one of RecommendedGraphics.Tier.");
 	const TierSettings &tier = TIER_SETTINGS[p_tier];
-	// Forward+ has TAA and the temporal upscalers; Mobile smooths with FXAA instead.
-	bool forward_plus = OS::get_singleton()->get_current_rendering_method() == "forward_plus";
+	// The headless driver cannot supply temporal history.
+	bool has_device = RenderingDevice::get_singleton() != nullptr;
 
 	float scale = p_headset ? scale_within(tier.scale, tier.headset_pixel_budget, eye_pixels()) : scale_within(tier.scale, tier.pixel_budget, screen_pixels());
 	bool taa = false;
 	Viewport::MSAA msaa = p_headset ? tier.headset_msaa : tier.msaa;
 	Viewport::ScreenSpaceAA screen_space_aa = Viewport::SCREEN_SPACE_AA_DISABLED;
 	if (!p_headset) {
-		taa = tier.taa && forward_plus;
-		screen_space_aa = tier.taa && !forward_plus ? Viewport::SCREEN_SPACE_AA_FXAA : tier.screen_space_aa;
+		taa = tier.taa && has_device;
+		screen_space_aa = tier.taa && !has_device ? Viewport::SCREEN_SPACE_AA_FXAA : tier.screen_space_aa;
 	}
 
 	Viewport::Scaling3DMode mode = scale < 1.0 ? upscaler_for(taa, scale) : Viewport::SCALING_3D_MODE_BILINEAR;

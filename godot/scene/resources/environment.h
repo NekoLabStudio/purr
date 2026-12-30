@@ -62,14 +62,6 @@ public:
 		REFLECTION_SOURCE_SKY,
 	};
 
-	enum ToneMapper {
-		TONE_MAPPER_LINEAR,
-		TONE_MAPPER_REINHARDT,
-		TONE_MAPPER_FILMIC,
-		TONE_MAPPER_ACES,
-		TONE_MAPPER_AGX,
-	};
-
 	enum SDFGIYScale {
 		SDFGI_Y_SCALE_50_PERCENT,
 		SDFGI_Y_SCALE_75_PERCENT,
@@ -113,11 +105,12 @@ private:
 	void _update_ambient_light();
 
 	// Tonemap
-	ToneMapper tone_mapper = TONE_MAPPER_LINEAR;
 	float tonemap_exposure = 1.0;
-	float tonemap_white = 1.0;
-	float tonemap_agx_white = 16.29; // Default to Blender's AgX white.
-	float tonemap_agx_contrast = 1.25; // Default to approximately Blender's AgX contrast.
+	float tonemap_parametric_slope = 0.74;
+	float tonemap_parametric_toe = 0.95;
+	float tonemap_parametric_shoulder = 0.4;
+	float tonemap_parametric_white_clip = 0.02;
+	void _update_tonemap_parametric();
 	void _update_tonemap();
 
 	// SSR
@@ -268,16 +261,16 @@ public:
 	ReflectionSource get_reflection_source() const;
 
 	// Tonemap
-	void set_tonemapper(ToneMapper p_tone_mapper);
-	ToneMapper get_tonemapper() const;
 	void set_tonemap_exposure(float p_exposure);
 	float get_tonemap_exposure() const;
-	void set_tonemap_white(float p_white);
-	float get_tonemap_white() const;
-	void set_tonemap_agx_white(float p_white);
-	float get_tonemap_agx_white() const;
-	void set_tonemap_agx_contrast(float p_agx_contrast);
-	float get_tonemap_agx_contrast() const;
+	void set_tonemap_parametric_slope(float p_slope);
+	float get_tonemap_parametric_slope() const;
+	void set_tonemap_parametric_toe(float p_toe);
+	float get_tonemap_parametric_toe() const;
+	void set_tonemap_parametric_shoulder(float p_shoulder);
+	float get_tonemap_parametric_shoulder() const;
+	void set_tonemap_parametric_white_clip(float p_white_clip);
+	float get_tonemap_parametric_white_clip() const;
 
 	// SSR
 	void set_ssr_enabled(bool p_enabled);
@@ -456,7 +449,6 @@ public:
 VARIANT_ENUM_CAST(Environment::BGMode)
 VARIANT_ENUM_CAST(Environment::AmbientSource)
 VARIANT_ENUM_CAST(Environment::ReflectionSource)
-VARIANT_ENUM_CAST(Environment::ToneMapper)
 VARIANT_ENUM_CAST(Environment::SDFGIYScale)
 VARIANT_ENUM_CAST(Environment::GlowBlendMode)
 VARIANT_ENUM_CAST(Environment::FogMode)

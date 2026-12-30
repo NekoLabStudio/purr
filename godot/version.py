@@ -1,9 +1,9 @@
-short_name = "godot"
-name = "Godot Engine"
+short_name = "purr"
+name = "Purr"
 major = 4
 minor = 8
 patch = 0
-status = "rc"
+status = "stable"
 module_config = ""
-website = "https://godotengine.org"
-docs = "latest"
+website = "https://oss.nekolab.studio/purr"
+docs = "4.8"

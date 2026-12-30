@@ -74,6 +74,7 @@ private:
 	Vector<AppleEmbeddedSPMPackage> apple_embedded_platform_spm_packages;
 
 	Vector<String> macos_plugin_files;
+	String macos_plist_content;
 
 	_FORCE_INLINE_ void _clear() {
 		shared_objects.clear();
@@ -90,6 +91,7 @@ private:
 		apple_embedded_platform_cpp_code = "";
 		apple_embedded_platform_spm_packages.clear();
 		macos_plugin_files.clear();
+		macos_plist_content = "";
 	}
 
 	// Export
@@ -97,7 +99,7 @@ private:
 	void _export_begin_script(const Vector<String> &p_features, bool p_debug, const String &p_path, int p_flags);
 	void _export_end_script();
 
-	String _has_valid_export_configuration(const Ref<EditorExportPlatform> &p_export_platform, const Ref<EditorExportPreset> &p_preset);
+	String _has_valid_export_configuration(const Ref<EditorExportPlatform> &p_export_platform, const Ref<EditorExportPreset> &p_preset, bool &r_valid);
 
 protected:
 	void set_export_base_path(const String &p_export_base_path);
@@ -119,6 +121,7 @@ protected:
 	void add_apple_embedded_platform_cpp_code(const String &p_code);
 	void add_apple_embedded_platform_spm_package(const String &p_url, const String &p_version, const PackedStringArray &p_products);
 	void add_macos_plugin_file(const String &p_path);
+	void add_macos_plist_content(const String &p_plist_content);
 
 	void skip();
 
@@ -206,5 +209,6 @@ public:
 	String get_apple_embedded_platform_cpp_code() const;
 	Vector<AppleEmbeddedSPMPackage> get_apple_embedded_platform_spm_packages() const;
 	const Vector<String> &get_macos_plugin_files() const;
+	String get_macos_plist_content() const;
 	Variant get_option(const StringName &p_name) const;
 };

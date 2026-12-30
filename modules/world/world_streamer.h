@@ -16,11 +16,11 @@ class WorldStreamer : public Node3D {
 	GDCLASS(WorldStreamer, Node3D);
 
 	enum State {
-		OUT,
+		UNLOADED,
 		LOADING, // The scene asked of the loader.
 		BUILDING, // Instantiated and prepared on a worker thread.
 		JOINING, // Its nodes joining the world, a few a frame.
-		IN,
+		LOADED,
 	};
 
 	// A scene instantiated and prepared on a worker thread.
@@ -28,13 +28,13 @@ class WorldStreamer : public Node3D {
 		Ref<PackedScene> scene;
 		Callable prepare;
 		String name;
-		bool far = false;
+		bool distant = false;
 		Node *result = nullptr;
 		WorkerThreadPool::TaskID task = WorkerThreadPool::INVALID_TASK_ID;
 	};
 
 	struct Part {
-		State state = OUT;
+		State state = UNLOADED;
 		String scene;
 		Build *build = nullptr;
 		ObjectID node;
@@ -45,7 +45,7 @@ class WorldStreamer : public Node3D {
 		String name;
 		Rect2 area; // On the map: x and z.
 		Part detail;
-		Part far;
+		Part distant;
 	};
 
 	HashMap<String, Cell> cells;
@@ -84,7 +84,7 @@ class WorldStreamer : public Node3D {
 	void _unload(Cell &p_cell, bool p_far);
 	void _free_leaving(double p_budget_usec);
 	void _frame(double p_delta);
-	Part &_part(Cell &p_cell, bool p_far) { return p_far ? p_cell.far : p_cell.detail; }
+	Part &_part(Cell &p_cell, bool p_far) { return p_far ? p_cell.distant : p_cell.detail; }
 
 protected:
 	void _notification(int p_what);

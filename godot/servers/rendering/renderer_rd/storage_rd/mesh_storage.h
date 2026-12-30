@@ -458,6 +458,25 @@ public:
 		return surface->vertex_count;
 	}
 
+	// A plain depth prepass reuses the colour list's LOD indices. Welded
+	// shadow geometry can replace it only when the two chains correspond.
+	bool mesh_surface_lods_match(void *p_surface, void *p_shadow) const {
+		if (p_shadow == p_surface || !p_shadow) {
+			return true;
+		}
+		const Mesh::Surface *surface = static_cast<Mesh::Surface *>(p_surface);
+		const Mesh::Surface *shadow = static_cast<Mesh::Surface *>(p_shadow);
+		if (surface->lod_count != shadow->lod_count) {
+			return false;
+		}
+		for (uint32_t i = 0; i < surface->lod_count; i++) {
+			if (surface->lods[i].edge_length != shadow->lods[i].edge_length) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	_FORCE_INLINE_ bool mesh_surface_has_lod(void *p_surface) const {
 		Mesh::Surface *s = reinterpret_cast<Mesh::Surface *>(p_surface);
 		return s->lod_count > 0;

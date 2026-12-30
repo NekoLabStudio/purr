@@ -102,8 +102,7 @@ void RaycastOcclusionCull::RaycastHZBuffer::update_camera_rays(const Transform3D
 
 	debug_tex_range = td.z_far;
 
-	WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &RaycastHZBuffer::_camera_rays_threaded, &td, td.thread_count, -1, true, SNAME("RaycastOcclusionCullUpdateCamera"));
-	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
+	WorkerThreadPool::get_singleton()->run_template_group_task(this, &RaycastHZBuffer::_camera_rays_threaded, &td, td.thread_count, SNAME("RaycastOcclusionCullUpdateCamera"));
 }
 
 void RaycastOcclusionCull::RaycastHZBuffer::_camera_rays_threaded(uint32_t p_thread, const CameraRayThreadData *p_data) {
@@ -317,10 +316,10 @@ void RaycastOcclusionCull::scenario_remove_instance(RID p_scenario, RID p_instan
 }
 
 void RaycastOcclusionCull::Scenario::_update_dirty_instance_thread(int p_idx, RID *p_instances) {
-	_update_dirty_instance(p_idx, p_instances);
+	_update_dirty_instance(p_idx, p_instances, false);
 }
 
-void RaycastOcclusionCull::Scenario::_update_dirty_instance(int p_idx, RID *p_instances) {
+void RaycastOcclusionCull::Scenario::_update_dirty_instance(int p_idx, RID *p_instances, bool p_thread_vertices) {
 	OccluderInstance *occ_inst = instances.getptr(p_instances[p_idx]);
 
 	if (!occ_inst) {
@@ -341,16 +340,14 @@ void RaycastOcclusionCull::Scenario::_update_dirty_instance(int p_idx, RID *p_in
 	const Vector3 *read_ptr = occ->vertices.ptr();
 	float *write_ptr = occ_inst->xformed_vertices.ptr();
 
-	if (vertices_size > 1024) {
+	if (p_thread_vertices && vertices_size > 1024) {
 		TransformThreadData td;
 		td.xform = occ_inst->xform;
 		td.read = read_ptr;
 		td.write = write_ptr;
 		td.vertex_count = vertices_size;
 		td.thread_count = WorkerThreadPool::get_singleton()->get_thread_count();
-		WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &Scenario::_transform_vertices_thread, &td, td.thread_count, -1, true, SNAME("RaycastOcclusionCull"));
-		WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
-
+		WorkerThreadPool::get_singleton()->run_template_group_task(this, &Scenario::_transform_vertices_thread, &td, td.thread_count, SNAME("RaycastOcclusionCull"));
 	} else {
 		_transform_vertices_range(read_ptr, write_ptr, occ_inst->xform, 0, vertices_size);
 	}
@@ -428,13 +425,11 @@ void RaycastOcclusionCull::Scenario::update() {
 
 	if (dirty_instances_array.size() / WorkerThreadPool::get_singleton()->get_thread_count() > 128) {
 		// Lots of instances, use per-instance threading
-		WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &Scenario::_update_dirty_instance_thread, dirty_instances_array.ptr(), dirty_instances_array.size(), -1, true, SNAME("RaycastOcclusionCullUpdate"));
-		WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
-
+		WorkerThreadPool::get_singleton()->run_template_group_task(this, &Scenario::_update_dirty_instance_thread, dirty_instances_array.ptr(), dirty_instances_array.size(), SNAME("RaycastOcclusionCullUpdate"));
 	} else {
 		// Few instances, use threading on the vertex transforms
 		for (unsigned int i = 0; i < dirty_instances_array.size(); i++) {
-			_update_dirty_instance(i, dirty_instances_array.ptr());
+			_update_dirty_instance(i, dirty_instances_array.ptr(), true);
 		}
 	}
 
@@ -501,8 +496,7 @@ void RaycastOcclusionCull::Scenario::raycast(CameraRayTile *r_rays, const uint32
 	td.rays = r_rays;
 	td.masks = p_valid_masks;
 
-	WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &Scenario::_raycast, &td, p_tile_count, -1, true, SNAME("RaycastOcclusionCullRaycast"));
-	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
+	WorkerThreadPool::get_singleton()->run_template_group_task(this, &Scenario::_raycast, &td, p_tile_count, SNAME("RaycastOcclusionCullRaycast"));
 }
 
 ////////////////////////////////////////////////////////
@@ -515,17 +509,24 @@ void RaycastOcclusionCull::add_buffer(RID p_buffer) {
 void RaycastOcclusionCull::remove_buffer(RID p_buffer) {
 	ERR_FAIL_COND(!buffers.has(p_buffer));
 	buffers.erase(p_buffer);
+	second_eye_buffers.erase(p_buffer);
 }
 
 void RaycastOcclusionCull::buffer_set_scenario(RID p_buffer, RID p_scenario) {
 	ERR_FAIL_COND(!buffers.has(p_buffer));
 	ERR_FAIL_COND(p_scenario.is_valid() && !scenarios.has(p_scenario));
 	buffers[p_buffer].scenario_rid = p_scenario;
+	if (second_eye_buffers.has(p_buffer)) {
+		second_eye_buffers[p_buffer].scenario_rid = p_scenario;
+	}
 }
 
 void RaycastOcclusionCull::buffer_set_size(RID p_buffer, const Vector2i &p_size) {
 	ERR_FAIL_COND(!buffers.has(p_buffer));
 	buffers[p_buffer].resize(p_size);
+	if (second_eye_buffers.has(p_buffer)) {
+		second_eye_buffers[p_buffer].resize(p_size);
+	}
 }
 
 Vector2 RaycastOcclusionCull::_get_jitter(const Rect2 &p_viewport_rect, const Size2i &p_buffer_size) {
@@ -597,15 +598,31 @@ void RaycastOcclusionCull::buffer_update(RID p_buffer, const Transform3D &p_cam_
 	if (!buffers.has(p_buffer)) {
 		return;
 	}
+	_buffer_update(buffers[p_buffer], p_cam_transform, p_cam_projection, p_cam_orthogonal);
+}
 
-	RaycastHZBuffer &buffer = buffers[p_buffer];
+void RaycastOcclusionCull::buffer_update_second_eye(RID p_buffer, const Transform3D &p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal) {
+	if (!buffers.has(p_buffer)) {
+		return;
+	}
+	if (!second_eye_buffers.has(p_buffer)) {
+		second_eye_buffers[p_buffer] = RaycastHZBuffer();
+		second_eye_buffers[p_buffer].scenario_rid = buffers[p_buffer].scenario_rid;
+		second_eye_buffers[p_buffer].resize(buffers[p_buffer].get_occlusion_buffer_size());
+	}
+	_buffer_update(second_eye_buffers[p_buffer], p_cam_transform, p_cam_projection, p_cam_orthogonal);
+}
 
+void RaycastOcclusionCull::_buffer_update(RaycastHZBuffer &buffer, const Transform3D &p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal) {
 	if (buffer.is_empty() || !scenarios.has(buffer.scenario_rid)) {
 		return;
 	}
 
 	Scenario &scenario = scenarios[buffer.scenario_rid];
 	scenario.update();
+	if (scenario.instances.is_empty()) {
+		return; // Nothing to draw: buffer_get_ptr() leaves the scene's objects untested.
+	}
 
 	Rect2 vp_rect = _get_viewport_rect(p_cam_projection);
 	Vector2 bottom_left = vp_rect.position;
@@ -619,11 +636,27 @@ void RaycastOcclusionCull::buffer_update(RID p_buffer, const Transform3D &p_cam_
 	buffer.update_mips();
 }
 
+RaycastOcclusionCull::HZBuffer *RaycastOcclusionCull::_usable(RaycastHZBuffer &p_buffer) {
+	// A scene without occluders has nothing to hide its objects: they aren't tested one by one.
+	const Scenario *scenario = scenarios.getptr(p_buffer.scenario_rid);
+	if (scenario == nullptr || scenario->instances.is_empty()) {
+		return nullptr;
+	}
+	return &p_buffer;
+}
+
 RaycastOcclusionCull::HZBuffer *RaycastOcclusionCull::buffer_get_ptr(RID p_buffer) {
 	if (!buffers.has(p_buffer)) {
 		return nullptr;
 	}
-	return &buffers[p_buffer];
+	return _usable(buffers[p_buffer]);
+}
+
+RaycastOcclusionCull::HZBuffer *RaycastOcclusionCull::buffer_get_second_eye_ptr(RID p_buffer) {
+	if (!second_eye_buffers.has(p_buffer)) {
+		return nullptr;
+	}
+	return _usable(second_eye_buffers[p_buffer]);
 }
 
 RID RaycastOcclusionCull::buffer_get_debug_texture(RID p_buffer) {

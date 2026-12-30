@@ -269,6 +269,9 @@ public:
 	Vector<String> version_build_variant_stage_sources(RID p_version, int p_variant);
 	RenderingServerTypes::ShaderNativeSourceCode version_get_native_source_code(RID p_version);
 	String version_get_cache_file_relative_path(RID p_version, int p_group, const String &p_api_name);
+#ifdef TOOLS_ENABLED
+	bool is_baked_group_complete(int p_group, const PackedByteArray &p_bytes) const;
+#endif
 
 	struct DynamicBuffer {
 		static uint64_t encode(uint32_t p_set_id, uint32_t p_binding) {

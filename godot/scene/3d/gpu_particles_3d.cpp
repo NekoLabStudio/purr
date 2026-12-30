@@ -427,16 +427,21 @@ PackedStringArray GPUParticles3D::get_configuration_warnings() const {
 		if ((dp_count || skin.is_valid()) && (missing_trails || no_materials)) {
 			warnings.push_back(RTR("Trails enabled, but one or more mesh materials are either missing or not set for trails rendering."));
 		}
-		if (OS::get_singleton()->get_current_rendering_method() == "gl_compatibility" || OS::get_singleton()->get_current_rendering_method() == "dummy") {
+		if (OS::get_singleton()->get_current_rendering_method() == "dummy") {
 			warnings.push_back(RTR("Particle trails are only available when using the Forward+ or Mobile renderer."));
 		}
 	}
 
-	if (sub_emitter != NodePath() && (OS::get_singleton()->get_current_rendering_method() == "gl_compatibility" || OS::get_singleton()->get_current_rendering_method() == "dummy")) {
+	if (sub_emitter != NodePath() && OS::get_singleton()->get_current_rendering_method() == "dummy") {
 		warnings.push_back(RTR("Particle sub-emitters are only available when using the Forward+ or Mobile renderer."));
 	}
 
 	return warnings;
+}
+
+// The emitter's speed comes from where it last was, which moved with it.
+void GPUParticles3D::world_shifted(const Vector3 &p_by) {
+	previous_position += p_by;
 }
 
 void GPUParticles3D::restart(bool p_keep_seed) {

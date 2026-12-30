@@ -444,8 +444,15 @@ void ClusterBuilderRD::bake_cluster() {
 	RD::get_singleton()->buffer_clear(cluster_buffer, 0, cluster_buffer_size);
 
 	if (render_element_count > 0) {
-		// Clear render buffer.
-		RD::get_singleton()->buffer_clear(cluster_render_buffer, 0, cluster_render_buffer_size);
+		// Keep capacity for the busiest frame, but pack only this view's
+		// visible elements. Each group of 32 needs a tag word, followed
+		// by one depth word per element. Both passes use this same stride.
+		// The final, type-indexed buffer stays fixed for material shaders.
+		const uint32_t tag_words = Math::division_round_up(render_element_count, 32U);
+		const uint32_t stride_words = tag_words + render_element_count;
+		const uint32_t active_bytes = cluster_screen_size.x * cluster_screen_size.y * stride_words * sizeof(uint32_t);
+		DEV_ASSERT(active_bytes <= cluster_render_buffer_size);
+		RD::get_singleton()->buffer_clear(cluster_render_buffer, 0, active_bytes);
 
 		{ // Fill state uniform.
 
@@ -457,8 +464,8 @@ void ClusterBuilderRD::bake_cluster() {
 			state.screen_to_clusters_shift -= divisor; //screen is smaller, shift one less
 
 			state.cluster_screen_width = cluster_screen_size.x;
-			state.cluster_depth_offset = (render_element_max / 32);
-			state.cluster_data_size = state.cluster_depth_offset + render_element_max;
+			state.cluster_depth_offset = tag_words;
+			state.cluster_data_size = stride_words;
 
 			RD::get_singleton()->buffer_update(state_uniform, 0, sizeof(StateUniform), &state);
 		}
@@ -524,12 +531,12 @@ void ClusterBuilderRD::bake_cluster() {
 			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, cluster_store_uniform_set, 0);
 
 			ClusterBuilderSharedDataRD::ClusterStore::PushConstant push_constant;
-			push_constant.cluster_render_data_size = render_element_max / 32 + render_element_max;
-			push_constant.max_render_element_count_div_32 = render_element_max / 32;
+			push_constant.cluster_render_data_size = stride_words;
+			push_constant.max_render_element_count_div_32 = tag_words;
 			push_constant.cluster_screen_size[0] = cluster_screen_size.x;
 			push_constant.cluster_screen_size[1] = cluster_screen_size.y;
 
-			push_constant.render_element_count_div_32 = Math::division_round_up(render_element_count, 32U);
+			push_constant.render_element_count_div_32 = tag_words;
 			push_constant.max_cluster_element_count_div_32 = max_elements_by_type / 32;
 			push_constant.pad1 = 0;
 			push_constant.pad2 = 0;

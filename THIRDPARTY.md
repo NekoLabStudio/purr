@@ -6,6 +6,10 @@ Purr is Godot Engine plus a few patches, so almost everything in it comes from G
 
 MIT license, see [LICENSE.txt](LICENSE.txt). Godot bundles many third-party libraries in `godot/thirdparty/`. Each one, with its copyright and license, is listed in [godot/COPYRIGHT.txt](godot/COPYRIGHT.txt), and the full license texts are in the editor under Help > About > Third-party Licenses.
 
+## AMD FSR SDK
+
+[FSR SDK 2.4.0](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0) supplies five MIT-licensed headers in `godot/thirdparty/amd-fsr-sdk/`. The signed x86-64 Windows loader and upscaler binaries are distributed under [AMD's binary terms](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v2.4.0/docs/license.md). The Windows packages include `fsr-license.md` and `fsr-third-party.md`. Redistribute both with the unmodified binaries.
+
 ## Downloaded at build time
 
 Godot's own scripts download these when Purr is built. They aren't stored in this repository, but they end up in the editor and export templates.
@@ -30,7 +34,7 @@ Godot's own scripts download these when Purr is built. They aren't stored in thi
 | [Terrain3D](https://github.com/TokisanGames/Terrain3D) (Purr's terrain is based on its code, from commit 185145ce) | `modules/terrain/` | MIT, see [its license](modules/terrain/LICENSE.txt) |
 | [Kenney's Input Prompts](https://kenney.nl/assets/input-prompts) and [Input Prompts Pixel 16x](https://kenney.nl/assets/input-prompts-pixel-16) (button prompts) | `modules/controls/thirdparty/kenney_input_prompts/` | CC0, see [its license](modules/controls/thirdparty/kenney_input_prompts/License.txt) |
 
-libdatachannel and libjuice are under the Mozilla Public License 2.0, which covers those files only. Purr changes libdatachannel with one patch, [patches/0014-libdatachannel-build-with-Mbed-TLS-4.patch](patches/0014-libdatachannel-build-with-Mbed-TLS-4.patch), so their source (with Purr's changes) is available here as the license asks. Games that ship Purr's export templates should credit them and say where their source is available.
+libdatachannel and libjuice are under the Mozilla Public License 2.0, which covers those files only. The [bundled sources](modules/webrtc_native/thirdparty/libdatachannel) include Purr’s changes for Mbed TLS 4. Games that ship Purr's export templates should credit them and say where their source is available.
 
 ## The VR streamer
 

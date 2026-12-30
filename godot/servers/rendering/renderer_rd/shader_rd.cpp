@@ -34,6 +34,7 @@
 #include "core/io/compression.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/marshalls.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/string/string_builder.h"
@@ -610,6 +611,32 @@ String ShaderRD::_version_get_sha1(Version *p_version) const {
 static const char *shader_file_header = "GDSC";
 static const uint32_t cache_file_version = 4;
 
+#ifdef TOOLS_ENABLED
+bool ShaderRD::is_baked_group_complete(int p_group, const PackedByteArray &p_bytes) const {
+	// Check save_shader_cache_bytes' envelope without sending a foreign
+	// target's binary to the editor GPU. Disabled slots can be empty.
+	ERR_FAIL_COND_V(!group_to_variant_map.has(p_group), false);
+	const LocalVector<int> &variants = group_to_variant_map[p_group];
+	const uint64_t size = p_bytes.size();
+	const uint8_t *data = p_bytes.ptr();
+	if (size < 12 || memcmp(data, shader_file_header, 4) != 0 || decode_uint32(data + 4) != cache_file_version || decode_uint32(data + 8) != variants.size()) {
+		return false;
+	}
+	uint64_t offset = 12;
+	for (int variant : variants) {
+		if (offset + 4 > size) {
+			return false;
+		}
+		const uint32_t length = decode_uint32(data + offset);
+		if (length == 0 && variants_enabled[variant]) {
+			return false;
+		}
+		offset += sizeof(uint32_t) + length;
+	}
+	return offset == size;
+}
+#endif
+
 String ShaderRD::_get_cache_file_relative_path(Version *p_version, int p_group, const String &p_api_name) {
 	String sha1 = _version_get_sha1(p_version);
 	return name.path_join(group_sha256[p_group]).path_join(sha1) + "." + p_api_name + ".cache";
@@ -628,7 +655,14 @@ void ShaderRD::_load_variant_from_cache(uint32_t p_variant, CompileData p_data) 
 		return; // Variant is disabled, return.
 	}
 
-	p_data.version->variants.write[variant] = RD::get_singleton()->shader_create_from_bytecode_with_samplers(p_data.version->variant_data[variant], p_data.version->variants[variant], immutable_samplers);
+	RID shader = RD::get_singleton()->shader_create_from_bytecode_with_samplers(p_data.version->variant_data[variant], p_data.version->variants[variant], immutable_samplers);
+
+	if (shader.is_null()) {
+		p_data.version->group_loaded_from_cache.write[p_data.group] = false;
+		_compile_variant(p_variant, p_data);
+	} else {
+		p_data.version->variants.write[variant] = shader;
+	}
 }
 
 bool ShaderRD::_load_from_cache(Version *p_version, int p_group) {
@@ -687,9 +721,11 @@ bool ShaderRD::_load_from_cache(Version *p_version, int p_group) {
 	compile_data.version = p_version;
 	compile_data.group = p_group;
 
+	// Set before spawning the group task. If a cached shader fails to load, this will be set to `false`, allowing the recompiled shader to be resaved to the cache.
+	p_version->group_loaded_from_cache.write[p_group] = true;
+
 	WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &ShaderRD::_load_variant_from_cache, compile_data, variant_count, -1, true, "LoadVariantFromCache");
 	p_version->group_compilation_tasks.write[p_group] = group_task;
-	p_version->group_loaded_from_cache.write[p_group] = true;
 
 	return true;
 }

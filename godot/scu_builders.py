@@ -290,9 +290,6 @@ def generate_scu_files(max_includes_per_scu):
     process_folder(["drivers/unix"])
     process_folder(["drivers/png"])
 
-    process_folder(["drivers/gles3"])
-    process_folder(["drivers/gles3/effects"])
-    process_folder(["drivers/gles3/storage"])
 
     process_folder(["drivers/vulkan"])
 
@@ -414,7 +411,6 @@ def generate_scu_files(max_includes_per_scu):
     process_folder(["servers/rendering/renderer_rd/environment"])
     process_folder(["servers/rendering/renderer_rd/storage_rd"])
     process_folder(["servers/rendering/renderer_rd/forward_clustered"])
-    process_folder(["servers/rendering/renderer_rd/forward_mobile"])
     process_folder(["servers/xr"])
 
     # NOTE: Tests previously compiled as one large unit. We replicate this behavior in SCU builds.

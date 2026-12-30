@@ -29,6 +29,7 @@ class ReflectionProbePool : public Node3D {
 	ObjectID observer_id;
 	ObjectID template_id;
 
+	Vector<int> active; // Placed sites only, bounded by the probe budget.
 	Vector<int> waiting; // Sites wanted without a probe yet, nearest first.
 	Vector<int> stale; // Sites whose probe is to be captured again.
 	float look_in = 0.0;

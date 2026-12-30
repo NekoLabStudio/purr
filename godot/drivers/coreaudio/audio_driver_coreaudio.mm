@@ -119,6 +119,17 @@ Error AudioDriverCoreAudio::init() {
 	audio_unit = unit;
 
 #ifdef MACOS_ENABLED
+	// Disable the input bus on the playback AUHAL unit so output-only audio
+	// never touches the input side of duplex interfaces or prompts for microphone access.
+	UInt32 enable_input = 0;
+	result = AudioUnitSetProperty(audio_unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, kInputBus, &enable_input, sizeof(enable_input));
+	if (result != noErr) {
+		_release_output_unit();
+		ERR_FAIL_V(FAILED);
+	}
+#endif
+
+#ifdef MACOS_ENABLED
 	AudioObjectPropertyAddress prop;
 	prop.mSelector = kAudioHardwarePropertyDefaultOutputDevice;
 	prop.mScope = kAudioObjectPropertyScopeGlobal;

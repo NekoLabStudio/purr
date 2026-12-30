@@ -53,6 +53,7 @@ public:
 	DopplerTracking get_doppler_tracking() const;
 
 	Vector3 get_doppler_tracked_velocity() const;
+	virtual void world_shifted(const Vector3 &p_by) override;
 
 	AudioListener3D();
 	~AudioListener3D();

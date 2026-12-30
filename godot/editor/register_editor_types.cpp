@@ -321,8 +321,9 @@ void register_editor_types() {
 	ei_singleton.editor_only = true;
 	Engine::get_singleton()->add_singleton(ei_singleton);
 
-	if (RenderingServer::get_singleton()) {
-		// RenderingServer needs to exist for this to succeed.
+	// Playing a project with the editor binary also registers these types.
+	// Only the editor uses the texture inspectors and their preview shaders.
+	if (RenderingServer::get_singleton() && Engine::get_singleton()->is_editor_hint()) {
 		Texture3DEditor::init_shaders();
 		TextureLayeredEditor::init_shaders();
 		TexturePreview::init_shaders();

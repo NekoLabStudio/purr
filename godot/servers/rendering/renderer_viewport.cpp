@@ -153,18 +153,6 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_OFF;
 			}
 
-			if (scaling_3d_mode != RSE::VIEWPORT_SCALING_3D_MODE_OFF && scaling_3d_mode != RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR && scaling_3d_mode != RSE::VIEWPORT_SCALING_3D_MODE_NEAREST && OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
-				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR;
-				scaling_type = RSE::scaling_3d_mode_type(scaling_3d_mode);
-				WARN_PRINT_ONCE("MetalFX and FSR upscaling are not supported in the Compatibility renderer. Falling back to bilinear scaling.");
-			}
-
-			if ((scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL) && OS::get_singleton()->get_current_rendering_method() == "mobile") {
-				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR;
-				scaling_type = RSE::scaling_3d_mode_type(scaling_3d_mode);
-				WARN_PRINT_ONCE("MetalFX temporal and FSR upscaling are not supported in the Mobile renderer. Falling back to bilinear scaling.");
-			}
-
 			RenderingServerEnums::ViewportMSAA msaa_3d = p_viewport->msaa_3d;
 
 #ifdef RD_ENABLED
@@ -184,6 +172,13 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 			if (scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_SPATIAL && !RD::get_singleton()->has_feature(RD::SUPPORTS_METALFX_SPATIAL)) {
 				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_FSR;
 				WARN_PRINT_ONCE("MetalFX spatial upscaling is not supported by the current renderer or hardware. Falling back to FSR scaling.");
+			}
+
+			if (scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR_AUTO) {
+#if !defined(WINDOWS_ENABLED) || (!defined(_M_X64) && !defined(__x86_64__))
+				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_FSR2;
+#endif
+				msaa_3d = RSE::VIEWPORT_MSAA_DISABLED;
 			}
 
 			// If MetalFX Temporal upscaling is supported, verify limits.
@@ -230,7 +225,7 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 			if (use_taa && scaling_type == RSE::VIEWPORT_SCALING_3D_TYPE_TEMPORAL) {
 				// Temporal upscalers can't be used with TAA.
 				// Turn it off and prefer using the temporal upscaler.
-				WARN_PRINT_ONCE("FSR 2 or MetalFX Temporal is not compatible with TAA. Disabling TAA internally.");
+				WARN_PRINT_ONCE("Temporal upscaling is not compatible with TAA. Disabling TAA internally.");
 				use_taa = false;
 			}
 
@@ -252,6 +247,7 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 				case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_SPATIAL:
 				case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL:
 				case RSE::VIEWPORT_SCALING_3D_MODE_FSR:
+				case RSE::VIEWPORT_SCALING_3D_MODE_FSR_AUTO:
 				case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
 					target_width = p_viewport->size.width;
 					target_height = p_viewport->size.height;
@@ -345,11 +341,6 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
 		timestamp_vp_map[rt_id] = p_viewport->self;
 	}
 
-	if (OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
-		// This is currently needed for GLES to keep the current window being rendered to up to date
-		DisplayServer::get_singleton()->gl_window_make_current(p_viewport->viewport_to_screen);
-	}
-
 	/* Camera should always be BEFORE any other 3D */
 
 	bool can_draw_2d = !p_viewport->disable_2d && p_viewport->view_count == 1; // Stereo rendering does not support 2D, no depth data
@@ -375,10 +366,14 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
 			}
 		}
 
-		p_viewport->window_output_max_value = 1.0;
+		// An offscreen HDR texture carries scene values into another view
+		// (mirrors, camera feeds or data readback). Apply the display curve
+		// once, at the window or XR output. Zero denotes no display here.
+		const bool display_output = p_viewport->use_xr || p_viewport->viewport_to_screen != DisplayServerEnums::INVALID_WINDOW_ID;
+		p_viewport->window_output_max_value = display_output ? 1.0f : 0.0f;
 #ifdef RD_ENABLED
 		DisplayServerEnums::WindowID parent_window = _get_containing_window(p_viewport);
-		if (RD::get_singleton() && parent_window != DisplayServerEnums::INVALID_WINDOW_ID) {
+		if (display_output && RD::get_singleton() && parent_window != DisplayServerEnums::INVALID_WINDOW_ID) {
 			RenderingContextDriver *context_driver = RD::get_singleton()->get_context_driver();
 			if (context_driver->window_get_hdr_output_enabled(parent_window)) {
 				p_viewport->window_output_max_value = context_driver->window_get_output_max_linear_value(parent_window);
@@ -1041,6 +1036,7 @@ void RendererViewport::viewport_set_use_xr(RID p_viewport, bool p_use_xr) {
 	// re-configured when enabling XR in draw_viewports().
 	if (!p_use_xr) {
 		viewport->view_count = 1;
+		RSG::texture_storage->render_target_set_render_region(viewport->render_target, Rect2i());
 		_configure_3d_render_buffers(viewport);
 	}
 }
@@ -1055,18 +1051,14 @@ void RendererViewport::viewport_set_scaling_3d_mode(RID p_viewport, RSE::Viewpor
 			WARN_PRINT_ONCE_ED("FSR1 3D scaling is only available when using the Forward+ renderer.");
 			return;
 		}
-		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2) {
-			WARN_PRINT_ONCE_ED("FSR2 3D scaling is only available when using the Forward+ renderer.");
+		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || p_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR_AUTO) {
+			WARN_PRINT_ONCE_ED("Temporal FSR 3D scaling is only available when using the Forward+ renderer.");
 			return;
 		}
 		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL) {
 			WARN_PRINT_ONCE_ED("MetalFX Temporal 3D scaling is only available when using the Forward+ renderer.");
 			return;
 		}
-	}
-	if (rendering_method == "gl_compatibility" && p_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_SPATIAL) {
-		WARN_PRINT_ONCE_ED("MetalFX Spatial 3D scaling is only available when using the Forward+ or Mobile renderer.");
-		return;
 	}
 
 	if (viewport->scaling_3d_mode == p_mode) {
@@ -1275,13 +1267,32 @@ void RendererViewport::viewport_set_prev_camera_data(RID p_viewport, const Rende
 	if (viewport->prev_camera_data_frame != frame) {
 		viewport->prev_camera_data = *p_camera_data;
 		viewport->prev_camera_data_frame = frame;
+		viewport->prev_camera_shift = Vector3();
 	}
 }
 
-const RendererSceneRender::CameraData *RendererViewport::viewport_get_prev_camera_data(RID p_viewport) {
-	const Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+// After a shift of the scenario, the last frame's camera moves with it when the camera did (it's then
+// nearer where the camera is now): otherwise everything on screen would seem to have moved the whole shift.
+const RendererSceneRender::CameraData *RendererViewport::viewport_get_prev_camera_data(RID p_viewport, const Vector3 &p_camera_origin) {
+	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
 	ERR_FAIL_NULL_V(viewport, nullptr);
+	if (viewport->prev_camera_shift != Vector3()) {
+		const Vector3 was = viewport->prev_camera_data.main_transform.origin;
+		if (p_camera_origin.distance_squared_to(was + viewport->prev_camera_shift) < p_camera_origin.distance_squared_to(was)) {
+			viewport->prev_camera_data.main_transform.origin += viewport->prev_camera_shift;
+		}
+		viewport->prev_camera_shift = Vector3();
+	}
 	return &viewport->prev_camera_data;
+}
+
+void RendererViewport::scenario_shifted(RID p_scenario, const Vector3 &p_by) {
+	for (const RID &rid : viewport_owner.get_owned_list()) {
+		Viewport *viewport = viewport_owner.get_or_null(rid);
+		if (viewport->scenario == p_scenario) {
+			viewport->prev_camera_shift += p_by;
+		}
+	}
 }
 
 void RendererViewport::viewport_set_disable_2d(RID p_viewport, bool p_disable) {
@@ -1458,10 +1469,6 @@ bool RendererViewport::viewport_is_using_hdr_2d(RID p_viewport) const {
 void RendererViewport::viewport_set_screen_space_aa(RID p_viewport, RSE::ViewportScreenSpaceAA p_mode) {
 	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
 	ERR_FAIL_NULL(viewport);
-	if (OS::get_singleton()->get_current_rendering_method() == "gl_compatibility" && p_mode != RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED) {
-		WARN_PRINT_ONCE_ED("Screen-space AA is only available when using the Forward+ or Mobile renderer.");
-		return;
-	}
 
 	if (viewport->screen_space_aa == p_mode) {
 		return;

@@ -1426,6 +1426,14 @@
 				Returns whether the space is active.
 			</description>
 		</method>
+		<method name="space_shift">
+			<return type="bool" />
+			<param index="0" name="space" type="RID" />
+			<param index="1" name="by" type="Vector3" />
+			<description>
+				Moves every body, area and soft body in the space by [param by] at once, for a floating origin: a teleport, so nothing is woken or given velocity, and nothing moves relative to anything else. Returns [code]false[/code] where the physics engine can't do this (Godot Physics), and then nothing is moved. Objects' transforms change on the server only: the nodes that own them must be moved to match.
+			</description>
+		</method>
 		<method name="space_set_active">
 			<return type="void" />
 			<param index="0" name="space" type="RID" />

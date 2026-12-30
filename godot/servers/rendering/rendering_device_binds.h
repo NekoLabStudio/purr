@@ -293,10 +293,23 @@ class RDShaderSPIRV : public Resource {
 
 	Vector<uint8_t> bytecode[RD::SHADER_STAGE_MAX];
 	String compile_error[RD::SHADER_STAGE_MAX];
+	String baked_driver;
+	PackedByteArray baked_binary;
 
 public:
+	void set_baked_binary(const String &p_driver, const PackedByteArray &p_binary) {
+		baked_driver = p_driver;
+		baked_binary = p_binary;
+	}
+
+	PackedByteArray get_baked_binary(const String &p_driver) const {
+		return baked_driver == p_driver ? baked_binary : PackedByteArray();
+	}
+
 	void set_stage_bytecode(RD::ShaderStage p_stage, const Vector<uint8_t> &p_bytecode) {
 		ERR_FAIL_INDEX(p_stage, RD::SHADER_STAGE_MAX);
+		// A script can replace the imported program after loading it.
+		baked_binary.clear();
 		bytecode[p_stage] = p_bytecode;
 	}
 
@@ -329,6 +342,23 @@ public:
 	}
 
 protected:
+	Dictionary _get_bake() const {
+		Dictionary data;
+		if (!baked_binary.is_empty()) {
+			data[baked_driver] = baked_binary;
+		}
+		return data;
+	}
+
+	void _set_bake(const Dictionary &p_data) {
+		if (p_data.size() == 1) {
+			const Variant &driver = *p_data.next(nullptr);
+			set_baked_binary(driver, p_data[driver]);
+		} else {
+			set_baked_binary(String(), PackedByteArray());
+		}
+	}
+
 	static void _bind_methods() {
 		ClassDB::bind_method(D_METHOD("set_stage_bytecode", "stage", "bytecode"), &RDShaderSPIRV::set_stage_bytecode);
 		ClassDB::bind_method(D_METHOD("get_stage_bytecode", "stage"), &RDShaderSPIRV::get_stage_bytecode);
@@ -358,6 +388,11 @@ protected:
 		ADD_PROPERTYI(PropertyInfo(Variant::STRING, "compile_error_closest_hit"), "set_stage_compile_error", "get_stage_compile_error", RD::SHADER_STAGE_CLOSEST_HIT);
 		ADD_PROPERTYI(PropertyInfo(Variant::STRING, "compile_error_miss"), "set_stage_compile_error", "get_stage_compile_error", RD::SHADER_STAGE_MISS);
 		ADD_PROPERTYI(PropertyInfo(Variant::STRING, "compile_error_intersection"), "set_stage_compile_error", "get_stage_compile_error", RD::SHADER_STAGE_INTERSECTION);
+
+		// Keep after the editable stages. Loading a stage invalidates a prior bake.
+		ClassDB::bind_method(D_METHOD("_set_bake", "data"), &RDShaderSPIRV::_set_bake);
+		ClassDB::bind_method(D_METHOD("_get_bake"), &RDShaderSPIRV::_get_bake);
+		ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "_bake", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL), "_set_bake", "_get_bake");
 	}
 };
 

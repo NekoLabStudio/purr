@@ -135,6 +135,7 @@ void RenderSceneBuffersRD::cleanup() {
 		free_named_texture(E.value);
 	}
 	named_textures.clear();
+	taa_output_texture_name = StringName();
 
 	// Clear weight_buffer / blur textures.
 	for (WeightBuffers &weight_buffer : weight_buffers) {
@@ -265,10 +266,9 @@ void RenderSceneBuffersRD::ensure_mfx(RendererRD::MFXSpatialEffect *p_effect) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
 	RenderingDevice *rd = RD::get_singleton();
 
-	// Determine the output format of the render target.
+	// The output is the render target, or our own texture when it can't be written to.
 	RID dest = texture_storage->render_target_get_rd_texture(render_target);
-	RD::TextureFormat tf = rd->texture_get_format(dest);
-	RD::DataFormat output_format = tf.format;
+	RD::DataFormat output_format = upscales_into_own_texture() ? get_base_data_format() : rd->texture_get_format(dest).format;
 
 	RendererRD::MFXSpatialEffect::CreateParams params = {
 		.input_size = internal_size,
@@ -287,6 +287,25 @@ bool RenderSceneBuffersRD::has_texture(const StringName &p_context, const String
 	NTKey key(p_context, p_texture_name);
 
 	return named_textures.has(key);
+}
+
+bool RenderSceneBuffersRD::upscales_into_own_texture() {
+	const RID target = RendererRD::TextureStorage::get_singleton()->render_target_get_rd_texture(render_target);
+	return !(RD::get_singleton()->texture_get_format(target).usage_bits & RD::TEXTURE_USAGE_STORAGE_BIT);
+}
+
+RID RenderSceneBuffersRD::get_override_depth() {
+	if (render_target.is_null() || internal_size != target_size) {
+		return RID();
+	}
+	return RendererRD::TextureStorage::get_singleton()->render_target_get_override_depth(render_target);
+}
+
+RID RenderSceneBuffersRD::get_upscale_texture() {
+	if (has_texture(SNAME("Upscaler"), SNAME("destination"))) {
+		return get_texture(SNAME("Upscaler"), SNAME("destination"));
+	}
+	return create_texture(SNAME("Upscaler"), SNAME("destination"), get_base_data_format(), RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT, RD::TEXTURE_SAMPLES_1, target_size, 0, 1, true, true);
 }
 
 RID RenderSceneBuffersRD::create_texture(const StringName &p_context, const StringName &p_texture_name, const RD::DataFormat p_data_format, const uint32_t p_usage_bits, const RD::TextureSamples p_texture_samples, const Size2i p_size, const uint32_t p_layers, const uint32_t p_mipmaps, bool p_unique, bool p_discardable) {
@@ -523,7 +542,9 @@ void RenderSceneBuffersRD::allocate_blur_textures() {
 		blur_size = target_size;
 	}
 
-	uint32_t mipmaps_required = Image::get_image_required_mipmaps(blur_size.x, blur_size.y, Image::FORMAT_RGBAH);
+	// At least the full size level, and the half size texture at least a pixel with one level of its own:
+	// a viewport a pixel or two across (a picking viewport, say) needs no more, and asking for none fails.
+	const uint32_t mipmaps_required = MAX(Image::get_image_required_mipmaps(blur_size.x, blur_size.y, Image::FORMAT_RGBAH), 1);
 
 	uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
 	if (can_be_storage) {
@@ -533,7 +554,7 @@ void RenderSceneBuffersRD::allocate_blur_textures() {
 	}
 
 	create_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, get_base_data_format(), usage_bits, RD::TEXTURE_SAMPLES_1, blur_size, view_count, mipmaps_required);
-	create_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, get_base_data_format(), usage_bits, RD::TEXTURE_SAMPLES_1, Size2i(blur_size.x >> 1, blur_size.y >> 1), view_count, mipmaps_required - 1);
+	create_texture(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, get_base_data_format(), usage_bits, RD::TEXTURE_SAMPLES_1, Size2i(blur_size.x >> 1, blur_size.y >> 1).maxi(1), view_count, MAX(mipmaps_required, 2u) - 1);
 
 	// TODO redo this:
 	if (!can_be_storage) {
@@ -608,9 +629,7 @@ bool RenderSceneBuffersRD::has_depth_texture() {
 		return false;
 	}
 
-	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
-	RID depth = texture_storage->render_target_get_override_depth(render_target);
-	if (depth.is_valid()) {
+	if (get_override_depth().is_valid()) {
 		return true;
 	} else {
 		return has_texture(RB_SCOPE_BUFFERS, RB_TEX_DEPTH);
@@ -623,8 +642,7 @@ RID RenderSceneBuffersRD::get_depth_texture() {
 		return RID();
 	}
 
-	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
-	RID depth = texture_storage->render_target_get_override_depth(render_target);
+	RID depth = get_override_depth();
 	if (depth.is_valid()) {
 		return depth;
 	} else {
@@ -634,7 +652,7 @@ RID RenderSceneBuffersRD::get_depth_texture() {
 
 RID RenderSceneBuffersRD::get_depth_texture(const uint32_t p_layer) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
-	RID depth_slice = texture_storage->render_target_get_override_depth_slice(render_target, p_layer);
+	RID depth_slice = get_override_depth().is_valid() ? texture_storage->render_target_get_override_depth_slice(render_target, p_layer) : RID();
 	if (depth_slice.is_valid()) {
 		return depth_slice;
 	} else {
@@ -799,10 +817,8 @@ uint32_t RenderSceneBuffersRD::get_color_usage_bits(bool p_resolve, bool p_msaa,
 	uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RD::TEXTURE_USAGE_INPUT_ATTACHMENT_BIT;
 	if (p_msaa) {
 		usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
-	} else if (p_resolve) {
-		usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_TO_BIT | (p_storage ? RD::TEXTURE_USAGE_STORAGE_BIT : 0);
 	} else {
-		usage_bits |= (p_storage ? RD::TEXTURE_USAGE_STORAGE_BIT : 0);
+		usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT | (p_storage ? RD::TEXTURE_USAGE_STORAGE_BIT : 0);
 	}
 
 	return usage_bits;

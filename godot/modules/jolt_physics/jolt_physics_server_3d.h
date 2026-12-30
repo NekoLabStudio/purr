@@ -151,6 +151,7 @@ public:
 	virtual RID space_create() override;
 
 	virtual void space_set_active(RID p_space, bool p_active) override;
+	virtual bool space_shift(RID p_space, const Vector3 &p_by) override;
 	virtual bool space_is_active(RID p_space) const override;
 
 	virtual void space_set_param(RID p_space, PS3DE::SpaceParameter p_param, real_t p_value) override;

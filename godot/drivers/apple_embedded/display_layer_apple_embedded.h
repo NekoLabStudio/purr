@@ -30,7 +30,7 @@
 
 #pragma once
 
-#import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/QuartzCore.h>
 
 @protocol GDTDisplayLayer <NSObject>
 
@@ -39,4 +39,18 @@
 - (void)initializeDisplayLayer;
 - (void)layoutDisplayLayer;
 
+@end
+
+// The iOS Simulator only gained Metal support in iOS 13; older iOS SDKs have no
+// CAMetalLayer there. tvOS and visionOS are unaffected.
+#if defined(IOS_ENABLED) && defined(TARGET_OS_SIMULATOR) && TARGET_OS_SIMULATOR
+#if defined(__IPHONE_13_0)
+API_AVAILABLE(ios(13.0))
+@interface GDTMetalLayer : CAMetalLayer <GDTDisplayLayer>
+#else
+@interface GDTMetalLayer : CALayer <GDTDisplayLayer>
+#endif
+#else
+@interface GDTMetalLayer : CAMetalLayer <GDTDisplayLayer>
+#endif
 @end

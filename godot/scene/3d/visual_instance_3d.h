@@ -41,6 +41,13 @@ class VisualInstance3D : public Node3D {
 
 	RID base;
 	RID instance;
+
+	// The transform last sent to the renderer, and the world's rendering shift then: after a shift
+	// (World3D::shift()) the renderer has already moved it, so it isn't sent again.
+	Transform3D sent_transform;
+	Vector3 sent_shift;
+	bool transform_sent = false;
+	void _set_server_transform(const Transform3D &p_transform);
 	uint32_t layers = 1;
 	float sorting_offset = 0.0;
 	bool sorting_use_aabb_center = true;
@@ -56,6 +63,10 @@ protected:
 
 	GDVIRTUAL0RC(AABB, _get_aabb)
 public:
+	// Sends the instance's transform as it is now: for a node the world shifted on the server while
+	// it stayed where it was (outside what moved, or top-level).
+	void update_server_transform();
+
 	static constexpr AncestralClass static_ancestral_class = AncestralClass::VISUAL_INSTANCE_3D;
 
 	enum GetFacesFlags {
@@ -122,6 +133,7 @@ public:
 
 private:
 	ShadowCastingSetting shadow_casting_setting = SHADOW_CASTING_SETTING_ON;
+	float shadow_max_distance = 0.0f;
 	Ref<Material> material_override;
 	Ref<Material> material_overlay;
 
@@ -159,6 +171,9 @@ protected:
 public:
 	void set_cast_shadows_setting(ShadowCastingSetting p_shadow_casting_setting);
 	ShadowCastingSetting get_cast_shadows_setting() const;
+
+	void set_shadow_max_distance(float p_distance);
+	float get_shadow_max_distance() const;
 
 	void set_transparency(float p_transparency);
 	float get_transparency() const;

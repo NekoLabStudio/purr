@@ -503,10 +503,6 @@ def configure(env: "SConsEnvironment"):
                 print_error("Wayland cursor library not found. Aborting.")
                 sys.exit(255)
             env.ParseConfig("pkg-config wayland-cursor --cflags --libs")
-            if subprocess.run(["pkg-config", "--exists", "wayland-egl"], capture_output=True).returncode != 0:
-                print_error("Wayland EGL library not found. Aborting.")
-                sys.exit(255)
-            env.ParseConfig("pkg-config wayland-egl --cflags --libs")
         else:
             env.Prepend(CPPPATH=["#thirdparty/linuxbsd_headers/wayland/"])
             if env["libdecor"]:
@@ -553,9 +549,6 @@ def configure(env: "SConsEnvironment"):
         if not env["builtin_glslang"]:
             # No pkgconfig file so far, hardcode expected lib name.
             env.Append(LIBS=["glslang", "SPIRV", "glslang-default-resource-limits"])
-
-    if env["opengl3"]:
-        env.Append(CPPDEFINES=["GLES3_ENABLED"])
 
     env.Append(LIBS=["pthread"])
 

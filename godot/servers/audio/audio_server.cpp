@@ -1484,6 +1484,15 @@ void AudioServer::finish() {
 		AudioDriverManager::get_driver(i)->finish();
 	}
 
+	// No more mix callbacks can retire paused or fading streams once the
+	// drivers have stopped. Schedule their normal main-thread destruction
+	// while the server and its buses still exist. The destructor performs
+	// the second cleanup pass for bus details retired on the last frame.
+	for (AudioStreamPlaybackListNode *playback : playback_list) {
+		_delete_stream_playback_list_node(playback);
+	}
+	_cleanup_lists();
+
 	for (int i = 0; i < buses.size(); i++) {
 		memdelete(buses[i]);
 	}
@@ -1648,6 +1657,9 @@ void AudioServer::set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout) {
 	unlock();
 
 	// Samples bus sync.
+
+	// Like adding, removing or moving a bus, a whole new layout is announced.
+	emit_signal(SNAME("bus_layout_changed"));
 }
 
 Ref<AudioBusLayout> AudioServer::generate_bus_layout() const {

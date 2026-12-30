@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/templates/hash_map.h"
+#include "core/os/rw_lock.h"
 #include "core/templates/paged_allocator.h"
 #include "core/templates/rb_map.h"
 #include "drivers/vulkan/rendering_context_driver_vulkan.h"
@@ -166,6 +167,7 @@ class RenderingDeviceDriverVulkan : public RenderingDeviceDriver {
 	bool ray_query_support = false;
 	RaytracingCapabilities raytracing_capabilities;
 	bool pipeline_cache_control_support = false;
+	bool session_only_pipeline_cache = false;
 	bool device_fault_support = false;
 	bool framebuffer_depth_resolve = false;
 #if defined(VK_TRACK_DEVICE_MEMORY)
@@ -415,6 +417,7 @@ private:
 
 public:
 	virtual CommandBufferID command_buffer_create(CommandPoolID p_cmd_pool) override final;
+	virtual void *command_buffer_for_external_compute(CommandBufferID p_cmd_buffer) override final;
 	virtual bool command_buffer_begin(CommandBufferID p_cmd_buffer) override final;
 	virtual bool command_buffer_begin_secondary(CommandBufferID p_cmd_buffer, RenderPassID p_render_pass, uint32_t p_subpass, FramebufferID p_framebuffer) override final;
 	virtual void command_buffer_end(CommandBufferID p_cmd_buffer) override final;
@@ -596,6 +599,9 @@ private:
 	};
 
 	struct PipelineCache {
+		// Compilers may run concurrently. Only the two calls that take
+		// a consistent cache snapshot need exclusive access.
+		RWLock snapshot_lock;
 		String file_path;
 		size_t current_size = 0;
 		Vector<uint8_t> buffer; // Header then data.

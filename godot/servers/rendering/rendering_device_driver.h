@@ -921,6 +921,7 @@ public:
 		API_TRAIT_SHADER_GROUP_HANDLE_SIZE,
 		API_TRAIT_SHADER_GROUP_BASE_ALIGNMENT,
 		API_TRAIT_SHADER_GROUP_HANDLE_ALIGNMENT,
+		API_TRAIT_SESSION_ONLY_PIPELINE_CACHE,
 	};
 
 	enum ShaderChangeInvalidation {
@@ -947,6 +948,8 @@ public:
 
 	virtual void set_object_name(ObjectType p_type, ID p_driver_id, const String &p_name) = 0;
 	virtual uint64_t get_resource_native_handle(DriverResource p_type, ID p_driver_id) = 0;
+	// For native rendering callbacks. Invalidate any driver-side cached bindings.
+	virtual void *command_buffer_for_external_compute(CommandBufferID p_cmd_buffer) { return nullptr; }
 	virtual uint64_t get_total_memory_used() = 0;
 	virtual uint64_t get_lazily_memory_used() = 0;
 	virtual uint64_t limit_get(Limit p_limit) = 0;

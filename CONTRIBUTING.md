@@ -17,34 +17,22 @@ Add new guides to `docs_nav_groups()` in `docs-site/build.py`. Put class descrip
 
 | Path | What it is |
 |---|---|
-| `godot/` | The source of one Godot release, exactly as published. It's never edited by hand. |
-| `modules/` | Engine modules built into Purr: Purr's own, and untouched copies of third-party ones such as GodotSteam. |
-| `UPSTREAM.txt` | Which release each untouched copy is, with its commit and the source archive's checksum. |
-| `patches/` | Purr's changes to Godot and the third-party modules, applied in order at build time. |
+| `godot/` | Editable engine sources, including the renderer. |
+| `modules/` | Built-in services and third-party integrations. |
+| `UPSTREAM.txt` | Import bases, source URLs and checksums. |
 | `samples/` | A small project for each module. |
 | `docs/` | The documentation, published by `docs-site/build.py`. Upgrade notes are in `docs/upgrading/`. |
 | `build/purr.py` | The build options every Purr build uses. |
 | `branding/` | Purr's logo, splash screen and icons. |
 | `VERSION.txt` | Purr's version. |
 
-Builds apply the patches with `git apply patches/*.patch` and copy the branding over Godot's. `build.sh` takes them off again when it finishes, so `godot/` always matches the release.
+## Editing Purr and integrating upstream changes
 
-## Changing a patch
+Build the checked-out sources directly. The engine includes the ordered changes from the former patch series. Use the pristine source archive recorded in `UPSTREAM.txt` as the common base. Keep branding in sync with the source resources. Do not apply the old series again.
 
-1. Start on your feature branch with a clean working tree. Record the output of `git rev-parse HEAD` as `<base>`, then run `git switch -c work`.
-2. `git am --3way patches/*.patch` (each patch becomes a commit)
-3. Edit, add or reorder commits on `work`.
-4. Delete the files in `patches/`, then run `git format-patch --zero-commit -N <base>..HEAD -o patches/`.
-5. Switch back to your feature branch. Commit only the regenerated `patches/` directory. Check that the patches apply in order before deleting the work branch.
+For a targeted fix, inspect the upstream change and its dependencies, prefix the paths with `godot/` and apply the reviewed diff on an integration branch with `git apply --3way --directory=godot`. Record the upstream revision and tests in the change description.
 
-Keep one change per patch. Explain why the patch is needed and link the upstream issue or pull request where available.
-
-## Moving to a new Godot release
-
-1. Download the release's source archive from Godot's GitHub releases. Pre-releases are published in [godotengine/godot-builds](https://github.com/godotengine/godot-builds/releases).
-2. Replace the contents of `godot/` with it, update `UPSTREAM.txt`, and commit both as one commit named after the release, like "Godot 4.8".
-3. Reapply the patches on a `work` branch, fix any conflicts, drop patches upstream has made unnecessary, and regenerate them.
-4. Build and test.
+For a release, verify the old and new source archives against their SHA-256 values, then run `python3 support/upstream-delta.py --for-repo . OLD NEW > ../upgrade.diff` with the two extracted directories. This stores the upstream objects in the repository for three-way application. It leaves the working tree, index and refs alone. Review the change list and apply it on a clean integration branch with `git apply --3way --directory=godot ../upgrade.diff`. Resolve conflicts in source. Review additions to removed subsystems separately. Update the import record only after checking an editor, templates, a 2D scene, a lit scene and both eyes on supported hardware. Keep the previous working release available throughout.
 
 ## Releasing
 

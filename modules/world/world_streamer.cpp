@@ -86,7 +86,7 @@ void WorldStreamer::add_cell(const String &p_name, const Rect2 &p_area, const St
 	cell.name = p_name;
 	cell.area = p_area.abs();
 	cell.detail.scene = p_scene;
-	cell.far.scene = p_far_scene;
+	cell.distant.scene = p_far_scene;
 	cells.insert(p_name, cell);
 	const float side = MAX(cell.area.size.x, cell.area.size.y);
 	if (side > grid_size) {
@@ -107,19 +107,19 @@ void WorldStreamer::add_cell(const String &p_name, const Rect2 &p_area, const St
 void WorldStreamer::remove_cell(const String &p_name) {
 	Cell *cell = cells.getptr(p_name);
 	ERR_FAIL_NULL_MSG(cell, vformat("WorldStreamer has no cell called \"%s\".", p_name));
-	for (bool far : { false, true }) {
-		Part &part = _part(*cell, far);
+	for (bool distant : { false, true }) {
+		Part &part = _part(*cell, distant);
 		if (part.state == LOADING) {
 			ResourceLoader::load_threaded_get(part.scene); // Taken and dropped: the loader keeps it otherwise.
-			part.state = OUT;
+			part.state = UNLOADED;
 		} else if (part.state == BUILDING) {
 			_settle_build(part);
 			memdelete(part.build->result);
 			memdelete(part.build);
 			part.build = nullptr;
-			part.state = OUT;
+			part.state = UNLOADED;
 		}
-		_unload(*cell, far);
+		_unload(*cell, distant);
 	}
 	const Vector2 middle = cell->area.get_center();
 	const Vector2i square(Math::floor(middle.x / grid_size), Math::floor(middle.y / grid_size));
@@ -160,7 +160,7 @@ PackedStringArray WorldStreamer::get_cells() const {
 
 bool WorldStreamer::is_cell_loaded(const String &p_name) const {
 	const Cell *cell = cells.getptr(p_name);
-	return cell != nullptr && cell->detail.state == IN;
+	return cell != nullptr && cell->detail.state == LOADED;
 }
 
 Node3D *WorldStreamer::get_cell_node(const String &p_name) const {
@@ -196,23 +196,23 @@ void WorldStreamer::_check() {
 	int loading = 0;
 	for (const KeyValue<String, Cell> &each : cells) {
 		loading += int(each.value.detail.state == LOADING || each.value.detail.state == BUILDING);
-		loading += int(each.value.far.state == LOADING || each.value.far.state == BUILDING);
+		loading += int(each.value.distant.state == LOADING || each.value.distant.state == BUILDING);
 	}
 	// What's gone too far goes; what's near comes, nearest first, a few loading at a time.
 	for (KeyValue<String, Cell> &each : cells) {
 		Cell &cell = each.value;
-		const float distance = (cell.detail.state == JOINING || cell.detail.state == IN || cell.far.state == JOINING || cell.far.state == IN) ? _distance(cell, eye) : 0.0;
-		if ((cell.detail.state == JOINING || cell.detail.state == IN) && distance > unload_radius) {
+		const float distance = (cell.detail.state == JOINING || cell.detail.state == LOADED || cell.distant.state == JOINING || cell.distant.state == LOADED) ? _distance(cell, eye) : 0.0;
+		if ((cell.detail.state == JOINING || cell.detail.state == LOADED) && distance > unload_radius) {
 			_unload(cell, false);
 		}
-		if ((cell.far.state == JOINING || cell.far.state == IN) && distance > MAX(far_unload_radius, far_radius)) {
+		if ((cell.distant.state == JOINING || cell.distant.state == LOADED) && distance > MAX(far_unload_radius, far_radius)) {
 			_unload(cell, true);
 		}
 	}
 	waiting_count = 0;
 	for (const String &name : _near(eye, load_radius)) {
 		Cell &cell = cells[name];
-		if (cell.detail.state == OUT && !cell.detail.scene.is_empty()) {
+		if (cell.detail.state == UNLOADED && !cell.detail.scene.is_empty()) {
 			if (loading < loading_at_once) {
 				_request(cell, false);
 				loading += int(threaded);
@@ -224,7 +224,7 @@ void WorldStreamer::_check() {
 	if (far_radius > 0.0) {
 		for (const String &name : _near(eye, far_radius)) {
 			Cell &cell = cells[name];
-			if (cell.far.state == OUT && !cell.far.scene.is_empty() && cell.detail.state != IN) {
+			if (cell.distant.state == UNLOADED && !cell.distant.scene.is_empty() && cell.detail.state != LOADED) {
 				if (loading < loading_at_once) {
 					_request(cell, true);
 					loading += int(threaded);
@@ -259,7 +259,7 @@ void WorldStreamer::_build_task(void *p_build) {
 void WorldStreamer::_run_build(Build *p_build) {
 	p_build->result = p_build->scene.is_valid() ? p_build->scene->instantiate() : nullptr;
 	if (p_build->result != nullptr && p_build->prepare.is_valid()) {
-		p_build->prepare.call(p_build->name, p_build->result, p_build->far);
+		p_build->prepare.call(p_build->name, p_build->result, p_build->distant);
 	}
 }
 
@@ -274,12 +274,12 @@ void WorldStreamer::_settle_build(Part &p_part) {
 // Takes a part a step on (from the frame), or all the way into the world at once (p_now).
 void WorldStreamer::_advance(Cell &p_cell, bool p_far, bool p_now) {
 	Part &part = _part(p_cell, p_far);
-	if (part.scene.is_empty() && part.state == OUT) {
+	if (part.scene.is_empty() && part.state == UNLOADED) {
 		return;
 	}
-	if (part.state == OUT || part.state == LOADING) {
+	if (part.state == UNLOADED || part.state == LOADING) {
 		Ref<PackedScene> scene;
-		if (part.state == OUT) {
+		if (part.state == UNLOADED) {
 			if (!p_now) {
 				return;
 			}
@@ -294,14 +294,14 @@ void WorldStreamer::_advance(Cell &p_cell, bool p_far, bool p_now) {
 		if (scene.is_null()) {
 			ERR_PRINT(vformat("WorldStreamer couldn't load cell \"%s\" from %s.", p_cell.name, part.scene));
 			part.scene = String();
-			part.state = OUT;
+			part.state = UNLOADED;
 			return;
 		}
 		part.build = memnew(Build);
 		part.build->scene = scene;
 		part.build->prepare = prepare;
 		part.build->name = p_cell.name;
-		part.build->far = p_far;
+		part.build->distant = p_far;
 		part.state = BUILDING;
 		if (p_now || !threaded) {
 			_run_build(part.build);
@@ -318,7 +318,7 @@ void WorldStreamer::_advance(Cell &p_cell, bool p_far, bool p_now) {
 		Node *result = part.build->result;
 		memdelete(part.build);
 		part.build = nullptr;
-		part.state = OUT;
+		part.state = UNLOADED;
 		if (result == nullptr) {
 			part.scene = String();
 			return;
@@ -374,9 +374,9 @@ void WorldStreamer::_join(double p_budget_usec) {
 	while (!joining.is_empty() && (first || OS::get_singleton()->get_ticks_usec() - started < p_budget_usec)) {
 		first = false;
 		const String key = joining[0];
-		const bool far = key.ends_with(FAR_KEY);
-		Cell *cell = cells.getptr(far ? key.trim_suffix(FAR_KEY) : key);
-		Part *part = cell != nullptr ? &_part(*cell, far) : nullptr;
+		const bool distant = key.ends_with(FAR_KEY);
+		Cell *cell = cells.getptr(distant ? key.trim_suffix(FAR_KEY) : key);
+		Part *part = cell != nullptr ? &_part(*cell, distant) : nullptr;
 		Node *root = part != nullptr ? ObjectDB::get_instance<Node>(part->node) : nullptr;
 		if (part == nullptr || part->state != JOINING || root == nullptr) {
 			joining.remove_at(0);
@@ -389,7 +389,7 @@ void WorldStreamer::_join(double p_budget_usec) {
 		}
 		if (part->waiting.is_empty()) {
 			joining.remove_at(0);
-			_finish_joining(*cell, far);
+			_finish_joining(*cell, distant);
 		}
 	}
 }
@@ -397,10 +397,10 @@ void WorldStreamer::_join(double p_budget_usec) {
 // All of it in: a far view shows only where its cell's detail isn't.
 void WorldStreamer::_finish_joining(Cell &p_cell, bool p_far) {
 	Part &part = _part(p_cell, p_far);
-	part.state = IN;
-	Node3D *far = ObjectDB::get_instance<Node3D>(p_cell.far.node);
-	if (far != nullptr && p_cell.far.state == IN) {
-		far->set_visible(p_cell.detail.state != IN);
+	part.state = LOADED;
+	Node3D *distant = ObjectDB::get_instance<Node3D>(p_cell.distant.node);
+	if (distant != nullptr && p_cell.distant.state == LOADED) {
+		distant->set_visible(p_cell.detail.state != LOADED);
 	}
 	emit_signal(SNAME("cell_loaded"), p_cell.name, ObjectDB::get_instance<Node>(part.node), p_far);
 }
@@ -408,7 +408,7 @@ void WorldStreamer::_finish_joining(Cell &p_cell, bool p_far) {
 // Out of the world: hidden at once, freed a few nodes a frame.
 void WorldStreamer::_unload(Cell &p_cell, bool p_far) {
 	Part &part = _part(p_cell, p_far);
-	if (part.state != JOINING && part.state != IN) {
+	if (part.state != JOINING && part.state != LOADED) {
 		return;
 	}
 	Node *root = ObjectDB::get_instance<Node>(part.node);
@@ -428,11 +428,11 @@ void WorldStreamer::_unload(Cell &p_cell, bool p_far) {
 		leaving.push_back(part.node);
 	}
 	part.node = ObjectID();
-	part.state = OUT;
+	part.state = UNLOADED;
 	// The detail gone, its far view shows again.
-	Node3D *far = ObjectDB::get_instance<Node3D>(p_cell.far.node);
-	if (!p_far && far != nullptr && p_cell.far.state == IN) {
-		far->set_visible(true);
+	Node3D *distant = ObjectDB::get_instance<Node3D>(p_cell.distant.node);
+	if (!p_far && distant != nullptr && p_cell.distant.state == LOADED) {
+		distant->set_visible(true);
 	}
 }
 
@@ -468,10 +468,10 @@ void WorldStreamer::_frame(double p_delta) {
 		_check();
 	}
 	for (KeyValue<String, Cell> &each : cells) {
-		for (bool far : { false, true }) {
-			const State state = _part(each.value, far).state;
+		for (bool distant : { false, true }) {
+			const State state = _part(each.value, distant).state;
 			if (state == LOADING || state == BUILDING) {
-				_advance(each.value, far, false);
+				_advance(each.value, distant, false);
 			}
 		}
 	}

@@ -30,6 +30,9 @@
 
 #include "compressed_texture.h"
 
+#include "core/config/engine.h"
+#include "core/config/project_settings.h"
+
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
@@ -90,6 +93,18 @@ Error CompressedTexture2D::_load_data(const String &p_path, int &r_width, int &r
 
 	if (image.is_null() || image->is_empty()) {
 		return ERR_CANT_OPEN;
+	}
+
+	// For less video memory, a game can leave out the largest levels of detail of the textures that
+	// have smaller ones (those used in 3D), down to 256 pixels across. The editor always has them all.
+	if (!Engine::get_singleton()->is_editor_hint() && image->has_mipmaps()) {
+		int skip = GLOBAL_GET_CACHED(int, "rendering/textures/quality/skip_mipmaps");
+		while (skip > 0 && image->get_mipmap_count() > 1 && MIN(image->get_width(), image->get_height()) / 2 >= 256) {
+			const int64_t offset = image->get_mipmap_offset(1);
+			const Vector<uint8_t> data = image->get_data();
+			image = Image::create_from_data(MAX(image->get_width() / 2, 1), MAX(image->get_height() / 2, 1), true, image->get_format(), data.slice(offset));
+			skip--;
+		}
 	}
 
 	return OK;

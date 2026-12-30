@@ -32,7 +32,7 @@ class Scatter3D : public MultiMeshInstance3D {
 
 	Ref<Impostor> impostor;
 	float impostor_distance = 60.0;
-	MultiMeshInstance3D *far = nullptr; // The impostors past impostor_distance.
+	MultiMeshInstance3D *impostor_mesh = nullptr; // The impostors past impostor_distance.
 
 	MultiMeshBody3D *body = nullptr;
 	bool scatter_queued = false;

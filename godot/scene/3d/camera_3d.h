@@ -206,6 +206,7 @@ public:
 	DopplerTracking get_doppler_tracking() const;
 
 	Vector3 get_doppler_tracked_velocity() const;
+	virtual void world_shifted(const Vector3 &p_by) override;
 
 #ifndef PHYSICS_3D_DISABLED
 	RID get_pyramid_shape_rid();

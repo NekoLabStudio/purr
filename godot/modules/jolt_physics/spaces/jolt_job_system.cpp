@@ -107,7 +107,7 @@ void JoltJobSystem::Job::queue() {
 }
 
 int JoltJobSystem::GetMaxConcurrency() const {
-	return thread_count;
+	return inline_step ? 1 : thread_count;
 }
 
 JPH::JobHandle JoltJobSystem::CreateJob(const char *p_name, JPH::ColorArg p_color, const JPH::JobSystem::JobFunction &p_job_function, JPH::uint32 p_dependency_count) {
@@ -118,6 +118,7 @@ JPH::JobHandle JoltJobSystem::CreateJob(const char *p_name, JPH::ColorArg p_colo
 
 		if (job_index != JPH::FixedSizeFreeList<Job>::cInvalidObjectIndex) {
 			job = &jobs.Get(job_index);
+			live_jobs.fetch_add(1, std::memory_order_relaxed);
 			break;
 		}
 
@@ -139,7 +140,13 @@ JPH::JobHandle JoltJobSystem::CreateJob(const char *p_name, JPH::ColorArg p_colo
 }
 
 void JoltJobSystem::QueueJob(JPH::JobSystem::Job *p_job) {
-	static_cast<Job *>(p_job)->queue();
+	if (inline_step) {
+		// Same contract as JPH::JobSystemSingleThreaded. QueueJob's caller
+		// holds a reference and the dependency count has reached zero.
+		p_job->Execute();
+	} else {
+		static_cast<Job *>(p_job)->queue();
+	}
 }
 
 void JoltJobSystem::QueueJobs(JPH::JobSystem::Job **p_jobs, JPH::uint p_job_count) {
@@ -153,8 +160,13 @@ void JoltJobSystem::FreeJob(JPH::JobSystem::Job *p_job) {
 }
 
 void JoltJobSystem::_reclaim_jobs() {
+	int reclaimed = 0;
 	while (Job *job = Job::pop_completed()) {
 		jobs.DestructObject(job);
+		++reclaimed;
+	}
+	if (reclaimed) {
+		live_jobs.fetch_sub(reclaimed, std::memory_order_relaxed);
 	}
 }
 
@@ -164,8 +176,21 @@ JoltJobSystem::JoltJobSystem() :
 	jobs.Init(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsJobs);
 }
 
+JoltJobSystem::~JoltJobSystem() {
+	// Main drains the worker pool before shutting down physics. Collect
+	// any callbacks that finished after the last space's post_step().
+	_reclaim_jobs();
+	DEV_ASSERT(live_jobs.load(std::memory_order_relaxed) == 0);
+}
+
 void JoltJobSystem::pre_step() {
-	// Nothing to do.
+	// A barrier may complete entirely on the stepping thread while e.g.
+	// shader compilation occupies every worker. Each queued callback still
+	// owns a job slot until it runs. Don't add another step of callbacks if
+	// more than one per worker remains from previous, finished steps.
+	// Decide before Update so Jolt sees a consistent concurrency throughout.
+	_reclaim_jobs();
+	inline_step = live_jobs.load(std::memory_order_relaxed) > thread_count;
 }
 
 void JoltJobSystem::post_step() {

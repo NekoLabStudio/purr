@@ -7,7 +7,6 @@ run/main_scene="res://main.tscn"
 
 [rendering]
 
-renderer/rendering_method="forward_plus"
 
 [xr]
 

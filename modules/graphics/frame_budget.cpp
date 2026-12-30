@@ -10,6 +10,12 @@
 #include "scene/main/window.h"
 #include "scene/scene_string_names.h"
 #include "servers/display/display_server.h"
+#include "servers/rendering/render_target_warmup.h"
+
+#ifdef SCREEN_EFFECTS_ENABLED
+#include "servers/rendering/renderer_rd/renderer_canvas_render_rd.h"
+#include "servers/rendering/rendering_server.h"
+#endif
 
 FrameBudget *FrameBudget::singleton = nullptr;
 
@@ -160,6 +166,24 @@ float FrameBudget::get_long_frame_ms() const {
 	return long_frame_ms;
 }
 
+void FrameBudget::prepare_canvas_rect(RID p_target, RID p_material) {
+#ifdef SCREEN_EFFECTS_ENABLED
+	RS::get_singleton()->call_on_render_thread(callable_mp_static(&RendererCanvasRenderRD::prepare_canvas_rect).bind(p_target, p_material));
+#endif
+}
+
+void FrameBudget::set_target_warming(RID p_target, bool p_enabled) {
+	RenderTargetWarmup::set_warming(p_target, p_enabled);
+}
+
+uint32_t FrameBudget::get_pending_pipelines() const {
+	return RenderTargetWarmup::get_pending();
+}
+
+uint64_t FrameBudget::get_warmup_misses() const {
+	return RenderTargetWarmup::get_misses();
+}
+
 void FrameBudget::set_screen_hidden(bool p_hidden) {
 	screen_hidden = p_hidden;
 }
@@ -169,6 +193,10 @@ bool FrameBudget::is_screen_hidden() const {
 }
 
 void FrameBudget::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("prepare_canvas_rect", "render_target", "material"), &FrameBudget::prepare_canvas_rect);
+	ClassDB::bind_method(D_METHOD("set_target_warming", "render_target", "enabled"), &FrameBudget::set_target_warming);
+	ClassDB::bind_method(D_METHOD("get_pending_pipelines"), &FrameBudget::get_pending_pipelines);
+	ClassDB::bind_method(D_METHOD("get_warmup_misses"), &FrameBudget::get_warmup_misses);
 	ClassDB::bind_method(D_METHOD("measure", "what", "since_usec"), &FrameBudget::measure);
 	ClassDB::bind_method(D_METHOD("spread", "what", "step", "budget_ms"), &FrameBudget::spread, DEFVAL(2.0));
 	ClassDB::bind_method(D_METHOD("get_spread_count"), &FrameBudget::get_spread_count);

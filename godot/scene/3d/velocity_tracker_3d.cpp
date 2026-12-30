@@ -104,6 +104,12 @@ Vector3 VelocityTracker3D::get_tracked_linear_velocity() const {
 	return linear_velocity;
 }
 
+void VelocityTracker3D::shift(const Vector3 &p_by) {
+	for (int i = 0; i < position_history_len; i++) {
+		position_history.write[i].position += p_by;
+	}
+}
+
 void VelocityTracker3D::reset(const Vector3 &p_new_pos) {
 	PositionHistory ph;
 	ph.position = p_new_pos;

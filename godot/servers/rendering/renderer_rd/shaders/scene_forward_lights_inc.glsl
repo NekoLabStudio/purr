@@ -129,11 +129,7 @@ void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is
 			scene_data_block.data.view_matrix[2],
 			vec4(0.0, 0.0, 0.0, 1.0)));
 
-#ifdef USING_MOBILE_RENDERER
-	uint instance_index = draw_call.instance_index;
-#else
 	uint instance_index = instance_index_interp;
-#endif
 
 	mat4 read_model_matrix = transpose(mat4(instances.data[instance_index].transform[0],
 			instances.data[instance_index].transform[1],
@@ -244,7 +240,16 @@ void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is
 			diffuse_light += light_color * diffuse_brdf_NL * attenuation * cc_attenuation;
 
 #if defined(LIGHT_BACKLIGHT_USED)
+#ifdef THIN_BACKLIGHT_SCATTERING
+			// A broad forward lobe. The positive cosine to the fourth
+			// power averages 1/10 on the sphere. Keep the shadow term.
+			half forward_cos = max(half(0.0), -dot(V, L));
+			half forward_sq = forward_cos * forward_cos;
+			half phase = half(0.86) + half(1.4) * forward_sq * forward_sq;
+			diffuse_light += light_color * max(hvec3(0.0), hvec3(1.0 / M_PI) - diffuse_brdf_NL) * backlight * attenuation * phase;
+#else
 			diffuse_light += light_color * (hvec3(1.0 / M_PI) - diffuse_brdf_NL) * backlight * attenuation;
+#endif
 #endif
 		}
 
@@ -412,6 +417,12 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
 	float blocker_count = 0.0;
 	float blocker_average = 0.0;
 
+	// Purr: never narrower than a couple of the map's texels. A penumbra shrinks to
+	// nothing close to what casts it, and under a texel wide its edge was the texels'
+	// own staircase: every shadow inside a vehicle's cab, a hand's width from its caster.
+	const vec2 softest = scene_data_block.data.directional_shadow_pixel_size * 2.25;
+	tex_scale = max(tex_scale, softest);
+
 	mat2 disk_rotation;
 	{
 		float r = quick_hash(gl_FragCoord.xy + vec2(taa_frame_count * 5.588238)) * 2.0 * M_PI;
@@ -434,7 +445,7 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
 		//blockers found, do soft shadow
 		blocker_average /= blocker_count;
 		float penumbra = (-pssm_coord.z + blocker_average) / (1.0 - blocker_average);
-		tex_scale *= penumbra;
+		tex_scale = max(tex_scale * penumbra, softest);
 
 		float s = 0.0;
 
@@ -1160,11 +1171,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 			scene_data_block.data.view_matrix[2],
 			vec4(0.0, 0.0, 0.0, 1.0)));
 
-#ifdef USING_MOBILE_RENDERER
-	uint instance_index = draw_call.instance_index;
-#else
 	uint instance_index = instance_index_interp;
-#endif
 
 	mat4 read_model_matrix = transpose(mat4(instances.data[instance_index].transform[0],
 			instances.data[instance_index].transform[1],
@@ -1316,6 +1323,12 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 #ifdef LIGHT_CLEARCOAT_USED
 		hvec3 cc_ref_vec, half cc_roughness, inout hvec4 cc_reflection_accum,
 #endif
+#ifdef LOCAL_DIFFUSE_BLENDING
+		inout vec4 local_diffuse, inout float local_coverage,
+#ifdef LIGHT_BACKLIGHT_USED
+		vec3 sheet_transmission,
+#endif
+#endif
 		inout hvec4 ambient_accum, inout hvec4 reflection_accum) {
 	vec3 box_extents = reflections.data[ref_index].box_extents;
 	vec3 local_pos = (reflections.data[ref_index].local_matrix * vec4(vertex, 1.0)).xyz;
@@ -1414,6 +1427,23 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 			vec2 ambient_uv = vec3_to_oct_with_border(local_amb_vec, border_size);
 			ambient_out.rgb = hvec3(textureLod(sampler2DArray(reflection_atlas, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(ambient_uv, reflections.data[ref_index].index), roughness_lod).rgb);
 			ambient_out.rgb *= half(reflections.data[ref_index].exposure_normalization);
+#ifdef LOCAL_DIFFUSE_BLENDING
+			if (reflections.data[ref_index].box_project) {
+				// Prefer the capture near this point. Distance is relative
+				// to the optical centre, which may be below the box centre.
+				vec3 delta = (local_pos - reflections.data[ref_index].box_offset) / max(box_extents, vec3(0.001));
+				float weight = float(blend) / (1.0 + 4.0 * dot(delta, delta));
+				vec3 irradiance = vec3(ambient_out.rgb);
+#ifdef LIGHT_BACKLIGHT_USED
+				vec2 rear_uv = vec3_to_oct_with_border(-local_amb_vec, border_size);
+				vec3 rear = textureLod(sampler2DArray(reflection_atlas, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(rear_uv, reflections.data[ref_index].index), roughness_lod).rgb;
+				irradiance = mix(irradiance, rear * reflections.data[ref_index].exposure_normalization, clamp(sheet_transmission, vec3(0.0), vec3(0.65)));
+#endif
+				local_diffuse += vec4(irradiance * reflections.data[ref_index].intensity, 1.0) * weight;
+				local_coverage = max(local_coverage, float(blend));
+				break;
+			}
+#endif
 			ambient_out.a = ambient_blend * half(reflections.data[ref_index].intensity);
 			ambient_out.rgb *= ambient_out.a;
 			ambient_accum += ambient_out;

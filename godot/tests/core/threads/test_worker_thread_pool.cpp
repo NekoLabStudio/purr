@@ -108,6 +108,29 @@ TEST_CASE("[WorkerThreadPool] Process elements using group tasks") {
 	}
 }
 
+static void background_mesh_task(void *p_completed) {
+	OS::get_singleton()->delay_usec(3000);
+	static_cast<SafeNumeric<int> *>(p_completed)->increment();
+}
+
+TEST_CASE("[WorkerThreadPool] Language shutdown drains throttled tasks with sleeping workers") {
+	// Only one worker can run low-priority work. The others wake for the
+	// barrier and go back to sleep while there are still tasks to promote.
+	SafeNumeric<int> completed;
+	WorkerThreadPool *pool = memnew(WorkerThreadPool(false));
+	pool->init(4, 0.25f);
+	WorkerThreadPool::TaskID jobs[12];
+	for (WorkerThreadPool::TaskID &job : jobs) {
+		job = pool->add_native_task(background_mesh_task, &completed, false);
+	}
+	pool->exit_languages_threads();
+	CHECK(completed.get() == 12);
+	for (WorkerThreadPool::TaskID job : jobs) {
+		pool->wait_for_task_completion(job);
+	}
+	memdelete(pool);
+}
+
 static void static_test_daemon(void *p_arg) {
 	while (!exit.is_set()) {
 		counter[0].add(1);

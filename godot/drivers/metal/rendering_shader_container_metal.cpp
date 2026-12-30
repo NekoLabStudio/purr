@@ -30,6 +30,7 @@
 
 #include "rendering_shader_container_metal.h"
 
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/marshalls.h"
 #include "core/os/os.h"
@@ -43,11 +44,7 @@
 #include <spirv_msl.hpp>
 #include <spirv_parser.hpp>
 
-void RenderingShaderContainerMetal::_initialize_toolchain_properties() {
-	if (compiler_props.is_valid()) {
-		return;
-	}
-
+void RenderingShaderContainerFormatMetal::_initialize_toolchain_properties() {
 	String sdk;
 	switch (device_profile->platform) {
 		case MetalDeviceProfile::Platform::macOS:
@@ -58,6 +55,9 @@ void RenderingShaderContainerMetal::_initialize_toolchain_properties() {
 			break;
 		case MetalDeviceProfile::Platform::visionOS:
 			sdk = "xros";
+			break;
+		case MetalDeviceProfile::Platform::tvOS:
+			sdk = "appletvos";
 			break;
 	}
 
@@ -74,6 +74,10 @@ void RenderingShaderContainerMetal::_initialize_toolchain_properties() {
 		}
 		case MetalDeviceProfile::Platform::visionOS: {
 			parts.push_back("-mtargetos=xros" + device_profile->min_os_version.to_compiler_os_version());
+			break;
+		}
+		case MetalDeviceProfile::Platform::tvOS: {
+			parts.push_back("-mtargetos=tvos" + device_profile->min_os_version.to_compiler_os_version());
 			break;
 		}
 	}
@@ -116,9 +120,12 @@ Error RenderingShaderContainerMetal::compile_metal_source(const char *p_source, 
 	if (name.contains_char(':')) {
 		name = name.replace_char(':', '_');
 	}
+	// Different variants often compile identical stages at the same time.
+	// FileAccess::create_temp checks existence before creating the file.
+	const String prefix = name + "_" + itos(p_stage_data.hash.short_sha()) + "_" + itos(OS::get_singleton()->get_process_id()) + "_" + itos(Thread::get_caller_id());
 	Error r_error;
 	Ref<FileAccess> source_file = FileAccess::create_temp(FileAccess::ModeFlags::READ_WRITE,
-			name + "_" + itos(p_stage_data.hash.short_sha()),
+			prefix,
 			"metal", false, &r_error);
 	ERR_FAIL_COND_V_MSG(r_error != OK, r_error, "Unable to create temporary source file.");
 	if (!source_file->store_buffer((const uint8_t *)p_source, strlen(p_source))) {
@@ -126,7 +133,7 @@ Error RenderingShaderContainerMetal::compile_metal_source(const char *p_source, 
 	}
 	source_file->flush();
 	Ref<FileAccess> result_file = FileAccess::create_temp(FileAccess::ModeFlags::READ_WRITE,
-			name + "_" + itos(p_stage_data.hash.short_sha()),
+			prefix,
 			"metallib", false, &r_error);
 
 	ERR_FAIL_COND_V_MSG(r_error != OK, r_error, "Unable to create temporary target file");
@@ -141,6 +148,9 @@ Error RenderingShaderContainerMetal::compile_metal_source(const char *p_source, 
 			break;
 		case MetalDeviceProfile::Platform::visionOS:
 			sdk = "xros";
+			break;
+		case MetalDeviceProfile::Platform::tvOS:
+			sdk = "appletvos";
 			break;
 	}
 
@@ -168,6 +178,10 @@ Error RenderingShaderContainerMetal::compile_metal_source(const char *p_source, 
 			}
 			case MetalDeviceProfile::Platform::visionOS: {
 				args.push_back("-mtargetos=xros" + device_profile->min_os_version.to_compiler_os_version());
+				break;
+			}
+			case MetalDeviceProfile::Platform::tvOS: {
+				args.push_back("-mtargetos=tvos" + device_profile->min_os_version.to_compiler_os_version());
 				break;
 			}
 		}
@@ -213,6 +227,15 @@ Error RenderingShaderContainerMetal::compile_metal_source(const char *p_source, 
 
 		if (exit_code != 0) {
 			ERR_PRINT(vformat("metal-dsymutil Compiler exited with error code: %d", exit_code));
+		}
+		// The source it takes out goes into a companion beside the library,
+		// which outlives the temporary file. Baking a game makes thousands.
+		const String companion = result_file->get_path_absolute() + ".dSYM";
+		if (DirAccess::exists(companion)) {
+			Ref<DirAccess> dir = DirAccess::open(companion);
+			if (dir.is_valid() && dir->erase_contents_recursive() == OK) {
+				DirAccess::remove_absolute(companion);
+			}
 		}
 		int len = result_file->get_length();
 		ERR_FAIL_COND_V_MSG(len == 0, ERR_CANT_CREATE, "metal-dsymutil tool created empty library");
@@ -328,8 +351,6 @@ bool RenderingShaderContainerMetal::_set_code_from_spirv(const ReflectShader &p_
 	const LocalVector<ReflectShaderStage> &p_spirv = p_shader.shader_stages;
 
 	if (export_mode) {
-		_initialize_toolchain_properties();
-
 		// When baking shaders for export, check if the SPIR-V requires capabilities
 		// that the target profile can't support natively. SPIRV-Cross would emulate
 		// image atomics with auxiliary buffer bindings incompatible with Godot's binding
@@ -379,7 +400,7 @@ bool RenderingShaderContainerMetal::_set_code_from_spirv(const ReflectShader &p_
 
 	msl_options.platform = device_profile->platform == MetalDeviceProfile::Platform::macOS ? CompilerMSL::Options::macOS : CompilerMSL::Options::iOS;
 
-	if (device_profile->platform == MetalDeviceProfile::Platform::iOS) {
+	if (device_profile->platform == MetalDeviceProfile::Platform::iOS || device_profile->platform == MetalDeviceProfile::Platform::tvOS) {
 		msl_options.ios_use_simdgroup_functions = device_profile->features.simdPermute;
 		msl_options.ios_support_base_vertex_instance = true;
 	}
@@ -717,26 +738,30 @@ bool RenderingShaderContainerMetal::_set_code_from_spirv(const ReflectShader &p_
 		stage_data.is_position_invariant = compiler.is_position_invariant();
 		stage_data.supports_fast_math = !entry_point.flags.get(spv::ExecutionModeSignedZeroInfNanPreserve);
 		stage_data.hash = SHA256Digest(source.c_str(), source.length());
-		stage_data.source_size = source.length();
-		::Vector<uint8_t> binary_data;
-		binary_data.resize(stage_data.source_size);
-		memcpy(binary_data.ptrw(), source.c_str(), stage_data.source_size);
-
+		::Vector<uint8_t> library_data;
 		if (export_mode) {
 			if (compiler_props.is_valid()) {
-				// Try to compile the Metal source code.
-				::Vector<uint8_t> library_data;
-				Error compile_err = compile_metal_source(source.c_str(), stage_data, library_data);
-				if (compile_err == OK) {
-					// If we successfully compiled to a `.metallib`, there are greater restrictions on target platforms,
-					// so we must update the properties.
-					stage_data.library_size = library_data.size();
-					binary_data.resize(stage_data.source_size + stage_data.library_size);
-					memcpy(binary_data.ptrw() + stage_data.source_size, library_data.ptr(), stage_data.library_size);
+				if (compile_metal_source(source.c_str(), stage_data, library_data) != OK) {
+					library_data.clear();
 				}
 			} else {
-				WARN_PRINT_ONCE("Metal shader baking limited to SPIR-V: Unable to determine toolchain properties to compile .metallib");
+				WARN_PRINT_ONCE("Unable to determine the Metal toolchain. Shaders will compile from source on the device.");
 			}
+		}
+
+		// The runtime needs MSL when offline compilation was unavailable.
+		// With a valid library only shader diagnostics use the source.
+		stage_data.library_size = library_data.size();
+		stage_data.source_size = library_data.is_empty() || !strip_debug ? source.length() : 0;
+		::Vector<uint8_t> binary_data;
+		if (stage_data.source_size) {
+			binary_data.resize(stage_data.source_size + stage_data.library_size);
+			memcpy(binary_data.ptrw(), source.c_str(), stage_data.source_size);
+			if (stage_data.library_size) {
+				memcpy(binary_data.ptrw() + stage_data.source_size, library_data.ptr(), stage_data.library_size);
+			}
+		} else {
+			binary_data = library_data;
 		}
 
 		uint32_t binary_data_size = binary_data.size();
@@ -765,7 +790,7 @@ uint32_t RenderingShaderContainerMetal::_to_bytes_reflection_extra_data(uint8_t 
 }
 
 uint32_t RenderingShaderContainerMetal::_to_bytes_reflection_binding_uniform_extra_data(uint8_t *p_bytes, uint32_t p_index) const {
-	if (is_invalid()) {
+	if (requires_runtime_compilation()) {
 		return 0;
 	}
 
@@ -776,7 +801,7 @@ uint32_t RenderingShaderContainerMetal::_to_bytes_reflection_binding_uniform_ext
 }
 
 uint32_t RenderingShaderContainerMetal::_to_bytes_shader_extra_data(uint8_t *p_bytes, uint32_t p_index) const {
-	if (is_invalid()) {
+	if (requires_runtime_compilation()) {
 		return 0;
 	}
 
@@ -800,6 +825,10 @@ uint32_t RenderingShaderContainerMetal::_from_bytes_reflection_binding_uniform_e
 }
 
 uint32_t RenderingShaderContainerMetal::_from_bytes_reflection_binding_uniform_extra_data(const uint8_t *p_bytes, uint32_t p_index) {
+	// A runtime-only variant has generic reflection but no Metal binding records.
+	if (requires_runtime_compilation()) {
+		return 0;
+	}
 	mtl_reflection_binding_set_uniforms_data.ptrw()[p_index] = *(UniformData *)p_bytes;
 	return sizeof(UniformData);
 }
@@ -810,6 +839,9 @@ uint32_t RenderingShaderContainerMetal::_from_bytes_shader_extra_data_start(cons
 }
 
 uint32_t RenderingShaderContainerMetal::_from_bytes_shader_extra_data(const uint8_t *p_bytes, uint32_t p_index) {
+	if (requires_runtime_compilation()) {
+		return 0;
+	}
 	mtl_shaders.ptrw()[p_index] = *(StageData *)p_bytes;
 	return sizeof(StageData);
 }
@@ -842,8 +874,10 @@ uint32_t RenderingShaderContainerMetal::_format_version() const {
 Ref<RenderingShaderContainer> RenderingShaderContainerFormatMetal::create_container() const {
 	Ref<RenderingShaderContainerMetal> result;
 	result.instantiate();
-	result->set_export_mode(export_mode);
-	result->set_device_profile(device_profile);
+	result->export_mode = export_mode;
+	result->strip_debug = strip_debug;
+	result->device_profile = device_profile;
+	result->compiler_props = compiler_props;
 	return result;
 }
 
@@ -857,6 +891,11 @@ RenderingDeviceCommons::ShaderSpirvVersion RenderingShaderContainerFormatMetal::
 
 RenderingShaderContainerFormatMetal::RenderingShaderContainerFormatMetal(const MetalDeviceProfile *p_device_profile, bool p_export) :
 		export_mode(p_export), device_profile(p_device_profile) {
+	// All worker tasks for this export use the same SDK and deployment target.
+	// Probe once before creating containers. Runtime loads never invoke Xcode.
+	if (export_mode) {
+		_initialize_toolchain_properties();
+	}
 }
 
 String MinOsVersion::to_compiler_os_version() const {

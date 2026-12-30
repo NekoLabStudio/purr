@@ -470,6 +470,28 @@ RID RendererCanvasRenderRD::_create_base_uniform_set(RID p_to_render_target, boo
 	return uniform_set;
 }
 
+// Match the unlit TYPE_RECT batch. Only the format is needed from the
+// target. No command list, readback or temporary draw is necessary.
+void RendererCanvasRenderRD::prepare_canvas_rect(RID p_target, RID p_material) {
+	if (!RD::get_singleton() || !singleton) {
+		return;
+	}
+	auto *material = static_cast<CanvasMaterialData *>(RendererRD::MaterialStorage::get_singleton()->material_get_data(p_material, RendererRD::MaterialStorage::SHADER_TYPE_2D));
+	if (!material || !material->shader_data || !material->shader_data->is_valid()) {
+		return;
+	}
+	const RID framebuffer = RendererRD::TextureStorage::get_singleton()->render_target_get_rd_framebuffer(p_target);
+	if (framebuffer.is_null()) {
+		return;
+	}
+	PipelineKey key;
+	key.variant = SHADER_VARIANT_QUAD;
+	key.render_primitive = RD::RENDER_PRIMITIVE_TRIANGLES;
+	key.framebuffer_format_id = RD::get_singleton()->framebuffer_get_format(framebuffer);
+	key.vertex_format_id = static_cast<RendererCanvasRenderRD *>(singleton)->shader.quad_vertex_format_id;
+	material->shader_data->pipeline_hash_map.compile_pipeline(key, key.hash(), RSE::PIPELINE_SOURCE_CANVAS, false);
+}
+
 RID RendererCanvasRenderRD::_get_pipeline_specialization_or_ubershader(CanvasShaderData *p_shader_data, PipelineKey &r_pipeline_key, PushConstant &r_push_constant, RID p_mesh_instance, void *p_surface, uint32_t p_surface_index, RID *r_vertex_array) {
 	r_pipeline_key.ubershader = 0;
 

@@ -58,6 +58,7 @@ uint64_t RenderingDeviceDriver::api_trait_get(ApiTrait p_trait) {
 		case API_TRAIT_TEXTURES_REQUIRE_LAYOUT_TRANSITIONS:
 			return true;
 		case API_TRAIT_TEXTURE_OUTPUTS_REQUIRE_CLEARS:
+		case API_TRAIT_SESSION_ONLY_PIPELINE_CACHE:
 			return false;
 		default:
 			ERR_FAIL_V(0);

@@ -163,19 +163,20 @@ protected:
 
 		CodeSigningDetails(const Ref<EditorExportPreset> &p_preset) {
 			debug_signing_identity = p_preset->get("application/code_sign_identity_debug").operator String().is_empty() ? "Apple Development" : p_preset->get("application/code_sign_identity_debug");
-			release_signing_identity = p_preset->get("application/code_sign_identity_release").operator String().is_empty() ? "Apple Distribution" : p_preset->get("application/code_sign_identity_release");
+			release_signing_identity = p_preset->get("application/code_sign_identity_release");
 
 			debug_provisioning_profile_uuid = p_preset->get_or_env("application/provisioning_profile_uuid_debug", ENV_APPLE_PLATFORM_PROFILE_UUID_DEBUG).operator String();
-			release_provisioning_profile_uuid = p_preset->get_or_env("application/provisioning_profile_uuid_release", ENV_APPLE_PLATFORM_PROFILE_UUID_DEBUG).operator String();
-
-			debug_manual_signing = !debug_provisioning_profile_uuid.is_empty() || (debug_signing_identity != "Apple Development" && debug_signing_identity != "Apple Distribution");
-			release_manual_signing = !release_provisioning_profile_uuid.is_empty() || (release_signing_identity != "Apple Development" && release_signing_identity != "Apple Distribution");
-
+			release_provisioning_profile_uuid = p_preset->get_or_env("application/provisioning_profile_uuid_release", ENV_APPLE_PLATFORM_PROFILE_UUID_RELEASE).operator String();
 			debug_provisioning_profile_specifier = p_preset->get_or_env("application/provisioning_profile_specifier_debug", ENV_APPLE_PLATFORM_PROFILE_SPECIFIER_DEBUG).operator String();
-			debug_manual_signing |= !debug_provisioning_profile_specifier.is_empty();
-
 			release_provisioning_profile_specifier = p_preset->get_or_env("application/provisioning_profile_specifier_release", ENV_APPLE_PLATFORM_PROFILE_SPECIFIER_RELEASE).operator String();
-			release_manual_signing |= !release_provisioning_profile_specifier.is_empty();
+
+			// Xcode chooses the distribution certificate when exporting an automatic archive.
+			if (release_signing_identity.is_empty()) {
+				release_signing_identity = release_provisioning_profile_uuid.is_empty() && release_provisioning_profile_specifier.is_empty() ? "Apple Development" : "Apple Distribution";
+			}
+
+			debug_manual_signing = !debug_provisioning_profile_uuid.is_empty() || !debug_provisioning_profile_specifier.is_empty() || (debug_signing_identity != "Apple Development" && debug_signing_identity != "Apple Distribution");
+			release_manual_signing = !release_provisioning_profile_uuid.is_empty() || !release_provisioning_profile_specifier.is_empty() || (release_signing_identity != "Apple Development" && release_signing_identity != "Apple Distribution");
 		}
 	};
 
@@ -223,6 +224,13 @@ protected:
 
 	virtual Error _export_loading_screen_file(const Ref<EditorExportPreset> &p_preset, const String &p_dest_dir) { return OK; }
 	virtual Error _export_icons(const Ref<EditorExportPreset> &p_preset, const String &p_iconset_dir);
+
+	// tvOS has no tinted app icons, so it does not expose the `_tinted` options.
+	virtual bool _supports_tinted_icons() const { return true; }
+
+	// `capabilities/access_wifi`, `performance_gaming_tier` and `performance_a12` map to
+	// UIRequiredDeviceCapabilities values that only iPhone and iPad accept.
+	virtual bool _supports_device_capability_options() const { return true; }
 
 	// Asset-catalog dir name under Images.xcassets. visionOS overrides for layered icons.
 	virtual String _get_iconset_dir_name() const { return "AppIcon.appiconset"; }

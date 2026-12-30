@@ -22,4 +22,4 @@ func _physics_process(delta: float) -> void:
 		apply_central_force(Vector3.UP * (surface - global_position.y) * buoyancy)
 ```
 
-Water needs the Forward+ or Mobile renderer. It's drawn after what's under it, so things under the surface show through.
+Water is drawn after what's under it, so things under the surface show through.

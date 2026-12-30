@@ -1910,6 +1910,12 @@ RID ParticlesStorage::particles_collision_get_heightfield_framebuffer(RID p_part
 	return particles_collision->heightfield_fb;
 }
 
+RID ParticlesStorage::particles_collision_get_heightfield_texture(RID p_particles_collision) const {
+	// Quietly empty for a collider freed meanwhile: effects ask for it every frame.
+	const ParticlesCollision *particles_collision = particles_collision_owner.get_or_null(p_particles_collision);
+	return particles_collision != nullptr ? particles_collision->heightfield_texture : RID();
+}
+
 void ParticlesStorage::particles_collision_set_collision_type(RID p_particles_collision, RSE::ParticlesCollisionType p_type) {
 	ParticlesCollision *particles_collision = particles_collision_owner.get_or_null(p_particles_collision);
 	ERR_FAIL_NULL(particles_collision);

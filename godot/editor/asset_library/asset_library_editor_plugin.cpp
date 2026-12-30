@@ -2406,13 +2406,8 @@ EditorAssetLibrary::EditorAssetLibrary(bool p_templates_only) {
 ///////
 
 bool AssetLibraryEditorPlugin::is_available() {
-#ifdef WEB_ENABLED
-	// Asset Store can't work on Web editor for now as most assets are sourced
-	// directly from GitHub which does not set CORS.
+	// Purr leaves out Godot's Asset Library: it's Godot's store, for Godot's releases.
 	return false;
-#else
-	return StreamPeerTLS::is_available() && !Engine::get_singleton()->is_recovery_mode_hint();
-#endif
 }
 
 void AssetLibraryEditorPlugin::make_visible(bool p_visible) {

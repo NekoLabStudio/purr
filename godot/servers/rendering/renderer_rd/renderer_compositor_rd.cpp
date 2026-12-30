@@ -36,7 +36,6 @@
 #include "core/os/os.h"
 #include "servers/display/display_server.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h"
-#include "servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.h"
 #include "servers/rendering/rendering_server_types.h"
 
 void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::WindowID p_screen, const RenderingServerTypes::BlitToScreen *p_render_targets, int p_amount) {
@@ -134,6 +133,12 @@ void RendererCompositorRD::begin_frame(double frame_step) {
 }
 
 void RendererCompositorRD::end_frame(bool p_present) {
+	// A loading screen can add a mesh for one frame to warm its pipelines.
+	// The last 3D view normally consumes this list. With only canvas views
+	// the mesh would disappear before the next camera builds a render list.
+	if (auto *renderer = RendererSceneRenderImplementation::RenderForwardClustered::get_singleton()) {
+		renderer->flush_pending_geometry();
+	}
 	RD::get_singleton()->swap_buffers(p_present);
 }
 
@@ -371,27 +376,8 @@ RendererCompositorRD::RendererCompositorRD() {
 	canvas = memnew(RendererCanvasRenderRD());
 	texture_storage->_tex_blit_shader_initialize();
 
-	String rendering_method = OS::get_singleton()->get_current_rendering_method();
-	uint64_t textures_per_stage = RD::get_singleton()->limit_get(RD::LIMIT_MAX_TEXTURES_PER_SHADER_STAGE);
-
-	if (rendering_method == "mobile" || textures_per_stage < 48) {
-		if (rendering_method == "forward_plus") {
-			WARN_PRINT_ONCE("Platform supports less than 48 textures per stage which is less than required by the Clustered renderer. Attempting to fallback to the Mobile renderer.");
-		}
-#ifdef MOBILE_RD_ENABLED
-		scene = memnew(RendererSceneRenderImplementation::RenderForwardMobile());
-#endif // MOBILE_RD_ENABLED
-	} else {
-		if (rendering_method != "forward_plus") {
-			// Fall back to our high end renderer.
-			ERR_PRINT(vformat("Cannot instantiate RenderingDevice-based renderer with renderer type '%s'. Attempting to fallback to the to Forward+ renderer.", rendering_method));
-		}
-#ifdef FORWARD_RD_ENABLED
-		scene = memnew(RendererSceneRenderImplementation::RenderForwardClustered());
-#endif // FORWARD_RD_ENABLED
-	}
-
-	ERR_FAIL_NULL_MSG(scene, "No RendererSceneRenderRDs available.");
+	// RenderingDevice selects a driver, never a different lighting pipeline.
+	scene = memnew(RendererSceneRenderImplementation::RenderForwardClustered());
 	scene->init();
 }
 

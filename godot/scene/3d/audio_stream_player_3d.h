@@ -143,6 +143,8 @@ protected:
 #endif // DISABLE_DEPRECATED
 
 public:
+	virtual void world_shifted(const Vector3 &p_by) override;
+
 	void set_stream(Ref<AudioStream> p_stream);
 	Ref<AudioStream> get_stream() const;
 

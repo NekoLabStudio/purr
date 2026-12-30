@@ -36,9 +36,48 @@ RecommendedGraphics.apply(get_viewport(), RecommendedGraphics.get_settings(Recom
 - Below Ultra, each tier limits the number of pixels rendered. A 4K, 5K or ultrawide display therefore needs more upscaling than a 1080p display.
 - Low skips the sharpest mip level of 3D textures, saving about three quarters of their video memory. Only textures loaded after the change benefit. Restart the game to apply it to every texture.
 
-Purr uses MetalFX on Apple devices and FSR elsewhere. Tiers with temporal anti-aliasing (TAA) use temporal upscaling. The Mobile renderer uses FXAA instead of TAA.
+Purr uses MetalFX on Apple devices and FSR elsewhere. Tiers with temporal anti-aliasing (TAA) use temporal upscaling.
 
 In a headset, use `get_settings(tier, true)`. It never uses TAA, which smears as the head turns, and smooths with MSAA instead. The lower tiers limit the pixels drawn for each eye, so a high-resolution headset upscales more.
+
+## Temporal upscaling
+
+Forward+ can use AMD's signed upscaler on x86-64 Windows. Set the method and the render scale separately. The temporal upscaler smooths edges itself. Keep the player's AA preference so you can restore it when switching back to spatial scaling.
+
+```gdscript
+var view := get_viewport()
+view.use_taa = false
+view.msaa_3d = Viewport.MSAA_DISABLED
+view.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+view.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR_AUTO
+view.scaling_3d_scale = 0.85
+```
+
+AMD chooses the provider according to the GPU and driver. The SDK includes FSR 4.1 and FSR 3.1. Run with `--verbose` to see the provider when the runtime reports it. The engine uses built-in FSR 2 if the SDK is absent, cannot create a context or the device lacks the required barriers. The native paths are Vulkan and Direct3D 12 with enhanced barriers. Other platforms use FSR 2 for this mode. This setting only upscales rendered frames.
+
+To ship FSR Auto, enable **Rendering → Scaling 3D → Include FSR Runtime**. Windows editor and template packages include two loader DLLs, two upscaler DLLs and AMD's notices. The exporter copies all six files unchanged next to the executable, adding about 94 MB before compression. It reports an error if any are missing. For a local build, run `python3 support/install-fsr.py godot/bin` and use the same command with the directory of any custom Windows templates. Keep the notices with the DLLs. See [AMD's distribution terms](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v2.4.0/docs/license.md).
+
+### Headsets
+
+The recommended tiers use spatial upscaling. To try temporal reconstruction, opt in on the stereo viewport. Use FSR Auto on Windows and `Viewport.SCALING_3D_MODE_METALFX_TEMPORAL` on supported Macs. Each eye keeps its own history with the same subpixel offset. Changing render scale preserves those histories.
+
+On macOS, MetalFX Temporal uses the tone mapper's exposure. Stereo views on macOS 14.4 or later also use a reactive mask when the scaler supports it. This reduces the weight of earlier frames on transparent surfaces over geometry. The mask stays clear when the separate specular pass needs the alpha channel.
+
+Run `purr --path samples/graphics --windowed -s stereo_upscaling.gd` to check the two output layers without a headset. On a Mac with MetalFX Temporal, run `purr --path samples/graphics --windowed -s stereo_motion.gd` to check motion vectors, exposure and mask clearing.
+
+On a headset, compare both paths at the same scale. Check text, thin edges and moving objects while turning your head. Measure GPU frame time for both eyes together against the headset's refresh interval. Keep temporal upscaling optional until motion and frame timing have been checked on the target hardware.
+
+## Indirect light in a streamed world
+
+Use one `RadianceGrid` per environment. It stores diffuse light returned by nearby surfaces even when the camera faces away from them. A mirror, a second camera and both eyes use the same field. A 2D canvas needs no grid.
+
+Give `RadianceGrid.voxelize` a centre in map coordinates, a probe spacing, an even width and the triangles from the nearby cells. Each entry pairs a packed array of vertices in triangle order with a linear diffuse colour or three sRGB bytes per triangle. Include geometry beyond the field edges. A grid of width 32 or greater can see another fourteen probe spacings on each side. Smaller grids need eight. Use the solid geometry you already stream. The grid cannot recover thin or missing walls.
+
+Run voxelization and tracing on a worker with a snapshot of the geometry and lights. Reuse the grid when only the lighting changes. Give `trace` the direction towards the sun, its linear energy, linear sky energy and the active local emitters. Each emitter takes eleven floats in order, three for position, three for linear energy, range, three for the spot direction and the cosine of its outer angle. Use a cosine of -1 for an omni light. The grid shades receivers, so adding a lamp in empty space produces no bounce.
+
+Call `publish` on the main thread with the environment, the current origin in map coordinates and the bytes from the worker. Keep a reference to the published grid until its replacement has finished. Coalesce nearby geometry changes into the next trace. Discard results from a previous quality tier. On an origin shift, call `rebase` with the new origin, even if a worker is still busy. Call `detach` when switching the effect off.
+
+For a street, start with 24 probes across at 2.5 m spacing for stereo or constrained devices, and 32 at 2 m for a larger budget. The smaller field uses one diffuse bounce and about 45 KiB of texture storage. The larger uses two bounces and 288 KiB. One spherical trace per probe resolves the six directions of an ambient cube. Each surface samples the three directions facing its normal. Those sizes exclude CPU working memory. The smaller field stores the upper and lower hemispheres separately. Both fields fade out at the edges. This approximation can leak through sub-voxel geometry. Direct lighting and reflections still carry fine detail.
 
 ## Screen effects
 
@@ -53,7 +92,7 @@ Purr has the camera effects games usually reach for, as compositor effects: add 
 - `LocalExposureEffect`: bright and dark parts of the picture each brought towards middle grey, as the eye adapts to both at once: a sunlit sky keeps its clouds while the street below still reads. Not in a headset.
 - `WetSurfacesEffect`: the world getting wet with `Weather3D`'s rain, with puddles. See [Time of day and weather](time-of-day.md#wet-surfaces).
 
-The sun is the brightest `DirectionalLight3D` lighting the scene, so light shafts and the flare follow it as it moves and take its colour. Each effect is one pass over the screen, drawn before tonemapping, in each eye in VR. They need the Forward+ renderer.
+The sun is the brightest `DirectionalLight3D` lighting the scene, so light shafts and the flare follow it as it moves and take its colour. Each effect is one pass over the screen, drawn before tonemapping, in each eye in VR.
 
 Leave motion blur out of the compositor used in VR: blur the player didn't cause by moving their head makes many people sick. A graphics menu can turn effects off with their `enabled`, as any compositor effect.
 
@@ -99,13 +138,15 @@ func _apply_tier(tier: String) -> void:
 	DynamicResolution.enabled = Options.get_value("game/dynamic_resolution")
 ```
 
-It holds 60 frames a second on a screen (less on a slower display, or with `Engine.max_fps` lower), the headset's refresh rate in VR, or `target_fps` if you set one. On a 120 Hz display it stays at 60, as most players would rather have a sharp picture than a soft one at 120; set `target_fps` to aim higher (from a "prefer frame rate" option, say), or turn vertical sync off, which aims for the display's full rate. It draws between `min_scale` (half size by default; below that, upscaling looks soft) and `max_scale`. It lowers the resolution as soon as frames would be late and raises it a step at a time once there's room, so a moment's lull doesn't cause a stutter.
+On a screen with vertical sync, the automatic target is the lower of 60 frames per second and the display refresh rate. Turning off vertical sync allows the full rate. A headset uses its own refresh rate. In both cases, an explicit game cap through `Engine.max_fps` lowers the automatic target. For example, a 90 Hz headset drawing every third refresh has a 33.3 ms budget. A temporary cap imposed by `FramePacing` leaves the original target in effect so the picture can recover. Setting `target_fps` overrides the automatic target.
+
+Resolution stays between `min_scale` (half size by default) and `max_scale`. In stereo, three consecutive expensive samples leave headroom for work already in flight. After a reduction, the controller measures whether fewer pixels actually helped before cutting the resolution again. This limits softness when geometry or shadows dominate a frame.
 
 It measures how long the GPU takes to draw the 3D world, so it works with vertical sync on. When frames come late for reasons it can't see, such as other viewports drawing on the GPU, it leaves itself more room. If the game is held back by the CPU instead, lowering the resolution wouldn't help, so it doesn't.
 
 It changes the main viewport unless you set `viewport`, for a game that draws its 3D world in a `SubViewport` (a headset's view drawn in one with `use_xr`, say).
 
-It works with any upscaler. If the viewport has none, it uses the platform's while it's on. Temporal upscalers (FSR 2 and MetalFX's, with TAA) hide the changes best; in VR, where TAA smears as the head turns, it uses a spatial one. Turning it off puts the viewport's own upscaler and scale back. It pauses while `benchmark()` runs, so each tier is measured as it is.
+It works with any upscaler. If the viewport has none, dynamic resolution selects a spatial upscaler in VR and follows the screen's TAA preference elsewhere. Turning it off restores the previous method and scale. It pauses during `benchmark()` so each tier is measured as configured.
 
 ## Long frames
 

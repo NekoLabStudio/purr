@@ -67,6 +67,7 @@ protected:
 
 	struct ShaderGroupItem {
 		String cache_path;
+		PackedByteArray cached_bytes;
 		LocalVector<int> variants;
 		LocalVector<WorkerThreadPool::TaskID> variant_tasks;
 	};
@@ -75,9 +76,11 @@ protected:
 	String shader_cache_renderer_name;
 	String shader_cache_export_path;
 	RBSet<String> shader_paths_processed;
+	RBSet<String> material_paths;
 	HashMap<String, WorkResult> shader_work_results;
 	Mutex shader_work_results_mutex;
 	LocalVector<ShaderGroupItem> shader_group_items;
+	uint32_t first_pending_group = 0;
 	RenderingShaderContainerFormat *shader_container_format = nullptr;
 	String shader_container_driver;
 	Vector<Ref<ShaderBakerExportPluginPlatform>> platforms;
@@ -88,10 +91,15 @@ protected:
 	BinaryMutex tasks_mutex;
 	ConditionVariable tasks_condition;
 
+	void _bake_embedded();
+	void _bake_compute_file(const String &p_path);
+	virtual void _export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) override;
 	virtual String get_name() const override;
 	virtual bool _is_active(const Vector<String> &p_features) const;
 	virtual bool _initialize_container_format(const Ref<EditorExportPlatform> &p_platform, const Ref<EditorExportPreset> &p_preset);
 	virtual void _cleanup_container_format();
+	virtual void _export_end() override;
+	void _finish_pending_groups();
 	virtual bool _initialize_cache_directory();
 	virtual bool _begin_customize_resources(const Ref<EditorExportPlatform> &p_platform, const Vector<String> &p_features) override;
 	virtual bool _begin_customize_scenes(const Ref<EditorExportPlatform> &p_platform, const Vector<String> &p_features) override;
@@ -99,7 +107,8 @@ protected:
 	virtual Ref<Resource> _customize_resource(const Ref<Resource> &p_resource, const String &p_path) override;
 	virtual Node *_customize_scene(Node *p_root, const String &p_path) override;
 	virtual uint64_t _get_customization_configuration_hash() const override;
-	virtual void _customize_shader_version(ShaderRD *p_shader, RID p_version);
+	virtual void _customize_shader_version(ShaderRD *p_shader, RID p_version, bool p_retain = false);
+	void _finish_group(ShaderGroupItem &p_item);
 	void _process_work_item(WorkItem p_work_item);
 
 public:

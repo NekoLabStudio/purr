@@ -33,28 +33,10 @@ if ! command -v scons >/dev/null 2>&1; then
 	exit 1
 fi
 
-# Purr's patches and branding go on top of the plain Godot source for the build, and
-# come off again afterwards so godot/ never looks edited. On a work branch, where the
-# patches are already commits, they're left alone.
-# They're undone one at a time, newest first: patches can build on each other's changes to a
-# file, which git apply can't undo in a single call.
-newest=$(ls patches/*.patch 2>/dev/null | tail -n 1)
-if [ -n "$newest" ] && ! git apply --reverse --check "$newest" 2>/dev/null; then
-	git apply patches/*.patch
-	trap 'cd "$root" && for p in $(ls -r patches/*.patch); do git apply --reverse "$p"; done && git checkout -q -- godot/main/splash.png godot/main/app_icon.png godot/editor/icons' EXIT
-else
-	trap 'cd "$root" && git checkout -q -- godot/main/splash.png godot/main/app_icon.png godot/editor/icons' EXIT
-fi
-trap 'exit 1' INT TERM
-cp branding/splash.png godot/main/splash.png
-cp branding/app_icon.png godot/main/app_icon.png
-cp branding/editor/*.svg godot/editor/icons/
+# Engine and module sources are built in place. The three branded resources
+# are part of the tree, so a build never rewrites a developer's checkout.
 
-# Godot reads its commit hash from godot/.git/HEAD, which can't be stored in this repo.
-# Its build then asks git for that commit's date, which this repo doesn't have: the "fatal: bad
-# object" line that follows is expected, and the build goes on without the date.
-mkdir -p godot/.git
-sed -n '/^\[godot\]/,/^$/s/^commit: //p' UPSTREAM.txt >godot/.git/HEAD
+python3 support/check-source.py
 
 BUILD_NAME="$(cat VERSION.txt)"
 GODOT_VERSION_STATUS="$(sed -n 's/^status: //p' UPSTREAM.txt)"
@@ -85,20 +67,24 @@ if [ ! -d ../sdk/steamworks/public ]; then
 	echo "No Steamworks SDK in sdk/steamworks, so this build has no Steam module."
 fi
 
-# SCONS_CACHE, if set, is a folder SCons keeps compiled files in between builds (CI caches it).
-cache=""
-if [ -n "${SCONS_CACHE:-}" ]; then
-	cache="cache_path=$SCONS_CACHE cache_limit=6"
-fi
-
-flags="platform=macos arch=arm64 profile=../build/purr.py custom_modules=../modules module_godotsteam_enabled=$steam vulkan=$vulkan $vulkan_path $cache -j$(sysctl -n hw.ncpu)"
+# SDK and cache directories often live on a volume with spaces in
+# its name. Keep each SCons option a single argument.
+purr_scons() {
+	if [ -n "${SCONS_CACHE:-}" ]; then
+		set -- "$@" "cache_path=$SCONS_CACHE" cache_limit=6
+	fi
+	if [ "$1" = platform=macos ] && [ -n "$vulkan_path" ]; then
+		set -- "$@" "$vulkan_path"
+	fi
+	scons profile=../build/purr.py custom_modules=../modules -j"$(sysctl -n hw.ncpu)" "$@"
+}
 
 if [ "$what" = editor ] || [ "$what" = all ]; then
-	scons $flags target=editor
+	purr_scons platform=macos arch=arm64 "module_godotsteam_enabled=$steam" "vulkan=$vulkan" target=editor
 fi
 if [ "$what" = templates ] || [ "$what" = all ]; then
-	scons $flags target=template_debug
-	scons $flags target=template_release production=yes lto=full
+	purr_scons platform=macos arch=arm64 "module_godotsteam_enabled=$steam" "vulkan=$vulkan" target=template_debug
+	purr_scons platform=macos arch=arm64 "module_godotsteam_enabled=$steam" "vulkan=$vulkan" target=template_release production=yes lto=full
 fi
 # The VR streamer the editor and Mac games start beside Purr's OpenXR runtime (bin/libvr_runtime.dylib,
 # built by SCons). It needs Rust (rustup.rs); without it, the build leaves the streamer out.
@@ -111,17 +97,15 @@ if [ "$what" = editor ] || [ "$what" = templates ] || [ "$what" = all ]; then
 	fi
 fi
 if [ "$what" = tvos ]; then
-	tvos="platform=tvos arch=arm64 profile=../build/purr.py custom_modules=../modules $cache -j$(sysctl -n hw.ncpu)"
-	scons $tvos target=template_debug
-	scons $tvos target=template_release production=yes lto=full
+	purr_scons platform=tvos arch=arm64 target=template_debug
+	purr_scons platform=tvos arch=arm64 target=template_release production=yes lto=full
 	# The same flags again, now bundling the four into the Xcode project the exporter uses.
-	scons $tvos target=template_release production=yes lto=full generate_bundle=yes
+	purr_scons platform=tvos arch=arm64 target=template_release production=yes lto=full generate_bundle=yes
 fi
 if [ "$what" = visionos ]; then
-	visionos="platform=visionos arch=arm64 profile=../build/purr.py custom_modules=../modules $cache -j$(sysctl -n hw.ncpu)"
-	scons $visionos target=template_debug
-	scons $visionos target=template_release production=yes lto=full
-	scons $visionos target=template_release production=yes lto=full generate_bundle=yes
+	purr_scons platform=visionos arch=arm64 target=template_debug
+	purr_scons platform=visionos arch=arm64 target=template_release production=yes lto=full
+	purr_scons platform=visionos arch=arm64 target=template_release production=yes lto=full generate_bundle=yes
 fi
 if [ "$what" = android ]; then
 	# Frame pacing, which release builds need (the libraries stay out of git: *.a in .gitignore).
@@ -133,9 +117,8 @@ if [ "$what" = android ]; then
 		arm32 | arm64 | x86_32 | x86_64) ;;
 		*) echo "Unknown Android architecture: $arch" >&2; exit 1 ;;
 		esac
-		android="platform=android arch=$arch profile=../build/purr.py custom_modules=../modules module_godotsteam_enabled=no $cache -j$(sysctl -n hw.ncpu)"
-		scons $android target=template_debug
-		scons $android target=template_release production=yes
+		purr_scons platform=android "arch=$arch" module_godotsteam_enabled=no target=template_debug
+		purr_scons platform=android "arch=$arch" module_godotsteam_enabled=no target=template_release production=yes
 	done
 	(cd platform/android/java && ./gradlew -q generateGodotTemplates)
 	"${PYTHON:-python3}" ../modules/play_games/android/package_template.py bin/android_source.zip

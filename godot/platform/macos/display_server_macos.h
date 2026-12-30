@@ -61,13 +61,6 @@ class NativeMenuMacOS;
 class EmbeddedProcessMacOS;
 #endif
 
-#ifdef GLES3_ENABLED
-class GLManagerLegacy_MacOS;
-#ifdef ANGLE_ENABLED
-class GLManagerANGLE_MacOS;
-#endif
-#endif
-
 class DisplayServerMacOS : public DisplayServerMacOSBase {
 	GDSOFTCLASS(DisplayServerMacOS, DisplayServerMacOSBase);
 
@@ -153,12 +146,6 @@ public:
 private:
 	id screen_observer = nil;
 
-#if defined(GLES3_ENABLED)
-	GLManagerLegacy_MacOS *gl_manager_legacy = nullptr;
-#if defined(ANGLE_ENABLED)
-	GLManagerANGLE_MacOS *gl_manager_angle = nullptr;
-#endif
-#endif
 	String rendering_driver;
 
 	struct WarpEvent {
@@ -387,7 +374,6 @@ public:
 
 	virtual void window_attach_instance_id(ObjectID p_instance, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
 	virtual ObjectID window_get_attached_instance_id(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override;
-	virtual void gl_window_make_current(DisplayServerEnums::WindowID p_window_id) override;
 
 	virtual void window_set_vsync_mode(DisplayServerEnums::VSyncMode p_vsync_mode, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override;
 	virtual DisplayServerEnums::VSyncMode window_get_vsync_mode(DisplayServerEnums::WindowID p_vsync_mode) const override;

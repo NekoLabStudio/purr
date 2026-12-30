@@ -165,60 +165,12 @@ def get_version_info(module_version_string="", silent=False):
 
 
 def get_git_info():
-    os.chdir(base_folder)
-
-    # Parse Git hash if we're in a Git repo.
-    git_hash = ""
-    git_folder = ".git"
-
-    if os.path.isfile(".git"):
-        with open(".git", "r", encoding="utf-8") as file:
-            module_folder = file.readline().strip()
-        if module_folder.startswith("gitdir: "):
-            git_folder = module_folder[8:]
-
-    if os.path.isfile(os.path.join(git_folder, "HEAD")):
-        with open(os.path.join(git_folder, "HEAD"), "r", encoding="utf8") as file:
-            head = file.readline().strip()
-        if head.startswith("ref: "):
-            ref = head[5:]
-            # If this directory is a Git worktree instead of a root clone.
-            parts = git_folder.split("/")
-            if len(parts) > 2 and parts[-2] == "worktrees":
-                git_folder = "/".join(parts[0:-2])
-            head = os.path.join(git_folder, ref)
-            packedrefs = os.path.join(git_folder, "packed-refs")
-            if os.path.isfile(head):
-                with open(head, "r", encoding="utf-8") as file:
-                    git_hash = file.readline().strip()
-            elif os.path.isfile(packedrefs):
-                # Git may pack refs into a single file. This code searches .git/packed-refs file for the current ref's hash.
-                # https://mirrors.edge.kernel.org/pub/software/scm/git/docs/git-pack-refs.html
-                for line in open(packedrefs, "r", encoding="utf-8").read().splitlines():
-                    if line.startswith("#"):
-                        continue
-                    (line_hash, line_ref) = line.split(" ")
-                    if ref == line_ref:
-                        git_hash = line_hash
-                        break
-        else:
-            git_hash = head
-
-    # Get the UNIX timestamp of the build commit.
-    git_timestamp = 0
-    if os.path.exists(".git"):
-        try:
-            git_timestamp = subprocess.check_output(
-                ["git", "log", "-1", "--pretty=format:%ct", "--no-show-signature", git_hash], encoding="utf-8"
-            )
-        except (subprocess.CalledProcessError, OSError):
-            # `git` not found in PATH.
-            pass
-
-    return {
-        "git_hash": git_hash,
-        "git_timestamp": git_timestamp,
-    }
+    # The public Godot version identifies the imported release. Purr has
+    # its own revision history, so a Git lookup would describe another tree.
+    record = (base_folder.parent / "UPSTREAM.txt").read_text(encoding="utf-8")
+    godot = record.split("[godot]\n", 1)[1].split("\n\n", 1)[0]
+    commit = next(line.removeprefix("commit: ") for line in godot.splitlines() if line.startswith("commit: "))
+    return {"git_hash": commit, "git_timestamp": 0}
 
 
 def get_cmdline_bool(option, default):
@@ -264,8 +216,10 @@ def detect_modules(search_path, recursive=False):
         version_path = os.path.join(path, "version.py")
         if os.path.exists(version_path):
             with open(version_path, "r", encoding="utf-8") as f:
-                if 'short_name = "godot"' in f.read():
-                    return True
+                version = f.read()
+            # Purr's own tree as well as Godot's.
+            if 'short_name = "godot"' in version or 'short_name = "purr"' in version:
+                return True
         return False
 
     def get_files(path):
@@ -644,6 +598,14 @@ def detect_darwin_sdk_path(platform, env):
         sdk_name = "xrsimulator"
         var_name = "APPLE_SDK_PATH"
 
+    elif platform == "tvos":
+        sdk_name = "appletvos"
+        var_name = "APPLE_SDK_PATH"
+
+    elif platform == "tvosimulator":
+        sdk_name = "appletvsimulator"
+        var_name = "APPLE_SDK_PATH"
+
     else:
         raise Exception("Invalid platform argument passed to detect_darwin_sdk_path")
 
@@ -660,7 +622,7 @@ def detect_darwin_sdk_path(platform, env):
 def is_apple_clang(env):
     import shlex
 
-    if env["platform"] not in ["macos", "ios"]:
+    if env["platform"] not in ["macos", "ios", "tvos"]:
         return False
     if not using_clang(env):
         return False

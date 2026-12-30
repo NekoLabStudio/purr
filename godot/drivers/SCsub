@@ -26,10 +26,10 @@ if env["xaudio2"]:
     SConscript("xaudio2/SCsub")
 
 # Shared Apple platform drivers
-if env["platform"] in ["macos", "ios", "visionos"]:
+if env["platform"] in ["macos", "ios", "tvos", "visionos"]:
     SConscript("apple/SCsub")
     SConscript("coreaudio/SCsub")
-if env["platform"] in ["ios", "visionos"]:
+if env["platform"] in ["ios", "tvos", "visionos"]:
     SConscript("apple_embedded/SCsub")
 
 # Accessibility
@@ -46,6 +46,10 @@ SConscript("winmidi/SCsub")
 if env["rendering_device"]:
     if env["vulkan"]:
         SConscript("vulkan/SCsub")
+    elif env.editor_build:
+        # The Vulkan shader container only needs SPIR-V and SMOL-V. A Metal-only
+        # editor can bake Windows, Linux and Android packs without a Vulkan SDK.
+        env.add_source_files(env.drivers_sources, "vulkan/rendering_shader_container_vulkan.cpp")
     if env["d3d12"]:
         if "d3d12" not in supported:
             print_error("Target platform '{}' does not support the D3D12 rendering driver".format(env["platform"]))
@@ -56,13 +60,9 @@ if env["rendering_device"]:
             print_error("Target platform '{}' does not support the Metal rendering driver".format(env["platform"]))
             Exit(255)
         SConscript("metal/SCsub")
-if env["opengl3"]:
-    SConscript("gl_context/SCsub")
-    SConscript("gles3/SCsub")
-    SConscript("egl/SCsub")
 
 # Input drivers
-if env["sdl"] and env["platform"] in ["linuxbsd", "macos", "windows", "ios", "visionos"]:
+if env["sdl"] and env["platform"] in ["linuxbsd", "macos", "windows", "ios", "tvos", "visionos"]:
     # TODO: Evaluate support for Android and Web.
     SConscript("sdl/SCsub")
 

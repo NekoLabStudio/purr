@@ -863,8 +863,9 @@ void FSR2Effect::upscale(const Parameters &p_params) {
 	dispatch_desc.sharpness = p_params.sharpness;
 	dispatch_desc.frameTimeDelta = p_params.delta_time;
 	dispatch_desc.preExposure = 1.0f;
-	dispatch_desc.cameraNear = p_params.z_near;
-	dispatch_desc.cameraFar = p_params.z_far;
+	// FSR expects the distances at depth 0 and 1, respectively, for reversed Z.
+	dispatch_desc.cameraNear = p_params.z_far;
+	dispatch_desc.cameraFar = p_params.z_near;
 	dispatch_desc.cameraFovAngleVertical = p_params.fovy;
 	dispatch_desc.viewSpaceToMetersFactor = 1.0f;
 	dispatch_desc.enableAutoReactive = false;

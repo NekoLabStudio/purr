@@ -263,6 +263,16 @@ void generate_SSAO_shadows_internal(out float r_shadow_term, out vec4 r_edges, o
 	pix_right_z = valuesBR.z;
 	pix_bottom_z = valuesBR.x;
 
+	float early_fade = clamp((pix_z * 0.99) * params.fade_out_mul + params.fade_out_add, 0.0, 1.0);
+	if (!p_adaptive_base && early_fade <= 0.0) {
+		r_shadow_term = 1.0;
+		r_edges = (p_quality_level >= SSAO_DEPTH_BASED_EDGES_ENABLE_AT_QUALITY_PRESET)
+				? calculate_edges(pix_z, pix_left_z, pix_right_z, pix_top_z, pix_bottom_z)
+				: vec4(1.0);
+		r_weight = 1.0;
+		return;
+	}
+
 	vec2 normalized_screen_pos = pos_rounded * params.half_screen_pixel_size + params.half_screen_pixel_size_x025;
 	vec3 pix_center_pos = NDC_to_view_space(normalized_screen_pos, pix_z);
 

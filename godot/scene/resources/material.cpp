@@ -555,6 +555,13 @@ ShaderMaterial::~ShaderMaterial() {
 /////////////////////////////////
 
 HashMap<BaseMaterial3D::MaterialKey, BaseMaterial3D::ShaderData, BaseMaterial3D::MaterialKey> BaseMaterial3D::shader_map;
+String BaseMaterial3D::extra_declarations;
+String BaseMaterial3D::extra_fragment;
+
+void BaseMaterial3D::set_extra_shader_code(const String &p_declarations, const String &p_fragment) {
+	extra_declarations = p_declarations;
+	extra_fragment = p_fragment;
+}
 Mutex BaseMaterial3D::shader_map_mutex;
 BaseMaterial3D::ShaderNames *BaseMaterial3D::shader_names = nullptr;
 Mutex BaseMaterial3D::material_mutex;
@@ -1487,6 +1494,11 @@ vec4 triplanar_texture(sampler2D p_sampler, vec3 p_weights, vec3 p_triplanar_pos
 )";
 	}
 
+	const bool extra = shading_mode != SHADING_MODE_UNSHADED && !extra_fragment.is_empty();
+	if (extra) {
+		code += "\n" + extra_declarations + "\n";
+	}
+
 	// Generate fragment shader.
 	code += R"(
 void fragment() {)";
@@ -2081,6 +2093,10 @@ void fragment() {)";
 		STREAMING_LOD = 0.5 * log2(max(footprint_sq, 1e-30)) + 12.0;
 	}
 )";
+	}
+
+	if (extra) {
+		code += "\n" + extra_fragment + "\n";
 	}
 
 	code += "}\n";

@@ -50,7 +50,7 @@ public:
 	~MotionVectorsStore();
 
 	void process(Ref<RenderSceneBuffersRD> p_render_buffers,
-			const Projection &p_current_projection, const Transform3D &p_current_transform,
-			const Projection &p_previous_projection, const Transform3D &p_previous_transform);
+			const Projection *p_current_projection, const Transform3D &p_current_transform,
+			const Projection *p_previous_projection, const Transform3D &p_previous_transform);
 };
 } //namespace RendererRD

@@ -242,6 +242,11 @@ private:
 
 public:
 	static Fog *get_singleton() { return singleton; }
+#ifdef TOOLS_ENABLED
+	bool owns_volume_shader(const ShaderRD *p_shader) const {
+		return p_shader == &volumetric_fog.shader || p_shader == &volumetric_fog.process_shader;
+	}
+#endif
 
 	Fog();
 	~Fog();

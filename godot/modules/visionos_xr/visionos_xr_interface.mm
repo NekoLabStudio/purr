@@ -229,7 +229,7 @@ bool VisionOSXRInterface::CompositorServicesData::initialize(XRServer *p_xr_serv
 
 	// Head tracker initialization
 	head_tracker.instantiate();
-	head_tracker->set_tracker_type(XRServer::TRACKER_HEAD);
+	head_tracker->set_tracker_type(XRServer::TRACKER_CAMERA);
 	head_tracker->set_tracker_name("head");
 	head_tracker->set_tracker_desc("Device head pose");
 	p_xr_server->add_tracker(head_tracker);

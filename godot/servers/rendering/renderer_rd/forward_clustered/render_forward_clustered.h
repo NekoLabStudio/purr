@@ -34,6 +34,7 @@
 #include "servers/rendering/multi_uma_buffer.h"
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
 #include "servers/rendering/renderer_rd/effects/fsr2.h"
+#include "servers/rendering/renderer_rd/effects/fsr_auto.h"
 #include "servers/rendering/renderer_rd/effects/motion_vectors_store.h"
 #include "servers/rendering/renderer_rd/effects/ss_effects.h"
 #include "servers/rendering/renderer_rd/effects/taa.h"
@@ -95,10 +96,25 @@ public:
 
 	private:
 		RenderSceneBuffersRD *render_buffers = nullptr;
-		RendererRD::FSR2Context *fsr2_context = nullptr;
+		// The temporal upscalers' contexts outlive a change of scale (the render buffers being
+		// configured again): created for the largest input, they take each frame's size, so a
+		// change keeps their history and doesn't build a new context.
+		struct Upscaler {
+			RendererRD::FSR2Context *fsr2_context = nullptr;
+			Size2i fsr2_max_render_size;
+			Size2i fsr2_target_size;
 #ifdef METAL_MFXTEMPORAL_ENABLED
-		RendererRD::MFXTemporalContext *mfx_temporal_context = nullptr;
+			RendererRD::MFXTemporalContext *mfx_temporal_context = nullptr;
+			Size2i mfx_temporal_target_size;
+			RD::DataFormat mfx_temporal_color_format = RD::DATA_FORMAT_MAX;
+			RD::DataFormat mfx_temporal_depth_format = RD::DATA_FORMAT_MAX;
 #endif
+			Ref<RefCounted> fsr_auto_context;
+		} upscalers[RendererSceneRender::MAX_RENDER_VIEWS];
+		uint64_t last_upscale_frame = 0;
+		uint32_t upscale_views = 0;
+		RSE::ViewportScaling3DMode upscale_mode = RSE::VIEWPORT_SCALING_3D_MODE_MAX;
+		void _free_upscalers();
 
 	public:
 		ClusterBuilderRD *cluster_builder = nullptr;
@@ -143,12 +159,14 @@ public:
 		RID get_voxelgi(uint32_t p_layer) { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_VOXEL_GI, p_layer, 0); }
 		RID get_voxelgi_msaa(uint32_t p_layer) { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_VOXEL_GI_MSAA, p_layer, 0); }
 
-		void ensure_fsr2(RendererRD::FSR2Effect *p_effect);
-		RendererRD::FSR2Context *get_fsr2_context() const { return fsr2_context; }
+		bool begin_upscaling(uint64_t p_frame);
+		Ref<RefCounted> &get_fsr_auto_context(uint32_t p_view) { return upscalers[p_view].fsr_auto_context; }
+		bool ensure_fsr2(RendererRD::FSR2Effect *p_effect, uint32_t p_view);
+		RendererRD::FSR2Context *get_fsr2_context(uint32_t p_view) const { return upscalers[p_view].fsr2_context; }
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
-		bool ensure_mfx_temporal(RendererRD::MFXTemporalEffect *p_effect);
-		RendererRD::MFXTemporalContext *get_mfx_temporal_context() const { return mfx_temporal_context; }
+		bool ensure_mfx_temporal(RendererRD::MFXTemporalEffect *p_effect, uint32_t p_view);
+		RendererRD::MFXTemporalContext *get_mfx_temporal_context(uint32_t p_view) const { return upscalers[p_view].mfx_temporal_context; }
 #endif
 
 		RID get_color_only_fb();
@@ -159,6 +177,7 @@ public:
 
 		virtual void configure(RenderSceneBuffersRD *p_render_buffers) override;
 		virtual void free_data() override;
+		~RenderBufferDataForwardClustered();
 
 		static RD::DataFormat get_specular_format();
 		static uint32_t get_specular_usage_bits(bool p_resolve, bool p_msaa, bool p_storage);
@@ -239,6 +258,7 @@ private:
 		bool use_directional_soft_shadow = false;
 		SceneShaderForwardClustered::ShaderSpecialization base_specialization = {};
 		bool use_material_feedback = false;
+		bool warming = false;
 
 		RenderListParameters(GeometryInstanceSurfaceDataCache **p_elements, RenderElementInfo *p_element_info, int p_element_count, bool p_reverse_cull, PassMode p_pass_mode, uint32_t p_color_pass_flags, bool p_no_gi, bool p_use_directional_soft_shadows, RID p_render_pass_uniform_set, bool p_force_wireframe = false, const Vector2 &p_uv_offset = Vector2(), float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, uint32_t p_view_count = 1, uint32_t p_element_offset = 0, SceneShaderForwardClustered::ShaderSpecialization p_base_specialization = {}, bool p_use_material_feedback = false) {
 			elements = p_elements;
@@ -328,6 +348,7 @@ private:
 			float volumetric_fog_inv_length;
 			float volumetric_fog_detail_spread;
 			uint32_t volumetric_fog_pad;
+			float radiance_centre_scale[4];
 		};
 
 		struct PushConstantUbershader {
@@ -418,6 +439,7 @@ private:
 		bool lightmap_has_specular[MAX_LIGHTMAPS];
 		uint32_t lightmaps_used = 0;
 		uint32_t max_lightmaps;
+		uint32_t max_voxel_textures;
 		RID lightmap_buffer;
 
 		MultiUmaBuffer<1u> instance_buffer[RENDER_LIST_MAX] = { MultiUmaBuffer<1u>("RENDER_LIST_OPAQUE"), MultiUmaBuffer<1u>("RENDER_LIST_MOTION"), MultiUmaBuffer<1u>("RENDER_LIST_ALPHA"), MultiUmaBuffer<1u>("RENDER_LIST_SECONDARY") };
@@ -492,7 +514,7 @@ private:
 	void _render_list_with_draw_list(RenderListParameters *p_params, RID p_framebuffer, BitField<RD::DrawFlags> p_draw_flags = RD::DRAW_DEFAULT_ALL, const Vector<Color> &p_clear_color_values = Vector<Color>(), float p_clear_depth_value = 0.0, uint32_t p_clear_stencil_value = 0, const Rect2 &p_region = Rect2());
 
 	void _fill_instance_data(RenderListType p_render_list, int *p_render_info = nullptr, uint32_t p_offset = 0, int32_t p_max_elements = -1, bool p_update_buffer = true);
-	void _fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_using_sdfgi = false, bool p_using_opaque_gi = false, bool p_using_motion_pass = false, bool p_append = false);
+	void _fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_using_sdfgi = false, bool p_using_opaque_gi = false, bool p_using_motion_pass = false, bool p_append = false, float p_shadow_lod_floor = 0.0f);
 
 	HashMap<Size2i, RID> sdfgi_framebuffer_size_cache;
 
@@ -510,6 +532,7 @@ private:
 			FLAG_PASS_OPAQUE = 2,
 			FLAG_PASS_ALPHA = 4,
 			FLAG_PASS_SHADOW = 8,
+			FLAG_DEPTH_USE_VISIBLE_SURFACE = 16,
 			FLAG_USES_SHARED_SHADOW_MATERIAL = 128,
 			FLAG_USES_SUBSURFACE_SCATTERING = 2048,
 			FLAG_USES_SCREEN_TEXTURE = 4096,
@@ -553,6 +576,7 @@ private:
 		uint32_t flags = 0;
 		uint32_t surface_index = 0;
 		bool uses_lightmap_specular = false;
+		uint16_t viewport_features[RSE::VIEWPORT_MSAA_MAX] = {};
 		uint32_t color_pass_inclusion_mask = 0;
 
 		void *surface = nullptr;
@@ -663,7 +687,12 @@ private:
 				uint32_t use_lightmaps : 1;
 				uint32_t use_voxelgi : 1;
 				uint32_t use_sdfgi : 1;
-				uint32_t use_multiview : 1;
+				uint32_t skip_default_depth : 1;
+				uint32_t use_single_sample_color : 1;
+				uint32_t multiview_sample_mask : RSE::VIEWPORT_MSAA_MAX;
+				uint32_t multiview_depth_mask : RSE::VIEWPORT_MSAA_MAX;
+				uint32_t multiview_normal_mask : RSE::VIEWPORT_MSAA_MAX;
+				uint32_t multiview_voxelgi_mask : RSE::VIEWPORT_MSAA_MAX;
 				uint32_t use_16_bit_shadows : 1;
 				uint32_t use_32_bit_shadows : 1;
 				uint32_t use_shadow_cubemaps : 1;
@@ -671,6 +700,8 @@ private:
 			};
 		};
 	};
+
+	static_assert(sizeof(GlobalPipelineData) == sizeof(uint32_t), "Pipeline requirements must fit in the cache key.");
 
 	GlobalPipelineData global_pipeline_data_compiled = {};
 	GlobalPipelineData global_pipeline_data_required = {};
@@ -763,6 +794,9 @@ private:
 
 	RendererRD::TAA *taa = nullptr;
 	RendererRD::FSR2Effect *fsr2_effect = nullptr;
+#ifdef FSR_AUTO_ENABLED
+	RendererRD::FSRAutoEffect fsr_auto;
+#endif
 	RendererRD::SSEffects *ss_effects = nullptr;
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
@@ -829,6 +863,12 @@ protected:
 
 public:
 	static RenderForwardClustered *get_singleton() { return singleton; }
+
+	void flush_pending_geometry() {
+		if (geometry_instance_dirty_list.first()) {
+			_update_dirty_geometry_instances();
+		}
+	}
 
 	ClusterBuilderSharedDataRD *get_cluster_builder_shared() { return &cluster_builder_shared; }
 	RendererRD::SSEffects *get_ss_effects() { return ss_effects; }

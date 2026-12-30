@@ -201,35 +201,35 @@ void Scatter3D::_update_body() {
 void Scatter3D::_update_far() {
 	const bool wanted = impostor.is_valid() && impostor->get_texture().is_valid() && impostor_distance > 0.0 && get_multimesh().is_valid();
 	if (!wanted) {
-		if (far != nullptr) {
-			far->queue_free();
-			far = nullptr;
+		if (impostor_mesh != nullptr) {
+			impostor_mesh->queue_free();
+			impostor_mesh = nullptr;
 			set_visibility_range_end(0.0);
 		}
 		return;
 	}
-	if (far == nullptr) {
-		far = memnew(MultiMeshInstance3D);
-		add_child(far, false, INTERNAL_MODE_BACK); // Not saved: made again from the properties.
+	if (impostor_mesh == nullptr) {
+		impostor_mesh = memnew(MultiMeshInstance3D);
+		add_child(impostor_mesh, false, INTERNAL_MODE_BACK); // Not saved: made again from the properties.
 	}
-	const Ref<MultiMesh> near = get_multimesh();
+	const Ref<MultiMesh> detail_mesh = get_multimesh();
 	Ref<MultiMesh> copies;
 	copies.instantiate();
 	copies->set_transform_format(MultiMesh::TRANSFORM_3D);
 	copies->set_mesh(impostor->get_mesh());
-	copies->set_instance_count(near->get_instance_count());
-	copies->set_buffer(near->get_buffer());
-	far->set_multimesh(copies);
-	far->set_cast_shadows_setting(get_cast_shadows_setting());
-	far->set_layer_mask(get_layer_mask());
+	copies->set_instance_count(detail_mesh->get_instance_count());
+	copies->set_buffer(detail_mesh->get_buffer());
+	impostor_mesh->set_multimesh(copies);
+	impostor_mesh->set_cast_shadows_setting(get_cast_shadows_setting());
+	impostor_mesh->set_layer_mask(get_layer_mask());
 	// Each takes over from the other across a few metres, fading.
 	const float margin = MAX(impostor_distance * 0.05f, 1.0f);
 	set_visibility_range_end(impostor_distance + margin);
 	set_visibility_range_end_margin(margin);
 	set_visibility_range_fade_mode(VISIBILITY_RANGE_FADE_SELF);
-	far->set_visibility_range_begin(impostor_distance - margin);
-	far->set_visibility_range_begin_margin(margin);
-	far->set_visibility_range_fade_mode(VISIBILITY_RANGE_FADE_SELF);
+	impostor_mesh->set_visibility_range_begin(impostor_distance - margin);
+	impostor_mesh->set_visibility_range_begin_margin(margin);
+	impostor_mesh->set_visibility_range_fade_mode(VISIBILITY_RANGE_FADE_SELF);
 }
 
 void Scatter3D::set_impostor(const Ref<Impostor> &p_impostor) {

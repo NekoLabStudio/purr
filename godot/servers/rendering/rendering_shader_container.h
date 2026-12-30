@@ -296,6 +296,9 @@ public:
 
 	bool set_code_from_spirv(const String &p_shader_name, Span<RDC::ShaderStageSPIRVData> p_spirv);
 	RDC::ShaderReflection get_shader_reflection() const;
+	// An export can intentionally leave a variant for the target device
+	// when its minimum profile cannot represent that shader.
+	virtual bool requires_runtime_compilation() const { return false; }
 	bool from_bytes(const PackedByteArray &p_bytes);
 	PackedByteArray to_bytes() const;
 	bool compress_code(const uint8_t *p_decompressed_bytes, uint32_t p_decompressed_size, uint8_t *p_compressed_bytes, uint32_t *r_compressed_size, uint32_t *r_compressed_flags) const;
@@ -307,7 +310,11 @@ public:
 class RenderingShaderContainerFormat : public RenderingDeviceCommons {
 	GDSOFTCLASS(RenderingShaderContainerFormat, RenderingDeviceCommons);
 
+protected:
+	bool strip_debug = false;
+
 public:
+	void set_strip_debug(bool p_strip_debug) { strip_debug = p_strip_debug; }
 	virtual Ref<RenderingShaderContainer> create_container() const = 0;
 	virtual ShaderLanguageVersion get_shader_language_version() const = 0;
 	virtual ShaderSpirvVersion get_shader_spirv_version(ShaderStage p_stage) const = 0;

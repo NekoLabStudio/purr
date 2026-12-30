@@ -63,7 +63,7 @@ WetSurfacesEffect::~WetSurfacesEffect() {
 void WetSurfacesEffect::_draw(int p_callback_type, const RenderData *p_render_data) {
 	const Ref<RenderSceneBuffersRD> buffers = p_render_data->get_render_scene_buffers();
 	if (!ScreenEffect::usable(buffers) || !buffers->has_texture(SNAME("forward_clustered"), SNAME("normal_roughness"))) {
-		return; // Forward+ only: the Mobile renderer keeps no normals.
+		return; // This pass needs the normal buffer.
 	}
 	const float wetness = global(SkyGlobals::WETNESS);
 	if (wetness <= 0.001f) {

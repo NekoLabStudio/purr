@@ -39,6 +39,32 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/resources/material.h"
 #include "servers/rendering/rendering_server.h"
 
+// After a shift of the world the renderer has moved the instance already: what was sent before,
+// moved by the shift since, is sent again only if the node has moved on its own as well.
+void VisualInstance3D::_set_server_transform(const Transform3D &p_transform) {
+	const Ref<World3D> world = is_inside_tree() ? get_world_3d() : Ref<World3D>();
+	const Vector3 shift = world.is_valid() ? world->get_rendering_shift() : Vector3();
+	if (transform_sent && shift != sent_shift) {
+		sent_transform.origin += shift - sent_shift;
+		sent_shift = shift;
+		// Recomputed after a shift, a transform differs from the shifted one in its last bits.
+		if (sent_transform.basis == p_transform.basis && sent_transform.origin.distance_squared_to(p_transform.origin) < 1e-6) {
+			return;
+		}
+	}
+	sent_shift = shift;
+	sent_transform = p_transform;
+	transform_sent = true;
+	RS::get_singleton()->instance_set_transform(instance, p_transform);
+}
+
+void VisualInstance3D::update_server_transform() {
+	if (is_inside_tree() && _is_vi_visible()) {
+		transform_sent = false;
+		_set_server_transform(_is_using_identity_transform() ? Transform3D() : get_global_transform());
+	}
+}
+
 AABB VisualInstance3D::get_aabb() const {
 	AABB ret;
 	GDVIRTUAL_CALL(_get_aabb, ret);
@@ -58,7 +84,7 @@ void VisualInstance3D::_update_visibility() {
 	if (visible && !already_visible) {
 		if (!_is_using_identity_transform()) {
 			Transform3D gt = get_global_transform();
-			RS::get_singleton()->instance_set_transform(instance, gt);
+			_set_server_transform(gt);
 		}
 	}
 
@@ -72,17 +98,17 @@ void VisualInstance3D::set_instance_use_identity_transform(bool p_enable) {
 	if (is_inside_tree()) {
 		if (p_enable) {
 			// Want to make sure instance is using identity transform.
-			RS::get_singleton()->instance_set_transform(instance, Transform3D());
+			_set_server_transform(Transform3D());
 		} else {
 			// Want to make sure instance is up to date.
-			RS::get_singleton()->instance_set_transform(instance, get_global_transform());
+			_set_server_transform(get_global_transform());
 		}
 	}
 }
 
 void VisualInstance3D::fti_update_servers_xform() {
 	if (!_is_using_identity_transform()) {
-		RS::get_singleton()->instance_set_transform(get_instance(), _get_cached_global_transform_interpolated());
+		_set_server_transform(_get_cached_global_transform_interpolated());
 	}
 }
 
@@ -98,7 +124,7 @@ void VisualInstance3D::_notification(int p_what) {
 			// ToDo : Can we turn off notify transform for physics interpolated cases?
 			if (_is_vi_visible() && !(is_inside_tree() && get_tree()->is_physics_interpolation_enabled()) && !_is_using_identity_transform()) {
 				// Physics interpolation global off, always send.
-				RenderingServer::get_singleton()->instance_set_transform(instance, get_global_transform());
+				_set_server_transform(get_global_transform());
 			}
 		} break;
 
@@ -112,6 +138,7 @@ void VisualInstance3D::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_EXIT_WORLD: {
+			transform_sent = false; // Another world's renderer state from here on.
 			RenderingServer::get_singleton()->instance_set_scenario(instance, RID());
 			RenderingServer::get_singleton()->instance_attach_skeleton(instance, RID());
 			_set_vi_visible(false);
@@ -398,6 +425,16 @@ GeometryInstance3D::ShadowCastingSetting GeometryInstance3D::get_cast_shadows_se
 	return shadow_casting_setting;
 }
 
+void GeometryInstance3D::set_shadow_max_distance(float p_distance) {
+	ERR_FAIL_COND(p_distance < 0.0f);
+	shadow_max_distance = p_distance;
+	RS::get_singleton()->instance_geometry_set_shadow_max_distance(get_instance(), shadow_max_distance);
+}
+
+float GeometryInstance3D::get_shadow_max_distance() const {
+	return shadow_max_distance;
+}
+
 void GeometryInstance3D::set_extra_cull_margin(float p_margin) {
 	ERR_FAIL_COND(p_margin < 0);
 	extra_cull_margin = p_margin;
@@ -573,6 +610,9 @@ void GeometryInstance3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_cast_shadows_setting", "shadow_casting_setting"), &GeometryInstance3D::set_cast_shadows_setting);
 	ClassDB::bind_method(D_METHOD("get_cast_shadows_setting"), &GeometryInstance3D::get_cast_shadows_setting);
 
+	ClassDB::bind_method(D_METHOD("set_shadow_max_distance", "distance"), &GeometryInstance3D::set_shadow_max_distance);
+	ClassDB::bind_method(D_METHOD("get_shadow_max_distance"), &GeometryInstance3D::get_shadow_max_distance);
+
 	ClassDB::bind_method(D_METHOD("set_lod_bias", "bias"), &GeometryInstance3D::set_lod_bias);
 	ClassDB::bind_method(D_METHOD("get_lod_bias"), &GeometryInstance3D::get_lod_bias);
 
@@ -622,6 +662,7 @@ void GeometryInstance3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "material_overlay", PROPERTY_HINT_RESOURCE_TYPE, "BaseMaterial3D,ShaderMaterial", PROPERTY_USAGE_DEFAULT), "set_material_overlay", "get_material_overlay");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "transparency", PROPERTY_HINT_RANGE, "0.0,1.0,0.01"), "set_transparency", "get_transparency");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "cast_shadow", PROPERTY_HINT_ENUM, "Off,On,Double-Sided,Shadows Only"), "set_cast_shadows_setting", "get_cast_shadows_setting");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shadow_max_distance", PROPERTY_HINT_RANGE, "0.0,4096.0,0.01,or_greater,suffix:m"), "set_shadow_max_distance", "get_shadow_max_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "extra_cull_margin", PROPERTY_HINT_RANGE, "0,16384,0.01,suffix:m"), "set_extra_cull_margin", "get_extra_cull_margin");
 	ADD_PROPERTY(PropertyInfo(Variant::AABB, "custom_aabb", PROPERTY_HINT_NONE, "suffix:m"), "set_custom_aabb", "get_custom_aabb");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lod_bias", PROPERTY_HINT_RANGE, "0.001,128,0.001"), "set_lod_bias", "get_lod_bias");

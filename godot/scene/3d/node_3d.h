@@ -243,6 +243,10 @@ public:
 
 	Ref<World3D> get_world_3d() const;
 
+	// A floating origin moved the world this node is in by p_by, all of it at once (World3D::shift()), and the
+	// node with it: positions it keeps in global space, outside its transform, move by p_by too.
+	virtual void world_shifted(const Vector3 &p_by) {}
+
 	void set_position(const Vector3 &p_position);
 
 	void set_rotation_edit_mode(RotationEditMode p_mode);

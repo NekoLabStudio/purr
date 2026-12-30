@@ -36,7 +36,6 @@
 #include "core/math/projection.h"
 #include "core/templates/local_vector.h"
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
-#include "servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/storage/variant_converters.h"
 
@@ -2664,13 +2663,6 @@ RSE::CullMode RendererRD::MaterialStorage::material_get_cull_mode(RID p_material
 			return (RSE::CullMode)sd_clustered->cull_mode;
 		}
 #endif // FORWARD_RD_ENABLED
-
-#ifdef MOBILE_RD_ENABLED
-		RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData *sd_mobile = dynamic_cast<RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData *>(material->shader->data);
-		if (sd_mobile) {
-			return (RSE::CullMode)sd_mobile->cull_mode;
-		}
-#endif // MOBILE_RD_ENABLED
 	}
 
 	return RSE::CULL_MODE_DISABLED;

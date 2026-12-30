@@ -20,6 +20,7 @@ def get_doc_classes():
         "LightShaftsEffect",
         "LocalExposureEffect",
         "MotionBlurEffect",
+        "RadianceGrid",
         "RecommendedGraphics",
         "VignetteEffect",
         "WetSurfacesEffect",

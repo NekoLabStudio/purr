@@ -50,6 +50,11 @@ protected:
 public:
 	static void init_shaders();
 	static void finish_shaders();
+#ifdef TOOLS_ENABLED
+	static Vector<Ref<Shader>> get_builtin_shaders() {
+		return { billboard_shader, billboard_additive_shader, local_shader, local_additive_shader };
+	}
+#endif
 
 	void set_width(float p_width);
 	float get_width() const;
@@ -110,6 +115,7 @@ public:
 	real_t get_current_length() const;
 
 	PackedStringArray get_configuration_warnings() const override;
+	virtual void world_shifted(const Vector3 &p_by) override;
 
 private:
 	// Ribbon

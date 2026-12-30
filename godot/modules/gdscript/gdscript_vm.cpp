@@ -37,6 +37,29 @@
 #include "core/os/os.h"
 #include "core/profiling/profiling.h"
 
+#include <atomic>
+
+// Purr: OPCODE_OPERATOR's remembered types, written once by whichever thread
+// runs the line first and read by any: whoever sees them sees the function too.
+static _FORCE_INLINE_ uint32_t _load_operator_signature(const int *p_code) {
+#if defined(__GNUC__) || defined(__clang__)
+	return (uint32_t)__atomic_load_n(p_code, __ATOMIC_ACQUIRE);
+#else
+	const uint32_t signature = (uint32_t)*const_cast<const volatile int *>(p_code);
+	std::atomic_thread_fence(std::memory_order_acquire);
+	return signature;
+#endif
+}
+
+static _FORCE_INLINE_ void _store_operator_signature(int *p_code, uint32_t p_signature) {
+#if defined(__GNUC__) || defined(__clang__)
+	__atomic_store_n(p_code, (int)p_signature, __ATOMIC_RELEASE);
+#else
+	std::atomic_thread_fence(std::memory_order_release);
+	*const_cast<volatile int *>(p_code) = (int)p_signature;
+#endif
+}
+
 #ifdef DEBUG_ENABLED
 
 static bool _profile_count_as_native(const Object *p_base_obj, const StringName &p_methodname) {
@@ -733,7 +756,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 				GET_VARIANT_PTR(b, 1);
 				GET_VARIANT_PTR(dst, 2);
 				// Compute signatures (types of operands) so it can be optimized when matching.
-				uint32_t op_signature = _code_ptr[ip + 5];
+				// Purr: read with acquire, as another thread may be storing it below for the first time.
+				uint32_t op_signature = _load_operator_signature(&_code_ptr[ip + 5]);
 				uint32_t actual_signature = (a->get_type() << 8) | (b->get_type());
 
 #ifdef DEBUG_ENABLED
@@ -766,10 +790,13 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 
 						// Check again in case another thread already set it.
 						if (_code_ptr[ip + 5] == 0) {
-							_code_ptr[ip + 5] = actual_signature;
+							// Purr: the signature last, once the rest can be read. Stored first (as upstream),
+							// a thread running this line for the first time too could match it, then call
+							// a function not there yet.
 							_code_ptr[ip + 6] = static_cast<int>(ret_type);
 							Variant::ValidatedOperatorEvaluator *tmp = reinterpret_cast<Variant::ValidatedOperatorEvaluator *>(&_code_ptr[ip + 7]);
 							*tmp = op_func;
+							_store_operator_signature(&_code_ptr[ip + 5], actual_signature);
 						}
 					}
 					initializer_mutex.unlock();
@@ -3375,7 +3402,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 
 #ifdef DEBUG_ENABLED
 				if (ref.size() != 1 || ce.error != Callable::CallError::CALL_OK) {
-					err_text = vformat(R"(There was an error calling "_iter_next" on iterator object of type "%s".)", GDScript::debug_get_script_name(obj->get_script_instance()->get_script()));
+					// TODO: Output type of object instead of the object after GH-125022. (Also add test after message does not contain object id.)
+					err_text = vformat(R"(There was an error calling "_iter_next" on iterator object of type "%s".)", obj);
 					OPCODE_BREAK;
 				}
 #endif
@@ -3390,7 +3418,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 					*iterator = obj->callp(CoreStringName(_iter_get), const_cast<const Variant **>(&state_ptr), 1, ce);
 #ifdef DEBUG_ENABLED
 					if (ce.error != Callable::CallError::CALL_OK) {
-						err_text = vformat(R"(There was an error calling "_iter_get" on iterator object of type "%s".)", GDScript::debug_get_script_name(obj->get_script_instance()->get_script()));
+						// TODO: Output type of object instead of the object after GH-125022. (Also add test after message does not contain object id.)
+						err_text = vformat(R"(There was an error calling "_iter_get" on iterator object of type "%s".)", obj);
 						OPCODE_BREAK;
 					}
 #endif
@@ -3734,7 +3763,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 
 #ifdef DEBUG_ENABLED
 				if (VariantInternal::get_array(state)->size() != 1 || ce.error != Callable::CallError::CALL_OK) {
-					err_text = vformat(R"(There was an error calling "_iter_next" on iterator object of type "%s".)", GDScript::debug_get_script_name(obj->get_script_instance()->get_script()));
+					// TODO: Output type of object instead of the object after GH-125022. (Also add test after message does not contain object id.)
+					err_text = vformat(R"(There was an error calling "_iter_next" on iterator object of type "%s".)", obj);
 					OPCODE_BREAK;
 				}
 #endif
@@ -3750,7 +3780,8 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 					*iterator = obj->callp(CoreStringName(_iter_get), const_cast<const Variant **>(&state_ptr), 1, ce);
 #ifdef DEBUG_ENABLED
 					if (ce.error != Callable::CallError::CALL_OK) {
-						err_text = vformat(R"(There was an error calling "_iter_get" on iterator object of type "%s".)", GDScript::debug_get_script_name(obj->get_script_instance()->get_script()));
+						// TODO: Output type of object instead of the object after GH-125022. (Also add test after message does not contain object id.)
+						err_text = vformat(R"(There was an error calling "_iter_get" on iterator object of type "%s".)", obj);
 						OPCODE_BREAK;
 					}
 #endif

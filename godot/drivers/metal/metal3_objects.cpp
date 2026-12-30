@@ -392,6 +392,12 @@ void MDCommandBuffer::bind_pipeline(RDD::PipelineID p_pipeline) {
 				// Push constants belong to the previous shader; RD requires them to be supplied again.
 				render.dirty.clear_flag(RenderState::DIRTY_PUSH);
 				push_constant_binding = MetalPushConstantBinding();
+				if (render.pipeline->shader->uses_argument_buffers != rp->shader->uses_argument_buffers) {
+					// Baked and runtime-compiled shaders can differ in binding model (direct slot vs argument buffers).
+					// Both write the same encoder buffer slots, but each tracks them in its own cache.
+					binding_cache.buffers.clear();
+					render.clear_arg_buffer_cache();
+				}
 			}
 			render.dirty.set_flag((RenderState::DirtyFlag)(RenderState::DIRTY_PIPELINE | RenderState::DIRTY_RASTER));
 			// Mark all uniforms as dirty, as variants of a shader pipeline may have a different entry point ABI,
@@ -1076,11 +1082,7 @@ void MDCommandBuffer::_render_set_dirty_state() {
 	}
 
 	if (render.dirty.has_flag(RenderState::DIRTY_VERTEX)) {
-		uint32_t p_binding_count = render.vertex_buffers.size();
-		if (p_binding_count > 0) {
-			uint32_t first = device_driver->get_metal_buffer_index_for_vertex_attribute_binding(p_binding_count - 1);
-			render.encoder->setVertexBuffers(render.vertex_buffers.ptr(), render.vertex_offsets.ptr(), NS::Range(first, p_binding_count));
-		}
+		_bind_vertex_streams(false);
 	}
 
 	if (sync_mode == RDM::SyncMode::HazardTracking) {
@@ -1402,14 +1404,37 @@ void MDCommandBuffer::render_draw(uint32_t p_vertex_count,
 	enc->drawPrimitives(render.pipeline->raster_state.render_primitive, p_base_vertex, p_vertex_count, p_instance_count, p_first_instance);
 }
 
+void MDCommandBuffer::_bind_vertex_streams(bool p_offsets_only) {
+	const uint32_t count = render.vertex_buffers.size();
+	if (!count) {
+		return;
+	}
+	// The arrays are in ascending Metal slot order. Split the contiguous
+	// update around the view mask for both a new encoder and subsequent draws.
+	const uint32_t first = device_driver->get_metal_buffer_index_for_vertex_attribute_binding(count - 1);
+	const uint32_t lower = first < VIEW_MASK_BUFFER_INDEX ? VIEW_MASK_BUFFER_INDEX - first : 0;
+	auto bind = [&](uint32_t p_start, uint32_t p_offset, uint32_t p_count) {
+		if (p_offsets_only) {
+			for (uint32_t i = 0; i < p_count; i++) {
+				render.encoder->setVertexBufferOffset(render.vertex_offsets[p_offset + i], p_start + i);
+			}
+		} else {
+			render.encoder->setVertexBuffers(render.vertex_buffers.ptr() + p_offset, render.vertex_offsets.ptr() + p_offset, NS::Range(p_start, p_count));
+		}
+	};
+	if (lower) {
+		bind(first, 0, lower);
+	}
+	bind(lower ? VIEW_MASK_BUFFER_INDEX + 1 : first, lower, count - lower);
+}
+
 void MDCommandBuffer::render_bind_vertex_buffers(uint32_t p_binding_count, const RDD::BufferID *p_buffers, const uint64_t *p_offsets, uint64_t p_dynamic_offsets) {
 	DEV_ASSERT(type == MDCommandBufferStateType::Render);
 
+	// A change of count moves the start of the reversed binding range.
+	bool same = render.vertex_buffers.size() == p_binding_count && !render.dirty.has_flag(RenderState::DIRTY_VERTEX);
 	render.vertex_buffers.resize(p_binding_count);
 	render.vertex_offsets.resize(p_binding_count);
-
-	// Are the existing buffer bindings the same?
-	bool same = true;
 
 	// Reverse the buffers, as their bindings are assigned in descending order.
 	for (uint32_t i = 0; i < p_binding_count; i += 1) {
@@ -1422,7 +1447,7 @@ void MDCommandBuffer::render_bind_vertex_buffers(uint32_t p_binding_count, const
 			p_dynamic_offsets >>= 2;
 			dynamic_offset = frame_idx * dyn_buf->size_bytes;
 		}
-		if (render.vertex_buffers[i] != buf_info->buffer.get()) {
+		if (!same || render.vertex_buffers[i] != buf_info->buffer.get()) {
 			render.vertex_buffers[i] = buf_info->buffer.get();
 			same = false;
 		}
@@ -1431,16 +1456,7 @@ void MDCommandBuffer::render_bind_vertex_buffers(uint32_t p_binding_count, const
 	}
 
 	if (render.encoder) {
-		uint32_t first = device_driver->get_metal_buffer_index_for_vertex_attribute_binding(p_binding_count - 1);
-		if (same) {
-			NS::UInteger *offset_ptr = render.vertex_offsets.ptr();
-			for (uint32_t i = first; i < first + p_binding_count; i++) {
-				render.encoder->setVertexBufferOffset(*offset_ptr, i);
-				offset_ptr++;
-			}
-		} else {
-			render.encoder->setVertexBuffers(render.vertex_buffers.ptr(), render.vertex_offsets.ptr(), NS::Range(first, p_binding_count));
-		}
+		_bind_vertex_streams(same);
 		render.dirty.clear_flag(RenderState::DIRTY_VERTEX);
 	} else {
 		render.dirty.set_flag(RenderState::DIRTY_VERTEX);

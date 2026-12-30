@@ -299,6 +299,8 @@ public:
 	void optimize_incremental(int p_passes);
 	ID insert(const AABB &p_box, void *p_userdata);
 	bool update(const ID &p_id, const AABB &p_box);
+	// Moves every volume by p_by: the tree's shape stays as it is, as all of it moves together.
+	void shift(const Vector3 &p_by);
 	void remove(const ID &p_id);
 	void get_elements(List<ID> *r_elements);
 

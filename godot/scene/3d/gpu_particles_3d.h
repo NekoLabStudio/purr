@@ -122,6 +122,7 @@ protected:
 
 public:
 	AABB get_aabb() const override;
+	virtual void world_shifted(const Vector3 &p_by) override;
 
 	void set_emitting(bool p_emitting);
 	void set_amount(int p_amount);

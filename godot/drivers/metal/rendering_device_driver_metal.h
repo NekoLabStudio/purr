@@ -38,6 +38,7 @@
 
 #include <Metal/Metal.hpp>
 
+#include <mutex>
 #include <optional>
 #include <variant>
 
@@ -98,8 +99,37 @@ protected:
 	RDD::FragmentShadingRateCapabilities fsr_capabilities;
 	RDD::FragmentDensityMapCapabilities fdm_capabilities;
 
-	NS::SharedPtr<MTL::BinaryArchive> archive;
-	uint32_t archive_count = 0;
+	// Adding functions compiles them synchronously. Let the compiler workers
+	// fill independent archives instead of making them queue behind one PSO.
+#ifdef MACOS_ENABLED
+	static constexpr int WRITERS = 4;
+#else
+	static constexpr int WRITERS = 2;
+#endif
+	struct PipelineWriter {
+		Mutex mutex;
+		NS::SharedPtr<MTL::BinaryArchive> archive;
+		bool dirty = false;
+	};
+#ifdef MACOS_ENABLED
+	// Allow small deltas from a mix of stereo, desktop and menu
+	// launches without displacing the initial compilation. The byte
+	// budget remains shared across all these files.
+	static constexpr int ARCHIVE_SLOTS = 16 * WRITERS;
+#else
+	static constexpr int ARCHIVE_SLOTS = 4 * WRITERS;
+#endif
+	PipelineWriter writers[WRITERS];
+	PipelineWriter *_try_lock_archive_writer(std::unique_lock<Mutex> &r_lock);
+	NS::SharedPtr<NS::Array> archive_sources;
+	std::atomic<uint32_t> archive_bypasses{ 0 };
+	std::atomic<uint32_t> archive_count{ 0 };
+	std::atomic<uint32_t> archive_hits{ 0 };
+	size_t archive_bytes = 0;
+#ifdef MACOS_ENABLED
+	// Folders Metal left in the user's cache directory for our writers.
+	LocalVector<String> archive_scratch;
+#endif
 	// DEV: When true, attempting to create a pipeline will fail if it cannot use the archive.
 	bool archive_fail_on_miss = false;
 
@@ -186,8 +216,6 @@ protected:
 	Error _initialize(uint32_t p_device_index, uint32_t p_frame_count);
 
 #pragma mark - Shader Cache
-
-	ShaderLoadStrategy _shader_load_strategy = ShaderLoadStrategy::DEFAULT;
 
 	/**
 	 * The shader cache is a map of hashes of the Metal source to shader cache entries.
@@ -571,7 +599,10 @@ public:
 	const MetalDeviceProperties &get_device_properties() const { return *device_properties; }
 
 	_FORCE_INLINE_ uint32_t get_metal_buffer_index_for_vertex_attribute_binding(uint32_t p_binding) {
-		return (device_properties->limits.maxPerStageBufferCount - 1) - p_binding;
+		// The vertex descriptor is shared by mono and multiview pipelines.
+		// Keep the eye range out of vertex streams, including previous positions.
+		const uint32_t index = (device_properties->limits.maxPerStageBufferCount - 1) - p_binding;
+		return index > VIEW_MASK_BUFFER_INDEX ? index : index - 1;
 	}
 
 	size_t get_texel_buffer_alignment_for_format(RDD::DataFormat p_format) const;

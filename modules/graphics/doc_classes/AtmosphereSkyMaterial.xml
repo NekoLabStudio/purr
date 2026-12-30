@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		A sky worked out from the air, as Hillaire's 2020 technique does: blue overhead, paler and hazier towards the horizon, reddening at dawn and dusk as the sun's light crosses more air, and the sun's disc dimmed and coloured by the air in front of it. The air's lookup tables are worked out on the GPU, again only as the sun moves or the air changes, so it costs little each frame. Give it to a [WorldEnvironment]'s [Sky], and add an [AerialPerspectiveEffect] to the environment's compositor for the same air between the camera and the scene.
-		It follows a [TimeOfDay]'s sun, even below the horizon; without one, [member sun_direction]. With [member volumetric_clouds], clouds with depth are raymarched round the camera, lit by the sun through the air, lowering to a grey deck as a [Weather3D] turns overcast and drifting with its wind; otherwise, and in the editor, painted clouds. At night, stars and the Milky Way turn with the sky and the moon shows its phase, as a [TimeOfDay] sets them, and in a [Weather3D]'s storm lightning lights the clouds. It needs the Forward+ or Mobile renderer.
+		It follows a [TimeOfDay]'s sun, even below the horizon; without one, [member sun_direction]. With [member volumetric_clouds], clouds with depth are raymarched round the camera, lit by the sun through the air, lowering to a grey deck as a [Weather3D] turns overcast and drifting with its wind; otherwise, and in the editor, painted clouds. At night, stars and the Milky Way turn with the sky and the moon shows its phase, as a [TimeOfDay] sets them, and in a [Weather3D]'s storm lightning lights the clouds.
 	</description>
 	<tutorials>
 		<link title="Time of day and weather">https://oss.nekolab.studio/purr/modules/time-of-day/#the-sky</link>

@@ -780,6 +780,15 @@ AudioStreamPlayer3D::AttenuationModel AudioStreamPlayer3D::get_attenuation_model
 	return attenuation_model;
 }
 
+// Its speed for the Doppler effect comes from where it was: those places moved with it. Where it is
+// now was noted as it moved, already shifted, so it's noted again.
+void AudioStreamPlayer3D::world_shifted(const Vector3 &p_by) {
+	velocity_tracker->shift(p_by);
+	if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
+		velocity_tracker->update_position(get_global_transform().origin);
+	}
+}
+
 void AudioStreamPlayer3D::set_doppler_tracking(DopplerTracking p_tracking) {
 	if (doppler_tracking == p_tracking) {
 		return;

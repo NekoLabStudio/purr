@@ -69,28 +69,29 @@ void ExportTemplateManager::_request_mirrors() {
 	mirrors_empty = true;
 	_update_install_button();
 
-	// Downloadable export templates are only available for stable and official alpha/beta/RC builds
-	// (which always have a number following their status, e.g. "alpha1").
-	// Therefore, don't display download-related features when using a development version
-	// (whose builds aren't numbered).
-	if (!strcmp(GODOT_VERSION_STATUS, "dev") || !strcmp(GODOT_VERSION_STATUS, "beta") || !strcmp(GODOT_VERSION_STATUS, "rc")) {
-		_set_empty_mirror_list();
-		mirrors_list->set_tooltip_text(TTRC("Official export templates aren't available for development builds."));
+	// Purr's export templates come with each Purr release on GitHub, as one .tpz named after
+	// Purr's version, so there's no list of mirrors to fetch.
 #ifdef REAL_T_IS_DOUBLE
-	} else if (true) {
+	_set_empty_mirror_list();
+	mirrors_list->set_tooltip_text(TTRC("Official export templates aren't available for double-precision builds."));
+#else
+	if (!_is_online()) {
 		_set_empty_mirror_list();
-		mirrors_list->set_tooltip_text(TTRC("Official export templates aren't available for double-precision builds."));
-#endif
-	} else if (!_is_online()) {
 		mirrors_list->set_tooltip_text(TTRC("Template downloading is disabled in offline mode."));
-	} else {
-		mirrors_list->set_tooltip_text(String());
+		return;
 	}
-
-	if (mirrors_list->get_tooltip_text().is_empty()) {
-		const String mirrors_metadata_url = vformat("https://godotengine.org/mirrorlist/%s.json", GODOT_VERSION_FULL_CONFIG);
-		mirrors_requester->request(mirrors_metadata_url);
+	mirrors_list->set_tooltip_text(String());
+	mirrors_list->add_item(TTRC("Purr releases on GitHub"));
+	mirrors_list->set_item_metadata(-1, vformat("https://github.com/NekoLabStudio/purr/releases/download/v%s/purr-%s-templates.tpz", GODOT_VERSION_BUILD, GODOT_VERSION_BUILD));
+	mirrors_list->set_disabled(false);
+	open_mirror->set_disabled(false);
+	mirrors_empty = false;
+	_update_install_button();
+	if (!is_downloading()) {
+		// Some tree buttons won't show until there's a mirror.
+		_update_template_tree();
 	}
+#endif
 }
 
 void ExportTemplateManager::_mirrors_request_completed(int p_result, int p_response_code, const PackedStringArray &p_headers, const PackedByteArray &p_body) {
@@ -502,6 +503,11 @@ void ExportTemplateManager::_initialize_template_data() {
 		info.description = TTRC("Build for Apple's visionOS.");
 		info.file_list = { "visionos.zip" };
 		template_data[TemplateID::VISIONOS] = info;
+
+		info.name = "tvOS";
+		info.description = TTRC("Build for Apple's tvOS.");
+		info.file_list = { "tvos.zip" };
+		template_data[TemplateID::TVOS] = info;
 	}
 
 	{
@@ -562,6 +568,14 @@ void ExportTemplateManager::_initialize_template_data() {
 #endif
 		info.group = TTR("Mobile", "Platform Group");
 		platform_map[PlatformID::VISIONOS] = info;
+
+		info.name = "tvOS";
+		info.icon = _get_platform_icon("tvOS");
+#ifndef MODULE_MONO_ENABLED
+		info.templates = { TemplateID::TVOS };
+#endif
+		info.group = TTR("Mobile", "Platform Group");
+		platform_map[PlatformID::TVOS] = info;
 	}
 	{
 		PlatformInfo info;
@@ -1354,6 +1368,7 @@ void ExportTemplateManager::_notification(int p_what) {
 			platform_map[PlatformID::ANDROID].group = TTR("Mobile", "Platform Group");
 			platform_map[PlatformID::IOS].group = TTR("Mobile", "Platform Group");
 			platform_map[PlatformID::VISIONOS].group = TTR("Mobile", "Platform Group");
+			platform_map[PlatformID::TVOS].group = TTR("Mobile", "Platform Group");
 			platform_map[PlatformID::COMMON].name = TTR("Common");
 			template_data[TemplateID::WEB_EXTENSIONS].name = TTR("Web with Extensions");
 			template_data[TemplateID::WEB_NOTHREADS].name = TTR("Web Single-Threaded");

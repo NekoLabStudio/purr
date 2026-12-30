@@ -35,27 +35,11 @@
 
 class RendererEnvironmentStorage {
 public:
-	union TonemapParameters {
-		// Shader vec4:
-		float tonemapper_params[4];
-
-		// Reinhard:
-		struct {
-			float white_squared;
-		};
-
-		// Filmic and ACES:
-		struct {
-			float white_tonemapped;
-		};
-
-		// AgX:
-		struct {
-			float awp_contrast;
-			float awp_toe_a;
-			float awp_slope;
-			float awp_w;
-		};
+	struct TonemapParameters {
+		float parametric_slope = 0.74f;
+		float parametric_toe = 0.95f;
+		float parametric_shoulder = 0.4f;
+		float parametric_white_clip = 0.02f;
 	};
 
 private:
@@ -83,11 +67,11 @@ private:
 		int camera_feed_id = 0;
 
 		// Tonemap
-		RSE::EnvironmentToneMapper tone_mapper;
 		float exposure = 1.0;
-		float white = 1.0;
-		float tonemap_agx_contrast = 1.25; // Default to approximately Blender's AgX contrast
-		float max_value = 1.0;
+		float tonemap_parametric_slope = 0.74;
+		float tonemap_parametric_toe = 0.95;
+		float tonemap_parametric_shoulder = 0.4;
+		float tonemap_parametric_white_clip = 0.02;
 
 		// Fog
 		bool fog_enabled = false;
@@ -183,6 +167,8 @@ private:
 
 	mutable RID_Owner<Environment, true> environment_owner;
 
+	static TonemapParameters _parametric_parameters(const Environment *p_env);
+
 public:
 	static RendererEnvironmentStorage *get_singleton() { return singleton; }
 
@@ -225,13 +211,11 @@ public:
 	RSE::EnvironmentReflectionSource environment_get_reflection_source(RID p_env) const;
 
 	// Tonemap
-	void environment_set_tonemap(RID p_env, RSE::EnvironmentToneMapper p_tone_mapper, float p_exposure, float p_white);
-	RSE::EnvironmentToneMapper environment_get_tone_mapper(RID p_env) const;
+	void environment_set_tonemap_exposure(RID p_env, float p_exposure);
 	float environment_get_exposure(RID p_env) const;
-	float environment_get_white(RID p_env, bool p_limit_agx_white, float p_output_max_value) const;
-	void environment_set_tonemap_agx_contrast(RID p_env, float p_agx_contrast);
-	float environment_get_tonemap_agx_contrast(RID p_env) const;
-	TonemapParameters environment_get_tonemap_parameters(RID p_env, bool p_limit_agx_white, float p_output_max_value) const;
+	float environment_get_white(RID p_env) const;
+	void environment_set_tonemap_parametric(RID p_env, float p_slope, float p_toe, float p_shoulder, float p_white_clip);
+	TonemapParameters environment_get_tonemap_parameters(RID p_env) const;
 
 	// Fog
 	void environment_set_fog(RID p_env, bool p_enable, const Color &p_light_color, float p_light_energy, float p_sun_scatter, float p_density, float p_height, float p_height_density, float p_aerial_perspective, float p_sky_affect, RSE::EnvironmentFogMode p_mode);

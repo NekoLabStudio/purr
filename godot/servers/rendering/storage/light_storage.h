@@ -158,6 +158,8 @@ public:
 	virtual RID reflection_probe_instance_create(RID p_probe) = 0;
 	virtual void reflection_probe_instance_free(RID p_instance) = 0;
 	virtual void reflection_probe_instance_set_transform(RID p_instance, const Transform3D &p_transform) = 0;
+	// Moved with everything round it (RenderingServer::scenario_shift()): what it captured still holds.
+	virtual void reflection_probe_instance_shift(RID p_instance, const Vector3 &p_by) = 0;
 	virtual bool reflection_probe_has_atlas_index(RID p_instance) = 0;
 	virtual void reflection_probe_release_atlas_index(RID p_instance) = 0;
 	virtual bool reflection_probe_instance_needs_redraw(RID p_instance) = 0;

@@ -33,13 +33,20 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/string/string_builder.h"
 #include "core/version.h"
 #include "editor/editor_node.h"
+#include "editor/import/resource_importer_shader_file.h"
 #include "scene/3d/label_3d.h"
 #include "scene/3d/sprite_3d.h"
+#include "scene/3d/trail_3d.h"
+#include "scene/resources/shader.h"
+#include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
+#include "servers/rendering/rendering_device_binds.h"
 #include "servers/rendering/rendering_shader_container.h"
 
 // Ensure that AlphaCut is the same between the two classes so we can share the code to detect transparency.
@@ -73,7 +80,28 @@ bool ShaderBakerExportPlugin::_initialize_container_format(const Ref<EditorExpor
 	return false;
 }
 
+void ShaderBakerExportPlugin::_finish_pending_groups() {
+	while (first_pending_group < shader_group_items.size()) {
+		_finish_group(shader_group_items[first_pending_group++]);
+	}
+	first_pending_group = 0;
+}
+
+void ShaderBakerExportPlugin::_export_end() {
+	// A cancelled file transfer can exit before _end_customize_resources.
+	// Drain workers before their container is freed or a new export begins.
+	if (shader_container_format) {
+		tasks_cancelled = true;
+		_finish_pending_groups();
+		_cleanup_container_format();
+	}
+}
+
 void ShaderBakerExportPlugin::_cleanup_container_format() {
+	shader_paths_processed.clear();
+	material_paths.clear();
+	shader_work_results.clear();
+	shader_group_items.clear();
 	if (shader_container_format != nullptr) {
 		memdelete(shader_container_format);
 		shader_container_format = nullptr;
@@ -96,15 +124,16 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
 		return false;
 	}
 
-	if (!_initialize_container_format(p_platform, get_export_preset())) {
-		return false;
-	}
-
 	if (Engine::get_singleton()->is_generate_spirv_debug_info_enabled()) {
 		WARN_PRINT("Shader baker can't generate a compatible shader when run with --generate-spirv-debug-info. Restart the editor without this argument if you want to bake shaders.");
 		return false;
 	}
 
+	if (!_initialize_container_format(p_platform, get_export_preset())) {
+		return false;
+	}
+
+	shader_cache_export_path.clear();
 	shader_cache_platform_name = p_platform->get_os_name();
 	shader_cache_renderer_name = RendererSceneRenderRD::get_singleton()->get_name();
 	tasks_processed = 0;
@@ -116,14 +145,31 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
 	to_hash.append(GODOT_VERSION_NUMBER);
 	to_hash.append("[GodotVersionHash]");
 	to_hash.append(GODOT_VERSION_HASH);
+	// The exporter's resource cache also controls visits to saved materials.
+	// Each target needs its own set, even when exporting from the same editor.
+	to_hash.append("[ShaderTarget]");
+	to_hash.append(shader_cache_platform_name);
+	to_hash.append(shader_container_driver);
+	if (shader_container_driver == "metal") {
+		const bool strip_debug = ProjectSettings::get_singleton()->get_setting_with_override_and_custom_features("rendering/shader_compiler/shader_cache/strip_debug", p_features);
+		shader_container_format->set_strip_debug(strip_debug);
+		if (strip_debug) {
+			to_hash.append("[StripShaderSource]");
+		}
+		for (const char *option : { "application/min_macos_version_arm64", "application/min_ios_version", "application/min_visionos_version", "application/min_tvos_version" }) {
+			const Variant minimum = get_export_preset()->get(option);
+			if (minimum.get_type() != Variant::NIL) {
+				to_hash.append(String(minimum));
+			}
+		}
+	}
 	to_hash.append("[Renderer]");
 	to_hash.append(shader_cache_renderer_name);
-	customization_configuration_hash = to_hash.as_string().hash64();
 
 	BitField<RenderingShaderLibrary::FeatureBits> renderer_features = {};
+	renderer_features.set_flag(RenderingShaderLibrary::FEATURE_ADVANCED_BIT);
 #ifndef XR_DISABLED
 	bool xr_enabled = GLOBAL_GET("xr/shaders/enabled");
-	renderer_features.set_flag(RenderingShaderLibrary::FEATURE_ADVANCED_BIT);
 	if (xr_enabled) {
 		renderer_features.set_flag(RenderingShaderLibrary::FEATURE_MULTIVIEW_BIT);
 	}
@@ -138,9 +184,85 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
 	renderer_features.set_flag(RenderingShaderLibrary::FEATURE_FP16_BIT);
 	renderer_features.set_flag(RenderingShaderLibrary::FEATURE_FP32_BIT);
 
+	to_hash.append("[Features]");
+	to_hash.append(itos(renderer_features));
+	customization_configuration_hash = to_hash.as_string().hash64();
 	RendererSceneRenderRD::get_singleton()->enable_features(renderer_features);
+	return true;
+}
 
-	// Included all shaders created by renderers and effects.
+void ShaderBakerExportPlugin::_export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) {
+	if (!shader_container_format || !p_features.has("shader_baker")) {
+		return;
+	}
+
+	// The exporter only assigns the target-specific directory after the
+	// customization plugins have returned their configuration hashes.
+	if (shader_cache_export_path.is_empty()) {
+		_initialize_cache_directory();
+		_bake_embedded();
+	}
+
+	// File timestamps miss changes to nested includes. Revisit the shader
+	// even when the scene and material are cached. The compiled group key
+	// covers the expanded source, including the active preprocessor branches.
+	if (p_type == "Shader") {
+		Ref<Shader> shader = ResourceLoader::load(p_path, "Shader", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		if (shader.is_valid()) {
+			_customize_resource(shader, p_path);
+		}
+	} else if (p_type == "RDShaderFile" && p_path.get_extension() == "glsl") {
+		_bake_compute_file(p_path);
+	}
+}
+
+void ShaderBakerExportPlugin::_bake_compute_file(const String &p_path) {
+	// A .glslinc edit does not update the main file's timestamp. Read through
+	// the importer so the packaged SPIR-V and native code always agree.
+	Ref<RDShaderFile> source;
+	const Error err = ResourceImporterShaderFile::read_shader(p_path, source);
+	ERR_FAIL_COND_MSG(err != OK, vformat("Failed to read shader file for export: %s", p_path));
+	const TypedArray<StringName> versions = source->get_version_list();
+	if (versions.is_empty() || source->get_spirv(versions[0])->get_stage_bytecode(RD::SHADER_STAGE_COMPUTE).is_empty()) {
+		return;
+	}
+
+	const String path = get_export_base_path().path_join("compute-" + p_path.md5_text() + ".res");
+	Ref<RDShaderFile> previous;
+	if (FileAccess::exists(path)) {
+		previous = ResourceLoader::load(path, "RDShaderFile", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	}
+
+	const TypedArray<StringName> prior_versions = previous.is_valid() ? previous->get_version_list() : TypedArray<StringName>();
+	for (int i = 0; i < versions.size(); i++) {
+		const StringName version = versions[i];
+		Ref<RDShaderSPIRV> program = source->get_spirv(version);
+		if (prior_versions.has(version)) {
+			const Ref<RDShaderSPIRV> old = previous->get_spirv(version);
+			const PackedByteArray binary = old->get_baked_binary(shader_container_driver);
+			if (!binary.is_empty() && program->get_stage_bytecode(RD::SHADER_STAGE_COMPUTE) == old->get_stage_bytecode(RD::SHADER_STAGE_COMPUTE)) {
+				program->set_baked_binary(shader_container_driver, binary);
+				continue;
+			}
+		}
+
+		Ref<RenderingShaderContainer> container = shader_container_format->create_container();
+		const Vector<RD::ShaderStageSPIRVData> stages = program->get_stages();
+		const String name = p_path.get_file().get_basename().validate_filename();
+		if (container->set_code_from_spirv(name, stages) && !container->requires_runtime_compilation()) {
+			program->set_baked_binary(shader_container_driver, container->to_bytes());
+			print_verbose(vformat("Baked compute shader: %s (%s)", p_path, version));
+		}
+	}
+
+	// Remap only the export. Keep imported resources portable across drivers.
+	const Error save_error = ResourceSaver::save(source, path);
+	ERR_FAIL_COND_MSG(save_error != OK, vformat("Failed to save baked compute shader: %s", p_path));
+	add_file(path, FileAccess::get_file_as_bytes(path), true);
+}
+
+void ShaderBakerExportPlugin::_bake_embedded() {
+	// Include all shaders created by renderers and effects.
 	ShaderRD::shaders_embedded_set_lock();
 	const ShaderRD::ShaderVersionPairSet &pair_set = ShaderRD::shaders_embedded_set_get();
 	for (Pair<ShaderRD *, RID> pair : pair_set) {
@@ -151,21 +273,30 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
 
 	// Include all shaders created by embedded materials.
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
-	material_storage->shader_embedded_set_lock();
-	const HashSet<RID> &rid_set = material_storage->shader_embedded_set_get();
-	for (RID rid : rid_set) {
-		RendererRD::MaterialStorage::ShaderData *shader_data = material_storage->shader_get_data(rid);
+	auto bake_shader = [this, material_storage](RID p_shader) {
+		RendererRD::MaterialStorage::ShaderData *shader_data = material_storage->shader_get_data(p_shader);
 		if (shader_data != nullptr) {
 			Pair<ShaderRD *, RID> shader_version_pair = shader_data->get_native_shader_and_version();
 			if (shader_version_pair.first != nullptr) {
 				_customize_shader_version(shader_version_pair.first, shader_version_pair.second);
 			}
 		}
-	}
+	};
 
+	material_storage->shader_embedded_set_lock();
+	for (RID rid : material_storage->shader_embedded_set_get()) {
+		bake_shader(rid);
+	}
 	material_storage->shader_embedded_set_unlock();
 
-	return true;
+#ifndef _3D_DISABLED
+	// Registered at startup as ordinary Shader resources, outside the renderer's embedded set.
+	for (const Ref<Shader> &shader : Trail3D::get_builtin_shaders()) {
+		if (shader.is_valid()) {
+			bake_shader(shader->get_rid());
+		}
+	}
+#endif
 }
 
 bool ShaderBakerExportPlugin::_begin_customize_scenes(const Ref<EditorExportPlatform> &p_platform, const Vector<String> &p_features) {
@@ -182,13 +313,15 @@ bool ShaderBakerExportPlugin::_begin_customize_scenes(const Ref<EditorExportPlat
 }
 
 void ShaderBakerExportPlugin::_end_customize_resources() {
-	if (!_initialize_cache_directory()) {
-		return;
+	if (shader_cache_export_path.is_empty()) {
+		_initialize_cache_directory();
+		_bake_embedded();
 	}
 
 	// Run a progress bar that waits for all shader baking tasks to finish.
+	print_verbose(vformat("Shader baker queued %d variants for %d shader groups.", tasks_total, shader_group_items.size()));
 	bool progress_active = true;
-	EditorProgress editor_progress("baking_shaders", TTR("Baking shaders"), tasks_total);
+	EditorProgress editor_progress("baking_shaders", TTR("Baking shaders"), MAX(1U, tasks_total));
 	editor_progress.step("Baking...", 0);
 	while (progress_active) {
 		uint32_t tasks_for_progress = 0;
@@ -209,36 +342,15 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
 		}
 	}
 
-	String shader_cache_user_dir = ShaderRD::get_shader_cache_user_dir();
-	for (const ShaderGroupItem &group_item : shader_group_items) {
-		// Wait for all shader compilation tasks of the group to be finished.
-		for (WorkerThreadPool::TaskID task_id : group_item.variant_tasks) {
-			WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id);
-		}
-
-		if (!tasks_cancelled) {
-			WorkResult work_result;
-			{
-				MutexLock lock(shader_work_results_mutex);
-				work_result = shader_work_results[group_item.cache_path];
-			}
-
-			PackedByteArray cache_file_bytes = ShaderRD::save_shader_cache_bytes(group_item.variants, work_result.variant_data);
-			add_file(shader_cache_user_dir.path_join(group_item.cache_path), cache_file_bytes, false);
-
-			String cache_file_path = shader_cache_export_path.path_join(group_item.cache_path);
-			if (!DirAccess::exists(cache_file_path)) {
-				DirAccess::make_dir_recursive_absolute(cache_file_path.get_base_dir());
-			}
-
-			Ref<FileAccess> cache_file_access = FileAccess::open(cache_file_path, FileAccess::WRITE);
-			if (cache_file_access.is_valid()) {
-				cache_file_access->store_buffer(cache_file_bytes);
-			}
-		}
-	}
+	_finish_pending_groups();
 
 	if (!tasks_cancelled) {
+		// Only attach the compiled groups once all resource remaps have finished.
+		const String shader_cache_user_dir = ShaderRD::get_shader_cache_user_dir();
+		for (const ShaderGroupItem &group_item : shader_group_items) {
+			add_file(shader_cache_user_dir.path_join(group_item.cache_path), group_item.cached_bytes, false);
+		}
+
 		String file_cache_path = shader_cache_export_path.path_join("file_cache");
 		Ref<FileAccess> cache_list_access = FileAccess::open(file_cache_path, FileAccess::READ_WRITE);
 		if (cache_list_access.is_null()) {
@@ -256,20 +368,18 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
 					}
 				}
 
-				shader_paths_processed.erase(cache_list_line);
+				material_paths.erase(cache_list_line);
 			}
 
-			for (const String &shader_path : shader_paths_processed) {
+			// Only persist groups that can be skipped by resource customization.
+			// Embedded and standalone shaders are visited on every export.
+			for (const String &shader_path : material_paths) {
 				cache_list_access->store_line(shader_path);
 			}
 
 			cache_list_access->close();
 		}
 	}
-
-	shader_paths_processed.clear();
-	shader_work_results.clear();
-	shader_group_items.clear();
 
 	_cleanup_container_format();
 }
@@ -278,17 +388,31 @@ Ref<Resource> ShaderBakerExportPlugin::_customize_resource(const Ref<Resource> &
 	RendererRD::MaterialStorage *singleton = RendererRD::MaterialStorage::get_singleton();
 	DEV_ASSERT(singleton != nullptr);
 
-	Ref<Material> material = p_resource;
-	if (material.is_valid()) {
-		RID material_rid = material->get_rid();
-		if (material_rid.is_valid()) {
-			RendererRD::MaterialStorage::ShaderData *shader_data = singleton->material_get_shader_data(material_rid);
-			if (shader_data != nullptr) {
-				Pair<ShaderRD *, RID> shader_version_pair = shader_data->get_native_shader_and_version();
-				if (shader_version_pair.first != nullptr) {
-					_customize_shader_version(shader_version_pair.first, shader_version_pair.second);
-				}
-			}
+	// Scripts can assign a shader without ever saving a ShaderMaterial.
+	// _customize_shader_version deduplicates by the compiled group's cache path.
+	bool retain = true;
+	RendererRD::MaterialStorage::ShaderData *shader_data = nullptr;
+	if (Shader *shader = Object::cast_to<Shader>(p_resource.ptr())) {
+		retain = shader->get_class() != "Shader" || (p_path.is_empty() && !shader->get_path().is_resource_file());
+		RID rid = shader->get_rid();
+		if (rid.is_valid()) {
+			shader_data = singleton->shader_get_data(rid);
+		}
+	} else if (Material *material = Object::cast_to<Material>(p_resource.ptr())) {
+		if (ShaderMaterial *shader_material = Object::cast_to<ShaderMaterial>(material)) {
+			const Ref<Shader> shader = shader_material->get_shader();
+			retain = shader.is_null() || !shader->get_path().is_resource_file() || shader->get_class() != "Shader";
+		}
+		RID rid = material->get_rid();
+		if (rid.is_valid()) {
+			shader_data = singleton->material_get_shader_data(rid);
+		}
+	}
+
+	if (shader_data) {
+		Pair<ShaderRD *, RID> shader_version_pair = shader_data->get_native_shader_and_version();
+		if (shader_version_pair.first) {
+			_customize_shader_version(shader_version_pair.first, shader_version_pair.second, retain);
 		}
 	}
 
@@ -370,55 +494,99 @@ uint64_t ShaderBakerExportPlugin::_get_customization_configuration_hash() const 
 	return customization_configuration_hash;
 }
 
-void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID p_version) {
+void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID p_version, bool p_retain) {
 	const int64_t variant_count = p_shader->get_variant_count();
 	const int64_t group_count = p_shader->get_group_count();
-	LocalVector<ShaderGroupItem> group_items;
-	group_items.resize(group_count);
-
-	RBSet<uint32_t> groups_to_compile;
+	// A Vulkan target may have different image atomics and memory model support.
+	// Build all four fog groups offline without enabling them on the editor's GPU.
+	const RendererRD::Fog *fog = RendererRD::Fog::get_singleton();
+	const bool bake_all_fog_groups = shader_container_driver == "vulkan" && fog && fog->owns_volume_shader(p_shader);
 	for (int64_t i = 0; i < group_count; i++) {
-		if (!p_shader->is_group_enabled(i)) {
+		if (!bake_all_fog_groups && !p_shader->is_group_enabled(i)) {
 			continue;
 		}
 
 		String cache_path = p_shader->version_get_cache_file_relative_path(p_version, i, shader_container_driver);
+		if (p_retain) {
+			material_paths.insert(cache_path);
+		}
 		if (shader_paths_processed.has(cache_path)) {
 			continue;
 		}
 
 		shader_paths_processed.insert(cache_path);
-		groups_to_compile.insert(i);
 
-		group_items[i].cache_path = cache_path;
-		group_items[i].variants = p_shader->get_group_to_variants(i);
+		// Bound the generated sources queued for workers. Commit each finished
+		// group to the export cache so an interrupted bake can reuse it.
+		constexpr uint32_t MAX_PENDING_GROUPS = 24;
+		while (shader_group_items.size() - first_pending_group >= MAX_PENDING_GROUPS) {
+			_finish_group(shader_group_items[first_pending_group++]);
+		}
 
+		ShaderGroupItem group;
+		group.cache_path = cache_path;
+		const String cache_file = shader_cache_export_path.path_join(cache_path);
+		if (FileAccess::exists(cache_file)) {
+			const PackedByteArray bytes = FileAccess::get_file_as_bytes(cache_file);
+			if (p_shader->is_baked_group_complete(i, bytes)) {
+				group.cached_bytes = bytes;
+				shader_group_items.push_back(group);
+				continue;
+			}
+		}
+
+		group.variants = p_shader->get_group_to_variants(i);
 		{
 			MutexLock lock(shader_work_results_mutex);
 			shader_work_results[cache_path].variant_data.resize(variant_count);
 		}
-	}
 
-	for (int64_t i = 0; i < variant_count; i++) {
-		int group = p_shader->get_variant_to_group(i);
-		if (!p_shader->is_variant_enabled(i) || !groups_to_compile.has(group)) {
-			continue;
+		for (int variant : group.variants) {
+			if (!p_shader->is_variant_enabled(variant)) {
+				continue;
+			}
+
+			WorkItem work_item;
+			work_item.cache_path = cache_path;
+			work_item.shader_name = p_shader->get_name();
+			work_item.stage_sources = p_shader->version_build_variant_stage_sources(p_version, variant);
+			work_item.dynamic_buffers = p_shader->get_dynamic_buffers();
+			work_item.variant = variant;
+
+			WorkerThreadPool::TaskID task_id = WorkerThreadPool::get_singleton()->add_template_task(this, &ShaderBakerExportPlugin::_process_work_item, work_item);
+			group.variant_tasks.push_back(task_id);
+			tasks_total++;
 		}
+		shader_group_items.push_back(group);
+	}
+}
 
-		WorkItem work_item;
-		work_item.cache_path = group_items[group].cache_path;
-		work_item.shader_name = p_shader->get_name();
-		work_item.stage_sources = p_shader->version_build_variant_stage_sources(p_version, i);
-		work_item.dynamic_buffers = p_shader->get_dynamic_buffers();
-		work_item.variant = i;
+void ShaderBakerExportPlugin::_finish_group(ShaderGroupItem &p_item) {
+	if (!p_item.cached_bytes.is_empty()) {
+		return;
+	}
+	for (WorkerThreadPool::TaskID task_id : p_item.variant_tasks) {
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id);
+	}
+	p_item.variant_tasks.clear();
 
-		WorkerThreadPool::TaskID task_id = WorkerThreadPool::get_singleton()->add_template_task(this, &ShaderBakerExportPlugin::_process_work_item, work_item);
-		group_items[group].variant_tasks.push_back(task_id);
-		tasks_total++;
+	WorkResult work_result;
+	{
+		MutexLock lock(shader_work_results_mutex);
+		work_result = shader_work_results[p_item.cache_path];
+		shader_work_results.erase(p_item.cache_path);
+	}
+	if (tasks_cancelled) {
+		return;
 	}
 
-	for (uint32_t i : groups_to_compile) {
-		shader_group_items.push_back(group_items[i]);
+	p_item.cached_bytes = ShaderRD::save_shader_cache_bytes(p_item.variants, work_result.variant_data);
+	p_item.variants.clear();
+	const String cache_file_path = shader_cache_export_path.path_join(p_item.cache_path);
+	DirAccess::make_dir_recursive_absolute(cache_file_path.get_base_dir());
+	Ref<FileAccess> cache_file_access = FileAccess::open(cache_file_path, FileAccess::WRITE);
+	if (cache_file_access.is_valid()) {
+		cache_file_access->store_buffer(p_item.cached_bytes);
 	}
 }
 

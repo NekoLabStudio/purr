@@ -41,6 +41,7 @@ class SceneShaderForwardClustered {
 private:
 	static SceneShaderForwardClustered *singleton;
 	static Mutex singleton_mutex;
+	WorkerThreadPool *pipeline_workers = nullptr;
 
 public:
 	enum ShaderGroup {
@@ -48,6 +49,9 @@ public:
 		SHADER_GROUP_ADVANCED,
 		SHADER_GROUP_MULTIVIEW,
 		SHADER_GROUP_ADVANCED_MULTIVIEW,
+		SHADER_GROUP_LIGHTMAP,
+		SHADER_GROUP_LIGHTMAP_MULTIVIEW,
+		SHADER_GROUP_SDF,
 	};
 
 	// Not an enum because these values are constants that are processed as numbers
@@ -281,7 +285,16 @@ public:
 		uint64_t last_pass = 0;
 		uint32_t index = 0;
 
+		// A depth-writing cutout with explicit coverage is opaque per sample.
+		// Do not sort entire instanced canopies with blended glass.
+		_FORCE_INLINE_ bool uses_coverage_cutout() const {
+			return uses_alpha_clip && uses_alpha_antialiasing && alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE && depth_draw == DEPTH_DRAW_ALWAYS && depth_test == DEPTH_TEST_ENABLED && !uses_screen_texture && !uses_depth_texture && !uses_normal_texture;
+		}
+
 		_FORCE_INLINE_ bool uses_alpha_pass() const {
+			if (uses_coverage_cutout()) {
+				return false;
+			}
 			bool has_read_screen_alpha = uses_screen_texture || uses_depth_texture || uses_normal_texture;
 			bool has_base_alpha = (uses_alpha && (!uses_alpha_clip || uses_alpha_antialiasing)) || has_read_screen_alpha;
 			bool has_blend_alpha = uses_blend_alpha;
@@ -386,6 +399,8 @@ public:
 	void init(const String p_defines);
 	void set_default_specialization(const ShaderSpecialization &p_specialization);
 	void enable_multiview_shader_group();
+	void enable_lightmap_shader_group(bool p_needs_multiview);
+	void enable_sdf_shader_group();
 	void enable_advanced_shader_group(bool p_needs_multiview = false);
 	bool is_multiview_shader_group_enabled() const;
 	bool is_advanced_shader_group_enabled(bool p_multiview) const;

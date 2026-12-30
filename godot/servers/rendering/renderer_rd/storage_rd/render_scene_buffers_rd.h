@@ -96,6 +96,7 @@ private:
 	RSE::ViewportScreenSpaceAA screen_space_aa = RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED;
 	bool use_taa = false;
 	bool use_debanding = false;
+	StringName taa_output_texture_name;
 	RD::TextureSamples texture_samples = RD::TEXTURE_SAMPLES_1;
 
 	// Named Textures
@@ -216,6 +217,15 @@ public:
 	// Named Textures
 
 	bool has_texture(const StringName &p_context, const StringName &p_texture_name) const;
+	// Spatial upscalers write their result as a storage image. When the render target can't be one
+	// (an XR runtime's swapchain, usually), they write into a texture of ours at the target size,
+	// which is then drawn into the render target.
+	bool upscales_into_own_texture();
+	// The depth texture an XR runtime gave for the render target, if we draw into it: only at the
+	// target size. When upscaling, we draw into our own depth and copy it there afterwards.
+	RID get_override_depth();
+	RID get_upscale_texture();
+
 	RID create_texture(const StringName &p_context, const StringName &p_texture_name, const RD::DataFormat p_data_format, const uint32_t p_usage_bits, const RD::TextureSamples p_texture_samples = RD::TEXTURE_SAMPLES_1, const Size2i p_size = Size2i(0, 0), const uint32_t p_layers = 0, const uint32_t p_mipmaps = 1, bool p_unique = true, bool p_discardable = false);
 	RID create_texture_from_format(const StringName &p_context, const StringName &p_texture_name, const RD::TextureFormat &p_texture_format, RD::TextureView p_view = RD::TextureView(), bool p_unique = true);
 	RID create_texture_view(const StringName &p_context, const StringName &p_texture_name, const StringName &p_view_name, RD::TextureView p_view = RD::TextureView());
@@ -317,6 +327,20 @@ public:
 	}
 	_FORCE_INLINE_ RID get_upscaled_texture(const uint32_t p_layer) {
 		return get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_COLOR_UPSCALED, p_layer, 0);
+	}
+
+	// TAA resolved output (zero-copy direct read by post-process & tonemap).
+	_FORCE_INLINE_ void set_taa_output_texture_name(const StringName &p_name) {
+		taa_output_texture_name = p_name;
+	}
+	_FORCE_INLINE_ bool has_taa_output_texture() const {
+		return taa_output_texture_name != StringName() && has_texture(SNAME("taa"), taa_output_texture_name);
+	}
+	_FORCE_INLINE_ RID get_taa_output_texture() const {
+		return get_texture(SNAME("taa"), taa_output_texture_name);
+	}
+	_FORCE_INLINE_ RID get_taa_output_texture(const uint32_t p_layer) {
+		return get_texture_slice(SNAME("taa"), taa_output_texture_name, p_layer, 0);
 	}
 
 	// Velocity, currently only used by TAA (Clustered) but we'll be using this in other places soon too.

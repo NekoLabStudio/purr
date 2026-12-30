@@ -9,4 +9,14 @@
 	</description>
 	<tutorials>
 	</tutorials>
+	<methods>
+		<method name="request_post_draw_callback">
+			<return type="void" />
+			<param index="0" name="callback" type="Callable" />
+			<description>
+				From a [CompositorEffect], request a draw on the render thread after tone mapping, anti-aliasing and upscaling, before the canvas. The request lasts only for this render. It runs once per view on render paths with a separate post-processing pass (including Forward+).
+				The callable receives the view index ([int]), the output colour framebuffer ([RID]), the view's unjittered [Projection] including the eye offset, and whether to output linear colour ([bool]). Draw with [RenderingDevice] at [method RenderSceneBuffersRD.get_target_size]. The framebuffer belongs to the renderer and is valid only during the callback. For occlusion, request [member CompositorEffect.access_resolved_depth] and sample [method RenderSceneBuffersRD.get_depth_layer] at the internal resolution.
+			</description>
+		</method>
+	</methods>
 </class>

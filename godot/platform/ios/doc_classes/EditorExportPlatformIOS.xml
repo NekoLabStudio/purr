@@ -27,7 +27,7 @@
 			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for debug export.
 		</member>
 		<member name="application/code_sign_identity_release" type="String" setter="" getter="">
-			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for release export.
+			The "Full Name", "Common Name", or SHA-1 hash of the signing identity used for release export. Leave empty to use [code]Apple Development[/code] for automatic signing or [code]Apple Distribution[/code] when a release provisioning profile is supplied.
 		</member>
 		<member name="application/delete_old_export_files_unconditionally" type="bool" setter="" getter="">
 			If [code]true[/code], existing "project name" and "project name.xcodeproj" in the export destination directory will be unconditionally deleted during export.
@@ -43,6 +43,9 @@
 		</member>
 		<member name="application/icon_interpolation" type="int" setter="" getter="">
 			Interpolation method used to resize application icon.
+		</member>
+		<member name="application/liquid_glass_icon" type="String" setter="" getter="">
+			Optional Icon Composer [code].icon[/code] directory containing [code]icon.json[/code]. Xcode 26 or later compiles it as AppIcon for iPhone and iPad, including images for older systems. Leave empty to generate the PNG app icon set.
 		</member>
 		<member name="application/min_ios_version" type="String" setter="" getter="">
 			Minimum version of iOS required for this application to run in the [code]major.minor.patch[/code] or [code]major.minor[/code] format, can only contain numeric characters ([code]0-9[/code]) and periods ([code].[/code]).

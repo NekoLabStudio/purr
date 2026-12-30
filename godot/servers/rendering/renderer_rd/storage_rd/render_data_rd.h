@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include "core/object/class_db.h"
+
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.h"
 #include "servers/rendering/rendering_server_types.h"
@@ -38,7 +40,20 @@
 class RenderDataRD : public RenderData {
 	GDCLASS(RenderDataRD, RenderData);
 
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("request_post_draw_callback", "callback"), &RenderDataRD::request_post_draw_callback);
+	}
+
 public:
+	// Requests belong to one render, never to the shared scene buffers.
+	Vector<Callable> post_draw_callbacks;
+
+	void request_post_draw_callback(const Callable &p_callback) {
+		ERR_FAIL_COND(!p_callback.is_valid());
+		post_draw_callbacks.push_back(p_callback);
+	}
+
 	// Access methods to expose data externally
 	virtual Ref<RenderSceneBuffers> get_render_scene_buffers() const override { return render_buffers; }
 	virtual RenderSceneData *get_render_scene_data() const override { return scene_data; }

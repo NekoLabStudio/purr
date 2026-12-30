@@ -4,6 +4,8 @@
 // changing as the scene gets heavier or lighter, and lets the upscaler make up the difference.
 // Off unless the game turns it on.
 
+#include "resolution_timing.h"
+
 #include "core/object/object.h"
 #include "scene/main/viewport.h"
 
@@ -24,7 +26,9 @@ class DynamicResolution : public Object {
 	float scale = 1.0;
 	Viewport::Scaling3DMode original_mode = Viewport::SCALING_3D_MODE_BILINEAR;
 	float original_scale = 1.0;
-	double smoothed_gpu_ms = 0.0;
+	ResolutionTiming timing;
+	StereoScaleResponse stereo_response;
+	FramePressure pressure;
 	double headroom = 0.0; // The share of the frame the 3D view aims to take on the GPU.
 	int frames_since_check = 0;
 	int frames_since_change = 0;

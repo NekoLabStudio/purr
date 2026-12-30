@@ -193,9 +193,7 @@
 #ifdef RD_ENABLED
 #include "editor/export/shader_baker/shader_baker_export_plugin.h"
 
-#ifdef VULKAN_ENABLED
 #include "editor/shader/shader_baker/shader_baker_export_plugin_platform_vulkan.h"
-#endif
 
 #ifdef D3D12_ENABLED
 #include "editor/shader/shader_baker/shader_baker_export_plugin_platform_d3d12.h"
@@ -813,7 +811,6 @@ void EditorNode::_update_theme(bool p_skip_creation) {
 
 		_update_system_menu_icons(dark_mode);
 
-		_update_renderer_color();
 	}
 
 	Ref<Texture2D> thumbnail_icon = gui_base->get_theme_icon(SNAME("file_thumbnail"), SNAME("FileDialog"));
@@ -924,18 +921,6 @@ void EditorNode::_notification(int p_what) {
 		case NOTIFICATION_TRANSLATION_CHANGED: {
 			_update_title();
 			callable_mp(this, &EditorNode::_titlebar_resized).call_deferred();
-
-			// The rendering method selector.
-			const String current_renderer_ps = String(GLOBAL_GET("rendering/renderer/rendering_method")).to_lower();
-			const String current_renderer_os = OS::get_singleton()->get_current_rendering_method().to_lower();
-			if (current_renderer_ps == current_renderer_os) {
-				for (int i = 0; i < renderer->get_item_count(); i++) {
-					renderer->set_item_text(i, _to_rendering_method_display_name(renderer->get_item_metadata(i)));
-				}
-			} else {
-				// TRANSLATORS: The placeholder is the rendering method that has overridden the default one.
-				renderer->set_item_text(0, vformat(TTR("%s (Overridden)"), _to_rendering_method_display_name(current_renderer_os)));
-			}
 
 			EditorHelpBit::clear_cache();
 		} break;
@@ -1233,7 +1218,6 @@ void EditorNode::_notification(int p_what) {
 			if (EditorSettings::get_singleton()->check_changed_settings_in_group("interface/editor/appearance")) {
 				_update_update_spinner();
 				_update_main_menu_type();
-				renderer->set_visible(EDITOR_GET("interface/editor/appearance/show_renderer_selector"));
 			}
 			if (EditorSettings::get_singleton()->check_changed_settings_in_group("interface/editor/display")) {
 				_update_vsync_mode();
@@ -1504,7 +1488,6 @@ void EditorNode::_resources_reimporting(const Vector<String> &p_resources) {
 	scenes_modification_table.clear();
 	scenes_reimported.clear();
 	resources_reimported.clear();
-	uninstanced_scenes_reimported.clear();
 	EditorFileSystem *editor_file_system = EditorFileSystem::get_singleton();
 	for (const String &res_path : p_resources) {
 		// It's faster to use EditorFileSystem::get_file_type than fetching the resource type from disk.
@@ -1560,7 +1543,6 @@ void EditorNode::_resources_reimported(const Vector<String> &p_resources) {
 	}
 
 	reload_instances_with_path_in_edited_scenes();
-	reload_uninstanced_scenes();
 
 	scenes_modification_table.clear();
 	scenes_reimported.clear();
@@ -6271,25 +6253,11 @@ String EditorNode::_get_system_info() const {
 	// Prettify
 	if (rendering_method == "forward_plus") {
 		rendering_method = "Forward+";
-	} else if (rendering_method == "mobile") {
-		rendering_method = "Mobile";
-	} else if (rendering_method == "gl_compatibility") {
-		rendering_method = "Compatibility";
 	}
 	if (driver_name == "vulkan") {
 		driver_name = "Vulkan";
 	} else if (driver_name == "d3d12") {
 		driver_name = "Direct3D 12";
-	} else if (driver_name == "opengl3_angle") {
-		driver_name = "OpenGL ES 3/ANGLE";
-	} else if (driver_name == "opengl3_es") {
-		driver_name = "OpenGL ES 3";
-	} else if (driver_name == "opengl3") {
-		if (OS::get_singleton()->get_gles_over_gl()) {
-			driver_name = "OpenGL 3";
-		} else {
-			driver_name = "OpenGL ES 3";
-		}
 	} else if (driver_name == "metal") {
 		driver_name = "Metal";
 	}
@@ -7435,8 +7403,6 @@ void EditorNode::preload_reimporting_with_path_in_edited_scenes(const List<Strin
 
 					// Search the scene to find nodes that references the nodes will be recreated.
 					get_preload_modifications_reference_to_nodes(edited_scene_root, edited_scene_root, instances_to_reimport, instance_list_with_children, scene_modifications.other_instances_modifications);
-				} else {
-					uninstanced_scenes_reimported.push_back(instance_path);
 				}
 			}
 
@@ -7823,20 +7789,6 @@ void EditorNode::reload_instances_with_path_in_edited_scenes() {
 	progress.step(TTR("Reloading done."), editor_data.get_edited_scene_count());
 }
 
-void EditorNode::reload_uninstanced_scenes() {
-	if (uninstanced_scenes_reimported.is_empty()) {
-		return;
-	}
-	// Reloads resources stored in memory (cached in undo history for example).
-	for (String &scene_path : uninstanced_scenes_reimported) {
-		Error err;
-		Ref<PackedScene> instance_scene_packed_scene = ResourceLoader::load(scene_path, "", ResourceFormatLoader::CACHE_MODE_REPLACE, &err);
-
-		ERR_FAIL_COND(err != OK);
-		ERR_FAIL_COND(instance_scene_packed_scene.is_null());
-	}
-}
-
 void EditorNode::_remove_all_not_owned_children(Node *p_node, Node *p_owner) {
 	Vector<Node *> nodes_to_remove;
 	if (p_node != p_owner && p_node->get_owner() != p_owner) {
@@ -7958,85 +7910,6 @@ Vector<Ref<EditorResourceConversionPlugin>> EditorNode::find_resource_conversion
 	}
 
 	return ret;
-}
-
-void EditorNode::_update_renderer_color() {
-	String rendering_method = renderer->get_selected_metadata();
-
-	const Color renderer_normal_color = theme->get_color(rendering_method + "_color", EditorStringName(Editor));
-	const Color mono_color = theme->get_color(SNAME("mono_color"), EditorStringName(Editor));
-
-	renderer->add_theme_color_override(SceneStringName(font_color), renderer_normal_color);
-	renderer->add_theme_color_override("font_hover_color", renderer_normal_color.lerp(mono_color, 0.3));
-	renderer->add_theme_color_override("font_pressed_color", renderer_normal_color.lerp(mono_color, 0.4));
-	renderer->add_theme_color_override("font_hover_pressed_color", renderer_normal_color.lerp(mono_color, 0.5));
-}
-
-void EditorNode::_renderer_selected(int p_index) {
-	const String rendering_method = renderer->get_item_metadata(p_index);
-	const String current_renderer = GLOBAL_GET("rendering/renderer/rendering_method");
-	if (rendering_method == current_renderer) {
-		return;
-	}
-
-	// Don't change selection.
-	for (int i = 0; i < renderer->get_item_count(); i++) {
-		if (renderer->get_item_metadata(i) == current_renderer) {
-			renderer->select(i);
-			break;
-		}
-	}
-
-	if (video_restart_dialog == nullptr) {
-		video_restart_dialog = memnew(ConfirmationDialog);
-		video_restart_dialog->set_ok_button_text(TTRC("Save & Restart"));
-		video_restart_dialog->get_label()->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-		gui_base->add_child(video_restart_dialog);
-	} else {
-		video_restart_dialog->disconnect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_set_renderer_name_save_and_restart));
-	}
-
-	const String mobile_rendering_method = rendering_method == "forward_plus" ? "mobile" : rendering_method;
-	const String web_rendering_method = "gl_compatibility";
-	video_restart_dialog->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_set_renderer_name_save_and_restart).bind(rendering_method));
-	video_restart_dialog->set_text(
-			vformat(TTR("Changing the renderer requires restarting the editor.\n\nChoosing Save & Restart will change the renderer to:\n- Desktop platforms: %s\n- Mobile platforms: %s\n- Web platform: %s"),
-					_to_rendering_method_display_name(rendering_method), _to_rendering_method_display_name(mobile_rendering_method), _to_rendering_method_display_name(web_rendering_method)));
-	video_restart_dialog->popup_centered();
-
-	_update_renderer_color();
-}
-
-String EditorNode::_to_rendering_method_display_name(const String &p_rendering_method) const {
-	if (p_rendering_method == "forward_plus") {
-		return TTR("Forward+");
-	}
-	if (p_rendering_method == "mobile") {
-		return TTR("Mobile");
-	}
-	if (p_rendering_method == "gl_compatibility") {
-		return TTR("Compatibility");
-	}
-	return p_rendering_method;
-}
-
-void EditorNode::_set_renderer_name_save_and_restart(const String &p_rendering_method) {
-	ProjectSettings::get_singleton()->set("rendering/renderer/rendering_method", p_rendering_method);
-
-	if (p_rendering_method == "mobile" || p_rendering_method == "gl_compatibility") {
-		// Also change the mobile override if changing to a compatible renderer.
-		// This prevents visual discrepancies between desktop and mobile platforms.
-		ProjectSettings::get_singleton()->set("rendering/renderer/rendering_method.mobile", p_rendering_method);
-	} else if (p_rendering_method == "forward_plus") {
-		// Use the equivalent mobile renderer. This prevents the renderer from staying
-		// on its old choice if moving from `gl_compatibility` to `forward_plus`.
-		ProjectSettings::get_singleton()->set("rendering/renderer/rendering_method.mobile", "mobile");
-	}
-
-	ProjectSettings::get_singleton()->save();
-
-	save_all_scenes();
-	restart_editor();
 }
 
 void EditorNode::_resource_saved(Ref<Resource> p_resource, const String &p_path) {
@@ -8574,6 +8447,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["gui/common/auto_focus_strategy"] = Control::AutoFocusStrategy::STRATEGY_BALLOON;
 	settings["input_devices/joypads/ignore_joypad_on_unfocused_application"] = true;
 	settings["physics/3d/physics_engine"] = PhysicsServer3DManager::JOLT_PHYSICS_NAME;
+	settings["physics/common/physics_interpolation"] = true;
 	settings["rendering/rendering_device/driver.windows"] = "d3d12";
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
 	return settings;
@@ -9371,54 +9245,6 @@ EditorNode::EditorNode() {
 
 	title_bar->move_child(editor_main_screen->get_internal_container(), left_spacer->get_index());
 
-	renderer = memnew(OptionButton);
-	renderer->set_flat(true);
-	renderer->set_theme_type_variation("TopBarOptionButton");
-	renderer->set_fit_to_longest_item(false);
-	renderer->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
-	renderer->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	renderer->set_tooltip_auto_translate_mode(AUTO_TRANSLATE_MODE_ALWAYS);
-	renderer->set_tooltip_text(TTRC("Choose a renderer.\n\nNotes:\n- On mobile platforms, the Mobile renderer is used if Forward+ is selected here.\n- On the web platform, the Compatibility renderer is always used."));
-	renderer->set_accessibility_name(TTRC("Renderer"));
-
-	right_menu_hb->add_child(renderer);
-
-	if (can_expand) {
-		// Add spacer to avoid other controls under the window minimize/maximize/close buttons (right side).
-		right_menu_spacer = memnew(Control);
-		right_menu_spacer->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		title_bar->add_child(right_menu_spacer);
-	}
-
-	const String current_renderer_ps = String(GLOBAL_GET("rendering/renderer/rendering_method")).to_lower();
-	const String current_renderer_os = OS::get_singleton()->get_current_rendering_method().to_lower();
-
-	// Add the renderers name to the UI.
-	if (current_renderer_ps == current_renderer_os) {
-		renderer->connect(SceneStringName(item_selected), callable_mp(this, &EditorNode::_renderer_selected));
-		// As we are doing string comparisons, keep in standard case to prevent problems with capitals
-		// "vulkan" in particular uses lowercase "v" in the code, and uppercase in the UI.
-		PackedStringArray renderers = ProjectSettings::get_singleton()->get_custom_property_info().get(StringName("rendering/renderer/rendering_method")).hint_string.split(",", false);
-		for (int i = 0; i < renderers.size(); i++) {
-			const String rendering_method = renderers[i].to_lower();
-			if (rendering_method == "dummy") {
-				continue;
-			}
-			renderer->add_item(String()); // Set in NOTIFICATION_TRANSLATION_CHANGED.
-			renderer->set_item_metadata(-1, rendering_method);
-			if (current_renderer_ps == rendering_method) {
-				renderer->select(i);
-			}
-		}
-	} else {
-		// It's an CLI-overridden rendering method.
-		renderer->add_item(String()); // Set in NOTIFICATION_TRANSLATION_CHANGED.
-		renderer->set_item_metadata(-1, current_renderer_os);
-	}
-	_update_renderer_color();
-
-	renderer->set_visible(EDITOR_GET("interface/editor/appearance/show_renderer_selector"));
-
 	progress_hb = memnew(BackgroundProgress);
 
 	layout_dialog = memnew(EditorLayoutsDialog);
@@ -9739,11 +9565,9 @@ EditorNode::EditorNode() {
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;
 	shader_baker_export_plugin.instantiate();
 
-#ifdef VULKAN_ENABLED
 	Ref<ShaderBakerExportPluginPlatformVulkan> shader_baker_export_plugin_platform_vulkan;
 	shader_baker_export_plugin_platform_vulkan.instantiate();
 	shader_baker_export_plugin->add_platform(shader_baker_export_plugin_platform_vulkan);
-#endif
 
 #ifdef D3D12_ENABLED
 	Ref<ShaderBakerExportPluginPlatformD3D12> shader_baker_export_plugin_platform_d3d12;

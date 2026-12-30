@@ -21,7 +21,6 @@ from SCons.Builder import ListEmitter
 # an `editor.py` file at the root of the module creates a clash with the editor
 # folder when doing `import editor.template_builder`)
 
-
 def _helper_module(name, path):
     spec = spec_from_file_location(name, path)
     module = module_from_spec(spec)
@@ -42,7 +41,6 @@ def _helper_module(name, path):
             parent_module = ModuleType(parent_name)
             sys.modules[parent_name] = parent_module
         setattr(parent_module, child_name, child_module)
-
 
 _helper_module("gles3_builders", "gles3_builders.py")
 _helper_module("glsl_builders", "glsl_builders.py")
@@ -201,15 +199,11 @@ opts.Add(
         True,
     )
 )
-opts.Add(BoolVariable("forward_plus_renderer", "Enable the Forward+ renderer (requires RenderingDevice)", True))
-opts.Add(BoolVariable("forward_mobile_renderer", "Enable the Mobile renderer (requires RenderingDevice)", True))
 opts.Add(BoolVariable("vulkan", "Enable the Vulkan rendering driver", True))
-opts.Add(BoolVariable("opengl3", "Enable the OpenGL/GLES3 rendering driver", True))
 opts.Add(BoolVariable("d3d12", "Enable the Direct3D 12 rendering driver on supported platforms", False))
 opts.Add(BoolVariable("metal", "Enable the Metal rendering driver on supported platforms (Apple arm64 only)", False))
 opts.Add(BoolVariable("use_volk", "Use the volk library to load the Vulkan loader dynamically", True))
 opts.Add(BoolVariable("accesskit", "Enable the AccessKit driver for screen reader support", True))
-opts.Add(BoolVariable("angle", "Enable the ANGLE rendering driver for OpenGL ES 3.0 on supported platforms", True))
 opts.Add(BoolVariable("sdl", "Enable the SDL3 input driver", True))
 opts.Add(
     EnumVariable(
@@ -243,7 +237,6 @@ opts.Add((
     "The broadcast IP address used for announcing the profiler application. In Tracy this configures TRACY_CLIENT_ADDRESS.",
     "",
 ))
-
 
 # Advanced options
 opts.Add(
@@ -514,7 +507,6 @@ env.modules_detected = modules_detected
 opts.Update(env, {**ARGUMENTS, **env.Dictionary()})
 Help(opts.GenerateHelpText(env))
 
-
 # FIXME: Tool assignment happening at this stage is a direct consequence of getting the platform logic AFTER the SCons
 # environment was already been constructed. Fixing this would require a broader refactor where all options are setup
 # ahead of time with native validator/converter functions.
@@ -529,7 +521,6 @@ except AttributeError:
     pass
 for tool in custom_tools:
     env.Tool(tool)
-
 
 # Add default include paths.
 env.Prepend(CPPPATH=["#"])
@@ -711,25 +702,15 @@ if env["scu_build"]:
 
     methods.set_scu_folders(scu_builders.generate_scu_files(max_includes_per_scu))
 
-if env["rendering_device"]:
-    if env["platform"] == "web":
-        # Not available in the web platform.
-        env["rendering_device"] = False
-    else:
-        env.Append(CPPDEFINES=["RD_ENABLED"])
-        if env["forward_mobile_renderer"]:
-            env.Append(CPPDEFINES=["MOBILE_RD_ENABLED"])
-        if env["forward_plus_renderer"]:
-            env.Append(CPPDEFINES=["FORWARD_RD_ENABLED"])
-# These need to be set before platform detection.
-if not env["rendering_device"] or not (env["forward_mobile_renderer"] or env["forward_plus_renderer"]):
-    env["d3d12"] = False
-    env["metal"] = False
-    env["vulkan"] = False
-
-# Must happen after the flags' definition, as configure is when most flags
-# are actually handled to change compile options, etc.
+# Purr always builds the same renderer. Only the device drivers vary.
+if env["platform"] == "web" or ARGUMENTS.get("opengl3", "no") not in ("no", "false", "0") or not env["rendering_device"]:
+    print_error("Purr requires clustered rendering with Metal, Vulkan or D3D12.")
+    Exit(255)
+env.Append(CPPDEFINES=["RD_ENABLED", "FORWARD_RD_ENABLED"])
 detect.configure(env)
+if not any(env.get(driver, False) for driver in ("metal", "vulkan", "d3d12")):
+    print_error("Enable a supported RenderingDevice driver for this platform.")
+    Exit(255)
 
 platform_string = env["platform"]
 if env.get("simulator"):

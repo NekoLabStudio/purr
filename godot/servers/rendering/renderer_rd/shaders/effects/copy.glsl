@@ -18,6 +18,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 #define FLAG_COPY_ALL_SOURCE (1 << 7)
 #define FLAG_ALPHA_TO_ONE (1 << 8)
 #define FLAG_SANITIZE_INF_NAN (1 << 9)
+#define FLAG_GLOW_BICUBIC (1 << 10)
 
 layout(push_constant, std430) uniform Params {
 	ivec4 section;
@@ -67,6 +68,59 @@ layout(rgba16f, set = 3, binding = 0) uniform restrict writeonly image2D dest_bu
 #ifdef MODE_GAUSSIAN_BLUR
 shared vec4 local_cache[256];
 shared vec4 temp_cache[128];
+#endif
+
+#ifdef MODE_GLOW_COMPOSITE
+float glow_w0(float a) {
+	return (1.0 / 6.0) * (a * (a * (-a + 3.0) - 3.0) + 1.0);
+}
+float glow_w1(float a) {
+	return (1.0 / 6.0) * (a * a * (3.0 * a - 6.0) + 4.0);
+}
+float glow_w2(float a) {
+	return (1.0 / 6.0) * (a * (a * (-3.0 * a + 3.0) + 3.0) + 1.0);
+}
+float glow_w3(float a) {
+	return (1.0 / 6.0) * (a * a * a);
+}
+float glow_g0(float a) {
+	return glow_w0(a) + glow_w1(a);
+}
+float glow_g1(float a) {
+	return glow_w2(a) + glow_w3(a);
+}
+float glow_h0(float a) {
+	return -1.0 + glow_w1(a) / (glow_w0(a) + glow_w1(a));
+}
+float glow_h1(float a) {
+	return 1.0 + glow_w3(a) / (glow_w2(a) + glow_w3(a));
+}
+
+vec4 glow_sample_bicubic(sampler2D tex, vec2 uv, ivec2 base_size, int p_lod) {
+	float lod = float(p_lod);
+	vec2 tex_size = vec2(max(base_size >> p_lod, ivec2(1)));
+	vec2 pixel_size = vec2(1.0) / tex_size;
+
+	uv = uv * tex_size + vec2(0.5);
+
+	vec2 iuv = floor(uv);
+	vec2 fuv = fract(uv);
+
+	float g0x = glow_g0(fuv.x);
+	float g1x = glow_g1(fuv.x);
+	float h0x = glow_h0(fuv.x);
+	float h1x = glow_h1(fuv.x);
+	float h0y = glow_h0(fuv.y);
+	float h1y = glow_h1(fuv.y);
+
+	vec2 p0 = (vec2(iuv.x + h0x, iuv.y + h0y) - vec2(0.5)) * pixel_size;
+	vec2 p1 = (vec2(iuv.x + h1x, iuv.y + h0y) - vec2(0.5)) * pixel_size;
+	vec2 p2 = (vec2(iuv.x + h0x, iuv.y + h1y) - vec2(0.5)) * pixel_size;
+	vec2 p3 = (vec2(iuv.x + h1x, iuv.y + h1y) - vec2(0.5)) * pixel_size;
+
+	return (glow_g0(fuv.y) * (g0x * textureLod(tex, p0, lod) + g1x * textureLod(tex, p1, lod))) +
+			(glow_g1(fuv.y) * (g0x * textureLod(tex, p2, lod) + g1x * textureLod(tex, p3, lod)));
+}
 #endif
 
 void main() {
@@ -203,6 +257,65 @@ void main() {
 	imageStore(dest_buffer, pos + params.target, color);
 
 #endif // MODE_GAUSSIAN_BLUR
+
+#ifdef MODE_GLOW_DOWNSAMPLE
+
+	vec2 uv = (vec2(pos) + 0.5) / vec2(params.section.zw);
+	vec2 half_texel = 0.25 / vec2(params.section.zw);
+	vec4 c0 = textureLod(source_color, uv + vec2(-half_texel.x, -half_texel.y), 0.0);
+	vec4 c1 = textureLod(source_color, uv + vec2(half_texel.x, -half_texel.y), 0.0);
+	vec4 c2 = textureLod(source_color, uv + vec2(-half_texel.x, half_texel.y), 0.0);
+	vec4 c3 = textureLod(source_color, uv + vec2(half_texel.x, half_texel.y), 0.0);
+	vec4 color;
+	if (bool(params.flags & FLAG_GLOW_FIRST_PASS)) {
+		vec3 tonemap_col = vec3(0.299, 0.587, 0.114) / max(params.glow_luminance_cap, 6.0);
+		c0 /= 1.0 + dot(c0.rgb, tonemap_col);
+		c1 /= 1.0 + dot(c1.rgb, tonemap_col);
+		c2 /= 1.0 + dot(c2.rgb, tonemap_col);
+		c3 /= 1.0 + dot(c3.rgb, tonemap_col);
+		color = (c0 + c1 + c2 + c3) * 0.25;
+		color /= 1.0 - dot(color.rgb, tonemap_col);
+		color *= params.glow_strength;
+#ifdef GLOW_USE_AUTO_EXPOSURE
+		color /= texelFetch(source_auto_exposure, ivec2(0, 0), 0).r / params.glow_auto_exposure_scale;
+#endif
+		color *= params.glow_exposure;
+		float max_value = max(color.r, max(color.g, color.b));
+		float feedback = max(smoothstep(params.glow_hdr_threshold, params.glow_hdr_threshold + params.glow_hdr_scale, max_value), params.glow_bloom);
+		color = min(color * feedback, vec4(params.glow_luminance_cap));
+	} else {
+		color = (c0 + c1 + c2 + c3) * (0.25 * params.glow_strength);
+	}
+	imageStore(dest_buffer, pos + params.target, color);
+
+#endif // MODE_GLOW_DOWNSAMPLE
+
+#ifdef MODE_GLOW_COMPOSITE
+
+	float levels[7] = float[7](
+			params.glow_strength,
+			params.glow_bloom,
+			params.glow_hdr_threshold,
+			params.glow_hdr_scale,
+			params.glow_exposure,
+			params.glow_white,
+			params.glow_luminance_cap);
+
+	int min_level = params.section.x;
+	int max_level = params.section.y;
+	vec2 uv = (vec2(pos) + 0.5) / vec2(params.section.zw);
+	bool use_bicubic = bool(params.flags & FLAG_GLOW_BICUBIC);
+
+	vec4 color = texelFetch(source_color, pos, min_level) * levels[min_level];
+	for (int i = min_level + 1; i <= max_level; i++) {
+		if (levels[i] > 0.0001) {
+			vec4 s = use_bicubic ? glow_sample_bicubic(source_color, uv, params.target, i) : textureLod(source_color, uv, float(i));
+			color += s * levels[i];
+		}
+	}
+	imageStore(dest_buffer, pos, color);
+
+#endif // MODE_GLOW_COMPOSITE
 
 #ifdef MODE_SIMPLE_COPY
 

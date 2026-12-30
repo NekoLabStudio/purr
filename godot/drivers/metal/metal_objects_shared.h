@@ -873,14 +873,6 @@ public:
 class MDLibrary; // Forward declaration for C++ code
 struct ShaderCacheEntry; // Forward declaration for C++ code
 
-enum class ShaderLoadStrategy {
-	IMMEDIATE,
-	LAZY,
-
-	/// The default strategy is to load the shader immediately.
-	DEFAULT = IMMEDIATE,
-};
-
 /// A Metal shader library.
 class MDLibrary : public std::enable_shared_from_this<MDLibrary> {
 protected:
@@ -909,8 +901,7 @@ public:
 	static std::shared_ptr<MDLibrary> create(ShaderCacheEntry *p_entry,
 			MTL::Device *p_device,
 			NS::String *p_source,
-			MTL::CompileOptions *p_options,
-			ShaderLoadStrategy p_strategy);
+			MTL::CompileOptions *p_options);
 
 	static std::shared_ptr<MDLibrary> create(ShaderCacheEntry *p_entry,
 			MTL::Device *p_device,

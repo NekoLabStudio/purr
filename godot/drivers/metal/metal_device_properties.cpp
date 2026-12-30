@@ -312,7 +312,7 @@ void MetalDeviceProperties::init_limits(MTL::Device *p_device) {
 	}
 
 	limits.maxVertexInputAttributes = 31;
-	limits.maxVertexInputBindings = 31;
+	limits.maxVertexInputBindings = limits.maxPerStageBufferCount - 1; // One slot reserved for the multiview eye range.
 	limits.maxVertexInputBindingStride = (2 * KIBI);
 	limits.maxShaderVaryings = 31; // Accurate on Apple4 and above. See: https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
 

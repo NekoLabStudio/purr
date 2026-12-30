@@ -85,6 +85,7 @@ void GameViewDebugger::_session_started(Ref<EditorDebuggerSession> p_session) {
 	settings["box_selection_stroke_color"] = EditorNode::get_singleton()->get_editor_theme()->get_color(SNAME("box_selection_stroke_color"), EditorStringName(Editor));
 	settings["editor_scale"] = EDSCALE;
 	if (!is_native) {
+		settings["interface/touchscreen/scale_gizmo_handles"] = EDITOR_GET("interface/touchscreen/scale_gizmo_handles");
 		settings["accent_color"] = EditorNode::get_singleton()->get_editor_theme()->get_color(SNAME("accent_color"), EditorStringName(Editor));
 		settings["axis_x_color"] = EditorNode::get_singleton()->get_editor_theme()->get_color(SNAME("axis_x_color"), EditorStringName(Editor));
 		settings["axis_y_color"] = EditorNode::get_singleton()->get_editor_theme()->get_color(SNAME("axis_y_color"), EditorStringName(Editor));
@@ -1160,7 +1161,7 @@ void GameView::_hdr_state_received(const Array &p_state) {
 		String error_text = !display_server_supports_hdr_output ? TTRC("Display server does not support HDR output.")
 																: TTRC("Renderer does not support HDR output.");
 		String error_tooltip_text = !display_server_supports_hdr_output ? TTRC("Change the display/display_server/driver\nadvanced project setting to a driver\nthat supports HDR output.")
-																		: TTRC("Change the rendering/renderer/rendering_method\nproject setting to a renderer that supports HDR output and\nthe rendering/rendering_device/driver advanced project\nsetting to a driver that supports HDR output.");
+																		: TTRC("Select a rendering device driver that supports HDR output.");
 		if (error_item_index < 0) {
 			menu->add_item(error_text, WINDOW_HDR_OUTPUT_ERROR);
 			error_item_index = menu->get_item_index(WINDOW_HDR_OUTPUT_ERROR);
@@ -1311,6 +1312,10 @@ void GameView::get_window_layout(Ref<ConfigFile> p_layout) {
 
 	p_layout->set_value("GameView", "floating_window_rect", floating_window_rect);
 	p_layout->set_value("GameView", "floating_window_screen", floating_window_screen);
+}
+
+Window *GameView::get_wrapper_window() const {
+	return window_wrapper->get_window_enabled() ? window_wrapper->get_window() : nullptr;
 }
 
 void GameView::_update_floating_window_settings() {
@@ -1546,7 +1551,6 @@ Button *GameView::_setup_button(const StringName &p_icon, const Ref<ButtonGroup>
 	button->set_theme_type_variation(SceneStringName(FlatButton));
 	if (p_shortcut.is_valid()) {
 		button->set_shortcut(p_shortcut);
-		button->set_shortcut_context(this);
 	}
 	return button;
 }
@@ -1566,7 +1570,7 @@ GameView::GameView(Ref<GameViewDebugger> p_debugger, EmbeddedProcessBase *p_embe
 	window_wrapper = p_wrapper;
 	embedded_process = p_embedded_process;
 
-	toolbar_margin = memnew(MarginContainer);
+	MarginContainer *toolbar_margin = memnew(MarginContainer);
 	toolbar_margin->set_theme_type_variation("MainToolBarMargin");
 	add_child(toolbar_margin);
 

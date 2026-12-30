@@ -29,7 +29,7 @@ config/name="Sensor export test"
 config/icon="res://icon.svg"
 run/main_scene="res://main.tscn"
 [rendering]
-renderer/rendering_method="mobile"
+renderer/rendering_method="forward_plus"
 textures/vram_compression/import_etc2_astc=true
 [health]
 enabled={str(health).lower()}

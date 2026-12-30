@@ -416,6 +416,11 @@ private:
 	static HashMap<MaterialKey, ShaderData, MaterialKey> shader_map;
 	static Mutex shader_map_mutex;
 
+	// Code an engine module adds to every lit material: declarations before fragment(), and lines
+	// at its end. Set as the engine starts, before any material is made.
+	static String extra_declarations;
+	static String extra_fragment;
+
 	MaterialKey current_key;
 
 	_FORCE_INLINE_ MaterialKey _compute_key() const {
@@ -883,6 +888,8 @@ public:
 	virtual RID get_shader_rid() const override;
 
 	virtual Shader::Mode get_shader_mode() const override;
+
+	static void set_extra_shader_code(const String &p_declarations, const String &p_fragment);
 
 	BaseMaterial3D(bool p_orm);
 	virtual ~BaseMaterial3D();

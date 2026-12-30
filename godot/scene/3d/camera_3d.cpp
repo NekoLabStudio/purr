@@ -889,6 +889,15 @@ real_t Camera3D::get_h_offset() const {
 	return h_offset;
 }
 
+// Its speed for the Doppler effect comes from where it was: those places moved with it. Where it is
+// now was noted as it moved, already shifted, so it's noted again.
+void Camera3D::world_shifted(const Vector3 &p_by) {
+	velocity_tracker->shift(p_by);
+	if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
+		velocity_tracker->update_position(get_global_transform().origin);
+	}
+}
+
 Vector3 Camera3D::get_doppler_tracked_velocity() const {
 	if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
 		return velocity_tracker->get_tracked_linear_velocity();

@@ -58,6 +58,10 @@ private:
 	int instance_count = 0;
 	int visible_instance_count = -1;
 	PhysicsInterpolationQuality _physics_interpolation_quality = INTERP_QUALITY_FAST;
+	// A MultiMesh with no mesh draws nothing: it's data for something else (a body's
+	// instances, say), which reads it back. It keeps the buffer it was set, as reading it
+	// from the renderer waits for the GPU to finish every frame in flight.
+	Vector<float> data_buffer;
 
 protected:
 	static void _bind_methods();

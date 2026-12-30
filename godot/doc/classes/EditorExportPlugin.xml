@@ -384,6 +384,14 @@
 				Adds a static library from the given [param path] to the iOS project.
 			</description>
 		</method>
+		<method name="add_macos_plist_content">
+			<return type="void" />
+			<param index="0" name="plist_content" type="String" />
+			<description>
+				Adds additional fields to the exported macOS app's Info.plist file, for example the descriptions macOS shows when the app asks for a permission.
+				[b]Note:[/b] Only works when called from [method _export_begin] or [method _export_file] while exporting for macOS.
+			</description>
+		</method>
 		<method name="add_macos_plugin_file">
 			<return type="void" />
 			<param index="0" name="path" type="String" />

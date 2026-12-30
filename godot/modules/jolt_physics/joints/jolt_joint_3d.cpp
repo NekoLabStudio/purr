@@ -229,6 +229,17 @@ void JoltJoint3D::set_collision_disabled(bool p_disabled) {
 	}
 }
 
+void JoltJoint3D::space_shifted(const Vector3 &p_by) {
+	if (body_a == nullptr) {
+		local_ref_a.origin += p_by;
+	} else if (body_b == nullptr) {
+		local_ref_b.origin += p_by;
+	} else {
+		return;
+	}
+	rebuild();
+}
+
 void JoltJoint3D::destroy() {
 	if (jolt_ref == nullptr) {
 		return;

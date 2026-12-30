@@ -104,18 +104,7 @@ const PackedStringArray ProjectSettings::_get_supported_features() {
 	features.append(GODOT_VERSION_FULL_CONFIG);
 	features.append(GODOT_VERSION_FULL_BUILD);
 
-#ifdef RD_ENABLED
-#ifdef FORWARD_RD_ENABLED
 	features.append("Forward Plus");
-#endif // FORWARD_RD_ENABLED
-#ifdef MOBILE_RD_ENABLED
-	features.append("Mobile");
-#endif // MOBILE_RD_ENABLED
-#endif
-
-#ifdef GLES3_ENABLED
-	features.append("GL Compatibility");
-#endif
 	return features;
 }
 
@@ -1240,14 +1229,6 @@ Error ProjectSettings::save_custom(const String &p_path, const CustomMap &p_cust
 	if (project_features.is_empty()) {
 		project_features = ProjectSettings::get_required_features();
 	}
-	// Check the rendering API.
-	const String rendering_api = has_setting("rendering/renderer/rendering_method") ? (String)get_setting("rendering/renderer/rendering_method") : String();
-	if (!rendering_api.is_empty()) {
-		// Add the rendering API as a project feature if it doesn't already exist.
-		if (!project_features.has(rendering_api)) {
-			project_features.append(rendering_api);
-		}
-	}
 	// Check for the existence of a csproj file.
 	if (_csproj_exists(get_resource_path())) {
 		// If there is a csproj file, add the C# feature if it doesn't already exist.
@@ -1850,7 +1831,7 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF("debug/settings/crash_handler/message",
 			String("Please include this when reporting the bug to the project developer."));
 	GLOBAL_DEF("debug/settings/crash_handler/message.editor",
-			String("Please include this when reporting the bug on: https://github.com/godotengine/godot/issues"));
+			String("Please include this when reporting the bug on: https://oss.nekolab.studio/purr"));
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/occlusion_culling/bvh_build_quality", PROPERTY_HINT_ENUM, "Low,Medium,High"), 2);
 	GLOBAL_DEF_RST("rendering/occlusion_culling/jitter_projection", true);
 
