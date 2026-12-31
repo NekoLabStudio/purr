@@ -174,7 +174,7 @@ void ReflectionProbePool::_drop(int p_id) {
 	site->probe = ObjectID();
 }
 
-void ReflectionProbePool::_leave(double p_delta) {
+void ReflectionProbePool::_fade_out(double p_delta) {
 	for (int i = leaving.size() - 1; i >= 0; i--) {
 		Leaving &one = leaving.write[i];
 		if (one.left < 0.0f) {
@@ -204,7 +204,7 @@ void ReflectionProbePool::_notification(int p_what) {
 			set_process_internal(!Engine::get_singleton()->is_editor_hint());
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
-			_leave(get_process_delta_time());
+			_fade_out(get_process_delta_time());
 			look_in -= get_process_delta_time();
 			if (look_in <= 0.0) {
 				look_in = LOOK_EVERY;

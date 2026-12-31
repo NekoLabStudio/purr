@@ -542,9 +542,11 @@ func _probe_pool() -> void:
 	pool.recapture()
 	await frames(1)
 	var after_one := probes(pool).map(func(p: ReflectionProbe) -> int: return p.get_instance_id())
+	check("recapturing redoes them one a frame, the old ones showing meanwhile", after_one.filter(func(id: int) -> bool: return not before.has(id)).size() == 1 and before.all(func(id: int) -> bool: return after_one.has(id)), after_one)
 	await frames(5)
+	await create_timer(pool.fade_time + 0.4).timeout
 	var after_all := probes(pool).map(func(p: ReflectionProbe) -> int: return p.get_instance_id())
-	check("recapturing redoes them one a frame", after_one.filter(func(id: int) -> bool: return not before.has(id)).size() == 1 and after_all.all(func(id: int) -> bool: return not before.has(id)))
+	check("and the old ones are gone once they've faded", after_all.size() == 3 and after_all.all(func(id: int) -> bool: return not before.has(id)), after_all)
 	world.free()
 
 

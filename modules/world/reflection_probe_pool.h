@@ -52,7 +52,7 @@ class ReflectionProbePool : public Node3D {
 	void _look();
 	void _place(int p_id);
 	void _drop(int p_id);
-	void _leave(double p_delta);
+	void _fade_out(double p_delta);
 
 protected:
 	void _notification(int p_what);
