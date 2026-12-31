@@ -26,4 +26,15 @@ together when the version is tagged.
 - [DeviceStatus](../reference/DeviceStatus.md) exposes active UIKit view divisions and notifies games when they change on iOS 27.1 and later.
 
 - Rebuild Apple templates alongside the editor. iOS and tvOS exports now link native location and health handlers only when enabled. iOS accepts Icon Composer packages and tvOS preserves proportions when fitting square icons.
+- Fixed reflection probes showing the contents of a reused atlas slot while their first capture was drawn. A probe now appears once its capture is finished.
+- [ReflectionProbePool](../reference/ReflectionProbePool.md) fades probes in and out over `fade_time` and keeps the old capture until a new one covers it. `RadianceGrid.publish()` can ease from the field shown to the next one.
 - Fixed a rare crash when several threads ran the same GDScript line for the first time, comparing or adding values with no declared type.
+- Added `display/window/dpi/limit_to_panel` for macOS. With a scaled display mode, macOS has games draw more pixels than the panel has and shrinks the picture. Turned on, running projects draw the panel's own pixels, so `screen_get_max_scale()` may return a fraction such as 1.5. Off by default.
+- `DynamicResolution.choose_upscaler` keeps a viewport on bilinear scaling when set to `false`, for players who turn upscaling off.
+- The depth and normal pre-pass for contact shadows is now drawn only in views with a directional light that casts them. Before, turning contact shadows on for a project added it to every view, headsets included.
+- Screens past 2560×1800 use larger light clusters and work out contact shadows at half size.
+- Fixed screen-space reflections flickering where a ray ran out of steps before it hit anything.
+- Temporal anti-aliasing no longer shimmers on thin repeating detail, such as slats and railings, in a view that isn't moving.
+- `ReflectionProbe` with `UPDATE_ONCE` draws one face a frame. All six in one frame made that frame several milliseconds longer in dense scenes. A capture now takes five frames more to finish.
+- Fixed MetalFX Temporal flickering in a strip along the right and bottom edges of the picture.
+- MetalFX Temporal keeps still parts of the picture steady. Near full resolution, edges that weren't moving shimmered from frame to frame. It costs about 0.7 ms at 3840 × 2560 on an M4 Max and applies to views on a screen, not in a headset.

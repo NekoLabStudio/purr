@@ -1,9 +1,14 @@
 #include "reflection_probe_pool.h"
 
 #include "core/config/engine.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/main/viewport.h"
+#include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
+#include "servers/rendering/rendering_server.h"
+
+using RendererRD::LightStorage;
 
 Vector2i ReflectionProbePool::_square(const Vector3 &p_position) const {
 	return Vector2i(Math::floor(p_position.x / GRID_SQUARE), Math::floor(p_position.z / GRID_SQUARE));
@@ -140,15 +145,20 @@ void ReflectionProbePool::_place(int p_id) {
 	if (probe_template == nullptr || site == nullptr) {
 		return;
 	}
-	_drop(p_id);
+	const ObjectID before = site->probe;
+	active.erase(p_id);
 	ReflectionProbe *probe = Object::cast_to<ReflectionProbe>(probe_template->duplicate());
 	probe->set_transform(site->transform);
 	probe->set_size(site->size);
 	probe->set_origin_offset(site->origin_offset);
 	probe->set_visible(true);
 	add_child(probe, false, INTERNAL_MODE_BACK);
+	RS::get_singleton()->call_on_render_thread(callable_mp_static(&LightStorage::reflection_probe_set_fade).bind(probe->get_base(), fade_time));
 	site->probe = probe->get_instance_id();
 	active.push_back(p_id);
+	if (before.is_valid()) {
+		leaving.push_back({ before, site->probe, -1.0f });
+	}
 }
 
 void ReflectionProbePool::_drop(int p_id) {
@@ -156,11 +166,32 @@ void ReflectionProbePool::_drop(int p_id) {
 	if (site == nullptr) {
 		return;
 	}
-	if (Node *probe = ObjectDB::get_instance<Node>(site->probe)) {
-		probe->queue_free();
+	if (ReflectionProbe *probe = ObjectDB::get_instance<ReflectionProbe>(site->probe)) {
+		RS::get_singleton()->call_on_render_thread(callable_mp_static(&LightStorage::reflection_probe_leave).bind(probe->get_base()));
+		leaving.push_back({ site->probe, ObjectID(), fade_time });
 	}
 	active.erase(p_id);
 	site->probe = ObjectID();
+}
+
+void ReflectionProbePool::_leave(double p_delta) {
+	for (int i = leaving.size() - 1; i >= 0; i--) {
+		Leaving &one = leaving.write[i];
+		if (one.left < 0.0f) {
+			const ReflectionProbe *after = ObjectDB::get_instance<ReflectionProbe>(one.after);
+			if (after != nullptr && !LightStorage::reflection_probe_is_captured(after->get_base())) {
+				continue;
+			}
+			one.left = after != nullptr ? fade_time : 0.0f;
+		}
+		one.left -= p_delta;
+		if (one.left <= 0.0f) {
+			if (Node *probe = ObjectDB::get_instance<Node>(one.probe)) {
+				probe->queue_free();
+			}
+			leaving.remove_at(i);
+		}
+	}
 }
 
 void ReflectionProbePool::_notification(int p_what) {
@@ -173,6 +204,7 @@ void ReflectionProbePool::_notification(int p_what) {
 			set_process_internal(!Engine::get_singleton()->is_editor_hint());
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
+			_leave(get_process_delta_time());
 			look_in -= get_process_delta_time();
 			if (look_in <= 0.0) {
 				look_in = LOOK_EVERY;
@@ -219,6 +251,14 @@ float ReflectionProbePool::get_height_reach() const {
 	return height_reach;
 }
 
+void ReflectionProbePool::set_fade_time(float p_seconds) {
+	fade_time = MAX(p_seconds, 0.0f);
+}
+
+float ReflectionProbePool::get_fade_time() const {
+	return fade_time;
+}
+
 void ReflectionProbePool::set_observer(Node3D *p_observer) {
 	observer_id = p_observer != nullptr ? p_observer->get_instance_id() : ObjectID();
 	look_in = 0.0;
@@ -249,11 +289,14 @@ void ReflectionProbePool::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_reach"), &ReflectionProbePool::get_reach);
 	ClassDB::bind_method(D_METHOD("set_height_reach", "metres"), &ReflectionProbePool::set_height_reach);
 	ClassDB::bind_method(D_METHOD("get_height_reach"), &ReflectionProbePool::get_height_reach);
+	ClassDB::bind_method(D_METHOD("set_fade_time", "seconds"), &ReflectionProbePool::set_fade_time);
+	ClassDB::bind_method(D_METHOD("get_fade_time"), &ReflectionProbePool::get_fade_time);
 	ClassDB::bind_method(D_METHOD("set_observer", "observer"), &ReflectionProbePool::set_observer);
 	ClassDB::bind_method(D_METHOD("get_observer"), &ReflectionProbePool::get_observer);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "count", PROPERTY_HINT_RANGE, "0,64,1"), "set_count", "get_count");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "reach", PROPERTY_HINT_RANGE, "0,10000,1,or_greater,suffix:m"), "set_reach", "get_reach");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "height_reach", PROPERTY_HINT_RANGE, "0,1000,0.1,or_greater,suffix:m"), "set_height_reach", "get_height_reach");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fade_time", PROPERTY_HINT_RANGE, "0,5,0.05,or_greater,suffix:s"), "set_fade_time", "get_fade_time");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "observer", PROPERTY_HINT_NODE_TYPE, "Node3D"), "set_observer", "get_observer");
 }

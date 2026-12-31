@@ -25,12 +25,15 @@
 			</description>
 		</method>
 		<method name="publish">
-			<return type="void" />
+			<return type="bool" />
 			<param index="0" name="environment" type="Environment" />
 			<param index="1" name="origin" type="Vector3" />
 			<param index="2" name="result" type="PackedByteArray" />
+			<param index="3" name="from" type="RadianceGrid" default="null" />
+			<param index="4" name="share" type="float" default="1.0" />
 			<description>
 				Uploads the result of [method trace] to a filtered volume. Pass the current origin offset or zero for a fixed world.
+				To ease from one result to the next, pass the grid now shown as [param from] and how much of the way to go as [param share], from 0 to 1. Call again with this grid as its own [param from] until it returns [code]true[/code]. Both grids need the same width and spacing, with centres a whole number of probes apart.
 			</description>
 		</method>
 		<method name="rebase">

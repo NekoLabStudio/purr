@@ -121,7 +121,7 @@ DisplayServerEnums::WindowID DisplayServerMacOS::_create_window(DisplayServerEnu
 		// Godot passes a positive value.
 		wpos.y *= -1;
 		wpos += _get_screens_origin();
-		wpos /= scale;
+		wpos = Point2(wpos) / scale;
 
 		// initWithContentRect uses bottom-left corner of the window’s frame as origin.
 		wd.window_object = [[GodotWindow alloc]
@@ -357,7 +357,7 @@ Point2i DisplayServerMacOS::_get_native_screen_position(int p_screen) const {
 	if ((NSUInteger)p_screen < [screenArray count]) {
 		NSRect nsrect = [[screenArray objectAtIndex:p_screen] frame];
 		// Return the top-left corner of the screen, for macOS the y starts at the bottom.
-		return Point2i(nsrect.origin.x, nsrect.origin.y + nsrect.size.height) * screen_get_max_scale();
+		return Point2i(Point2(nsrect.origin.x, nsrect.origin.y + nsrect.size.height) * screen_get_max_scale());
 	}
 
 	return Point2i();
@@ -1353,7 +1353,7 @@ Point2i DisplayServerMacOS::mouse_get_position() const {
 		NSRect frame = [screen frame];
 		if (NSMouseInRect(mouse_pos, frame, NO)) {
 			Vector2i pos = Vector2i((int)mouse_pos.x, (int)mouse_pos.y);
-			pos *= scale;
+			pos = Point2(pos) * scale;
 			pos -= _get_screens_origin();
 			pos.y *= -1;
 			return pos;
@@ -1421,7 +1421,7 @@ Size2i DisplayServerMacOS::screen_get_size(int p_screen) const {
 	if ((NSUInteger)p_screen < [screenArray count]) {
 		// Note: Use frame to get the whole screen size.
 		NSRect nsrect = [[screenArray objectAtIndex:p_screen] frame];
-		return Size2i(nsrect.size.width, nsrect.size.height) * screen_get_max_scale();
+		return Size2i(Size2(nsrect.size.width, nsrect.size.height) * screen_get_max_scale());
 	}
 
 	return Size2i();
@@ -1470,6 +1470,34 @@ float DisplayServerMacOS::screen_get_scale(int p_screen) const {
 	return 1.f;
 }
 
+// Pixels a point takes on the screen's own panel. In a scaled mode macOS
+// draws the desktop larger than the panel and shrinks it to fit.
+float DisplayServerMacOS::_get_panel_scale(int p_screen) const {
+	const float scale = screen_get_scale(p_screen);
+	NSArray<NSScreen *> *screens = NSScreen.screens;
+	if ((NSUInteger)p_screen >= screens.count) {
+		return scale;
+	}
+	const CGDirectDisplayID display = _get_display_id_for_screen(screens[p_screen]);
+	const CGFloat points = MAX(NSWidth(screens[p_screen].frame), NSHeight(screens[p_screen].frame));
+	size_t panel = 0;
+	NSDictionary *options = @{ (__bridge NSString *)kCGDisplayShowDuplicateLowResolutionModes : @YES };
+	CFArrayRef modes = CGDisplayCopyAllDisplayModes(display, (__bridge CFDictionaryRef)options);
+	if (modes) {
+		for (CFIndex i = 0; i < CFArrayGetCount(modes); i++) {
+			CGDisplayModeRef mode = (CGDisplayModeRef)CFArrayGetValueAtIndex(modes, i);
+			if (CGDisplayModeGetIOFlags(mode) & kDisplayModeNativeFlag) {
+				panel = MAX(panel, MAX(CGDisplayModeGetPixelWidth(mode), CGDisplayModeGetPixelHeight(mode)));
+			}
+		}
+		CFRelease(modes);
+	}
+	if (panel == 0 || points <= 0.0) {
+		return scale;
+	}
+	return CLAMP(float(panel / points), 1.0f, scale);
+}
+
 float DisplayServerMacOS::screen_get_max_scale() const {
 	_THREAD_SAFE_METHOD_
 
@@ -1489,9 +1517,9 @@ Rect2i DisplayServerMacOS::screen_get_usable_rect(int p_screen) const {
 		const float scale = screen_get_max_scale();
 		NSRect nsrect = [[screenArray objectAtIndex:p_screen] visibleFrame];
 
-		Point2i position = Point2i(nsrect.origin.x, nsrect.origin.y + nsrect.size.height) * scale - _get_screens_origin();
+		Point2i position = Point2i(Point2(nsrect.origin.x, nsrect.origin.y + nsrect.size.height) * scale) - _get_screens_origin();
 		position.y *= -1;
-		Size2i size = Size2i(nsrect.size.width, nsrect.size.height) * scale;
+		Size2i size = Size2(nsrect.size.width, nsrect.size.height) * scale;
 
 		return Rect2i(position, size);
 	}
@@ -1596,7 +1624,7 @@ Color DisplayServerMacOS::screen_get_pixel(const Point2i &p_position) const {
 
 	Point2i position = p_position - Vector2i(1, 1);
 	position -= screen_get_position(0); // Note: coordinates where the screen origin is in the upper-left corner of the main display and y-axis values increase downward.
-	position /= screen_get_max_scale();
+	position = Point2(position) / screen_get_max_scale();
 
 	Color color;
 	CGImageRef image = CGWindowListCreateImageFromArray(CGRectMake(position.x, position.y, 1, 1), capture_windows, kCGWindowListOptionAll);
@@ -1642,10 +1670,10 @@ Ref<Image> DisplayServerMacOS::screen_get_image(int p_screen) const {
 
 	Point2i position = screen_get_position(p_screen);
 	position -= screen_get_position(0); // Note: coordinates where the screen origin is in the upper-left corner of the main display and y-axis values increase downward.
-	position /= screen_get_max_scale();
+	position = Point2(position) / screen_get_max_scale();
 
 	Size2i size = screen_get_size(p_screen);
-	size /= screen_get_max_scale();
+	size = Size2(size) / screen_get_max_scale();
 
 	Ref<Image> img;
 	CGImageRef image = CGWindowListCreateImageFromArray(CGRectMake(position.x, position.y, size.width, size.height), capture_windows, kCGWindowListOptionAll);
@@ -1692,10 +1720,10 @@ Ref<Image> DisplayServerMacOS::screen_get_image_rect(const Rect2i &p_rect) const
 
 	Point2i position = p_rect.position;
 	position -= screen_get_position(0); // Note: coordinates where the screen origin is in the upper-left corner of the main display and y-axis values increase downward.
-	position /= screen_get_max_scale();
+	position = Point2(position) / screen_get_max_scale();
 
 	Size2i size = p_rect.size;
-	size /= screen_get_max_scale();
+	size = Size2(size) / screen_get_max_scale();
 
 	Ref<Image> img;
 	CGImageRef image = CGWindowListCreateImageFromArray(CGRectMake(position.x, position.y, size.width, size.height), capture_windows, kCGWindowListOptionAll);
@@ -1885,7 +1913,7 @@ Size2i DisplayServerMacOS::window_get_title_size(const String &p_title, DisplayS
 	size.x += text_size.width;
 	size.y = MAX(size.y, text_size.height);
 
-	return size * scale;
+	return Size2(size) * scale;
 }
 
 void DisplayServerMacOS::window_set_mouse_passthrough(const Vector<Vector2> &p_region, DisplayServerEnums::WindowID p_window) {
@@ -2031,7 +2059,7 @@ Point2i DisplayServerMacOS::window_get_position(DisplayServerEnums::WindowID p_w
 	const float scale = screen_get_max_scale();
 	pos.x = nsrect.origin.x;
 	pos.y = (nsrect.origin.y + nsrect.size.height);
-	pos *= scale;
+	pos = Point2(pos) * scale;
 	pos -= _get_screens_origin();
 	// macOS native y-coordinate relative to _get_screens_origin() is negative,
 	// Godot expects a positive value.
@@ -2052,7 +2080,7 @@ Point2i DisplayServerMacOS::window_get_position_with_decorations(DisplayServerEn
 	const float scale = screen_get_max_scale();
 	pos.x = nsrect.origin.x;
 	pos.y = (nsrect.origin.y + nsrect.size.height);
-	pos *= scale;
+	pos = Point2(pos) * scale;
 	pos -= _get_screens_origin();
 	// macOS native y-coordinate relative to _get_screens_origin() is negative,
 	// Godot expects a positive value.
@@ -2075,7 +2103,7 @@ void DisplayServerMacOS::window_set_position(const Point2i &p_position, DisplayS
 	// Godot passes a positive value.
 	position.y *= -1;
 	position += _get_screens_origin();
-	position /= screen_get_max_scale();
+	position = Point2(position) / screen_get_max_scale();
 
 	// Remove titlebar / window border size.
 	const NSRect contentRect = [wd.window_view frame];
@@ -2139,7 +2167,7 @@ void DisplayServerMacOS::window_set_max_size(const Size2i p_size, DisplayServerE
 	wd.max_size = p_size;
 
 	if ((wd.max_size != Size2i()) && !wd.fullscreen) {
-		Size2i size = wd.max_size / screen_get_max_scale();
+		Size2i size = Size2(wd.max_size) / screen_get_max_scale();
 		[wd.window_object setContentMaxSize:NSMakeSize(size.x, size.y)];
 	} else {
 		[wd.window_object setContentMaxSize:NSMakeSize(FLT_MAX, FLT_MAX)];
@@ -2185,7 +2213,7 @@ void DisplayServerMacOS::window_set_min_size(const Size2i p_size, DisplayServerE
 	wd.min_size = p_size;
 
 	if ((wd.min_size != Size2i()) && !wd.fullscreen) {
-		Size2i size = wd.min_size / screen_get_max_scale();
+		Size2i size = Size2(wd.min_size) / screen_get_max_scale();
 		[wd.window_object setContentMinSize:NSMakeSize(size.x, size.y)];
 	} else {
 		[wd.window_object setContentMinSize:NSMakeSize(0, 0)];
@@ -2244,7 +2272,7 @@ Size2i DisplayServerMacOS::window_get_size_with_decorations(DisplayServerEnums::
 	ERR_FAIL_COND_V(!windows.has(p_window), Size2i());
 	const WindowData &wd = windows[p_window];
 	NSRect frame = [wd.window_object frame];
-	return Size2i(frame.size.width, frame.size.height) * screen_get_max_scale();
+	return Size2i(Size2(frame.size.width, frame.size.height) * screen_get_max_scale());
 }
 
 void DisplayServerMacOS::window_set_mode(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::WindowID p_window) {
@@ -2288,11 +2316,11 @@ void DisplayServerMacOS::window_set_mode(DisplayServerEnums::WindowMode p_mode, 
 			[[wd.window_object standardWindowButton:NSWindowMiniaturizeButton] setHidden:(wd.no_min_btn && wd.no_max_btn)];
 			[[wd.window_object standardWindowButton:NSWindowZoomButton] setHidden:(wd.no_min_btn && wd.no_max_btn)];
 			if (wd.min_size != Size2i()) {
-				Size2i size = wd.min_size / screen_get_max_scale();
+				Size2i size = Size2(wd.min_size) / screen_get_max_scale();
 				[wd.window_object setContentMinSize:NSMakeSize(size.x, size.y)];
 			}
 			if (wd.max_size != Size2i()) {
-				Size2i size = wd.max_size / screen_get_max_scale();
+				Size2i size = Size2(wd.max_size) / screen_get_max_scale();
 				[wd.window_object setContentMaxSize:NSMakeSize(size.x, size.y)];
 			}
 			[wd.window_object toggleFullScreen:nil];
@@ -2425,7 +2453,7 @@ void DisplayServerMacOS::window_set_window_buttons_offset(const Vector2i &p_offs
 	ERR_FAIL_COND(!windows.has(p_window));
 	WindowData &wd = windows[p_window];
 	float scale = screen_get_max_scale();
-	wd.wb_offset = p_offset / scale;
+	wd.wb_offset = Point2(p_offset) / scale;
 	wd.wb_offset = wd.wb_offset.maxi(12);
 	if (wd.window_button_view) {
 		[wd.window_button_view setOffset:NSMakePoint(wd.wb_offset.x, wd.wb_offset.y)];
@@ -2801,7 +2829,7 @@ DisplayServerEnums::WindowID DisplayServerMacOS::get_window_at_screen_position(c
 	Point2i position = p_position;
 	position.y *= -1;
 	position += _get_screens_origin();
-	position /= screen_get_max_scale();
+	position = Point2(position) / screen_get_max_scale();
 
 	NSInteger wnum = [NSWindow windowNumberAtPoint:NSMakePoint(position.x, position.y) belowWindowWithWindowNumber:0 /*topmost*/];
 	for (const KeyValue<DisplayServerEnums::WindowID, WindowData> &E : windows) {
@@ -3631,6 +3659,13 @@ DisplayServerMacOS::DisplayServerMacOS(const String &p_rendering_driver, Display
 	int screen_count = get_screen_count();
 	for (int i = 0; i < screen_count; i++) {
 		display_max_scale = std::fmax(display_max_scale, screen_get_scale(i));
+	}
+	if (!Engine::get_singleton()->is_editor_hint() && bool(GLOBAL_GET("display/window/dpi/limit_to_panel"))) {
+		float needed = 1.0f;
+		for (int i = 0; i < screen_count; i++) {
+			needed = std::fmax(needed, _get_panel_scale(i));
+		}
+		display_max_scale = std::fmin(display_max_scale, needed);
 	}
 
 	// Register to be notified on displays arrangement changes.

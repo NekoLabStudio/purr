@@ -1311,6 +1311,36 @@ void LightStorage::reflection_probe_free(RID p_rid) {
 	ReflectionProbe *reflection_probe = reflection_probe_owner.get_or_null(p_rid);
 	reflection_probe->dependency.deleted_notify(p_rid);
 	reflection_probe_owner.free(p_rid);
+	MutexLock lock(captured_probes_mutex);
+	captured_probes.erase(p_rid);
+}
+
+Mutex LightStorage::captured_probes_mutex;
+HashSet<RID> LightStorage::captured_probes;
+
+double LightStorage::_since(double p_time) {
+	const double gone = RSG::rasterizer->get_total_time() - p_time;
+	return gone < 0.0 ? 3600.0 : gone; // The renderer's clock starts again now and then.
+}
+
+void LightStorage::reflection_probe_set_fade(RID p_probe, float p_seconds) {
+	if (ReflectionProbe *probe = singleton ? singleton->reflection_probe_owner.get_or_null(p_probe) : nullptr) {
+		probe->fade_seconds = p_seconds;
+	}
+}
+
+void LightStorage::reflection_probe_leave(RID p_probe) {
+	if (ReflectionProbe *probe = singleton ? singleton->reflection_probe_owner.get_or_null(p_probe) : nullptr) {
+		probe->leaving_at = RSG::rasterizer->get_total_time();
+	}
+}
+
+bool LightStorage::reflection_probe_is_captured(RID p_probe) {
+	if (singleton == nullptr) {
+		return true; // Nothing's drawn.
+	}
+	MutexLock lock(captured_probes_mutex);
+	return captured_probes.has(p_probe);
 }
 
 void LightStorage::reflection_probe_set_update_mode(RID p_probe, RSE::ReflectionProbeUpdateMode p_mode) {
@@ -1712,6 +1742,7 @@ void LightStorage::reflection_probe_release_atlas_index(RID p_instance) {
 
 	rpi->atlas_index = -1;
 	rpi->atlas = RID();
+	rpi->captured_at = -1.0;
 }
 
 bool LightStorage::reflection_probe_instance_needs_redraw(RID p_instance) {
@@ -1911,6 +1942,7 @@ bool LightStorage::reflection_probe_instance_postprocess_step(RID p_instance) {
 		atlas->reflections.write[rpi->atlas_index].data.create_reflection_fast_filter(false);
 		rpi->rendering = false;
 		rpi->processing_layer = 1;
+		_captured(rpi);
 		return true;
 	}
 
@@ -1920,10 +1952,19 @@ bool LightStorage::reflection_probe_instance_postprocess_step(RID p_instance) {
 	if (rpi->processing_layer == (int)atlas->reflections[rpi->atlas_index].data.layers[0].mipmaps.size()) {
 		rpi->rendering = false;
 		rpi->processing_layer = 1;
+		_captured(rpi);
 		return true;
 	}
 
 	return false;
+}
+
+void LightStorage::_captured(ReflectionProbeInstance *p_instance) {
+	if (p_instance->captured_at < 0.0) {
+		p_instance->captured_at = RSG::rasterizer->get_total_time();
+		MutexLock lock(captured_probes_mutex);
+		captured_probes.insert(p_instance->probe);
+	}
 }
 
 uint32_t LightStorage::reflection_probe_instance_get_resolution(RID p_instance) {
@@ -2010,8 +2051,8 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 		}
 
 		ReflectionProbeInstance *rpi = reflection_probe_instance_owner.get_or_null(p_reflections[i]);
-		if (!rpi) {
-			continue;
+		if (!rpi || rpi->captured_at < 0.0) {
+			continue; // (Shown before its first capture is finished, it reflects some other place.)
 		}
 		ReflectionProbe *probe = reflection_probe_owner.get_or_null(rpi->probe);
 		Vector3 extents = probe->size / 2;
@@ -2068,6 +2109,14 @@ void LightStorage::update_reflection_probe_buffer(RenderDataRD *p_render_data, c
 		if (p_render_data->camera_attributes.is_valid()) {
 			float exposure = RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
 			reflection_ubo.exposure_normalization = exposure / probe->baked_exposure;
+		}
+
+		reflection_ubo.fade = 1.0;
+		if (probe->fade_seconds > 0.0) {
+			reflection_ubo.fade = Math::smoothstep(0.0, 1.0, _since(rpi->captured_at) / probe->fade_seconds);
+			if (probe->leaving_at >= 0.0) {
+				reflection_ubo.fade *= 1.0 - Math::smoothstep(0.0, 1.0, _since(probe->leaving_at) / probe->fade_seconds);
+			}
 		}
 
 		Color ambient_linear = probe->ambient_color.srgb_to_linear();

@@ -1805,7 +1805,13 @@ void SSEffects::sscs_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers
 		p_render_buffers->clear_context(RB_SCOPE_SSCS);
 	}
 
+	// Past 1440p at half size: the shadows reach as far across the view as on
+	// a 1440p screen, where at full size they shrank as the screen grew, at
+	// four times the cost. They're read back filtered.
 	p_sscs_buffers.size = p_render_buffers->get_internal_size();
+	if (int64_t(p_sscs_buffers.size.width) * p_sscs_buffers.size.height > 2560 * 1800) {
+		p_sscs_buffers.size = (p_sscs_buffers.size + Size2i(1, 1)) / 2;
+	}
 	p_sscs_buffers.light_count = p_contact_shadow_count;
 
 	uint32_t view_count = p_render_buffers->get_view_count();

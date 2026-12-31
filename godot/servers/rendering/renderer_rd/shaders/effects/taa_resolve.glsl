@@ -38,6 +38,8 @@
 #define FLT_MAX 32767.0
 #define RPC_9 0.11111111111
 #define RPC_16 0.0625
+#define STILL_KEPT 0.85 // Of what lies off it still, kept from one frame to the next.
+#define STILL_BOX 3.0 // Deviations the history may lie off its neighbourhood where nothing moves.
 
 #define DISOCCLUSION_SCALE 0.01 // Scale the weight of this pixel calculated as (change in velocity - threshold) * scale.
 
@@ -251,7 +253,7 @@ vec3 clip_aabb(vec3 aabb_min, vec3 aabb_max, vec3 p, vec3 q) {
 }
 
 // Clip history to the neighbourhood of the current sample
-vec3 clip_history_3x3(uvec2 group_pos, vec3 color_history, vec2 velocity_closest, vec2 velocity) {
+vec3 clip_history_3x3(uvec2 group_pos, vec3 color_history, vec2 velocity_closest, vec2 velocity, float still) {
 	// Sample a 3x3 neighbourhood
 	vec3 s1 = load_color(group_pos + kOffsets3x3[0]);
 	vec3 s2 = load_color(group_pos + kOffsets3x3[1]);
@@ -275,6 +277,11 @@ vec3 clip_history_3x3(uvec2 group_pos, vec3 color_history, vec2 velocity_closest
 	float edge = smoothstep(0.25, 1.5, separation);
 	float motion = smoothstep(0.0, 0.02, length(velocity_closest));
 	float box_size = params.variance_dynamic * mix(1.0, mix(0.88, 0.38, edge), motion);
+	// Where nothing moves, what differs between two frames is the jitter alone.
+	// Slats, bars and wires thinner than a texel land in one frame's neighbourhood
+	// and miss the next's. Clipped to each in turn, they flickered in a still view.
+	// Even areas have next to no deviation, so a light or screen changing there still shows at once.
+	box_size = mix(box_size, max(box_size, STILL_BOX), still);
 	vec3 dev = sqrt(abs(color_avg2 - (color_avg * color_avg))) * box_size;
 	vec3 color_min = color_avg - dev;
 	vec3 color_max = color_avg + dev;
@@ -282,11 +289,19 @@ vec3 clip_history_3x3(uvec2 group_pos, vec3 color_history, vec2 velocity_closest
 	// Variance clipping
 	vec3 color = clip_aabb(color_min, color_max, clamp(color_avg, color_min, color_max), color_history);
 
+	// A detail a frame misses altogether leaves nothing to widen. Let it go over a few frames.
+	color = mix(color, color_history, still * STILL_KEPT);
+
 	// Clamp to prevent NaNs
 	color = clamp(color, FLT_MIN, FLT_MAX);
 
 	return color;
 }
+
+// Two rings round a texel, 3 and 7 out.
+const ivec2 kOffsetsNear[16] = ivec2[](
+		ivec2(3, 0), ivec2(2, 2), ivec2(0, 3), ivec2(-2, 2), ivec2(-3, 0), ivec2(-2, -2), ivec2(0, -3), ivec2(2, -2),
+		ivec2(6, 3), ivec2(3, 6), ivec2(-3, 6), ivec2(-6, 3), ivec2(-6, -3), ivec2(-3, -6), ivec2(3, -6), ivec2(6, -3));
 
 /*------------------------------------------------------------------------------
 									TAA
@@ -330,7 +345,19 @@ vec3 temporal_antialiasing(uvec2 pos_group, uvec2 pos_screen, vec2 uv, sampler2D
 
 	// Clip history to the neighbourhood of the current sample (fixes a lot of the ghosting).
 	vec2 velocity_closest = closest_velocity(pos_group, pos_screen, velocity);
-	color_history = clip_history_3x3(pos_group, color_history, velocity_closest, velocity);
+	// Still now and a frame ago: what a moving thing has just uncovered isn't.
+	vec2 velocity_before = imageLoad(last_velocity_buffer, ivec2(uv_reprojected * params.resolution)).xy;
+	float moved = max(length(velocity_closest * params.resolution), max(length(velocity * params.resolution), length(velocity_before * params.resolution)));
+	float still = 1.0 - smoothstep(0.02, 0.4, moved);
+	// Nor is a place something passes close by. Its trail has to go at once.
+	if (still > 0.0) {
+		for (int i = 0; i < 16; i++) {
+			ivec2 near = clamp(ivec2(pos_screen) + kOffsetsNear[i], ivec2(0), ivec2(params.resolution) - 1);
+			moved = max(moved, length(imageLoad(velocity_buffer, near).xy * params.resolution));
+		}
+		still = 1.0 - smoothstep(0.02, 0.4, moved);
+	}
+	color_history = clip_history_3x3(pos_group, color_history, velocity_closest, velocity, still);
 
 	// Only stable history gets the full 16-sample accumulation. A large
 	// velocity change indicates new geometry even at high luminance contrast.

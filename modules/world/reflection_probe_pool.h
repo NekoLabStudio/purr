@@ -32,6 +32,15 @@ class ReflectionProbePool : public Node3D {
 	Vector<int> active; // Placed sites only, bounded by the probe budget.
 	Vector<int> waiting; // Sites wanted without a probe yet, nearest first.
 	Vector<int> stale; // Sites whose probe is to be captured again.
+
+	// Probes on their way out: a dropped one fading, or one captured again, kept until the new one covers it.
+	struct Leaving {
+		ObjectID probe;
+		ObjectID after; // The probe taking its place, if any.
+		float left = -1.0; // Seconds until it goes, once that's known.
+	};
+	Vector<Leaving> leaving;
+	float fade_time = 0.6;
 	float look_in = 0.0;
 
 	static constexpr float GRID_SQUARE = 64.0;
@@ -43,6 +52,7 @@ class ReflectionProbePool : public Node3D {
 	void _look();
 	void _place(int p_id);
 	void _drop(int p_id);
+	void _leave(double p_delta);
 
 protected:
 	void _notification(int p_what);
@@ -62,6 +72,8 @@ public:
 	float get_reach() const;
 	void set_height_reach(float p_reach);
 	float get_height_reach() const;
+	void set_fade_time(float p_seconds);
+	float get_fade_time() const;
 	void set_observer(Node3D *p_observer);
 	Node3D *get_observer() const;
 

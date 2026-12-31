@@ -1345,6 +1345,7 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 		blend_axes = clamp(half(1.0) - blend_axes, hvec3(0.0), hvec3(1.0));
 		blend = pow(blend_axes.x * blend_axes.y * blend_axes.z, half(2.0));
 	}
+	blend *= half(reflections.data[ref_index].fade);
 
 	vec2 border_size = scene_data_block.data.reflection_atlas_border_size;
 	if (reflections.data[ref_index].intensity > 0.0 && reflection_accum.a < half(1.0)) { // compute reflection

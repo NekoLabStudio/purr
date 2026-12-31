@@ -181,11 +181,11 @@
 	// Set window size limits.
 	const float scale = ds->screen_get_max_scale();
 	if (wd.min_size != Size2i()) {
-		Size2i size = wd.min_size / scale;
+		Size2i size = Size2(wd.min_size) / scale;
 		[wd.window_object setContentMinSize:NSMakeSize(size.x, size.y)];
 	}
 	if (wd.max_size != Size2i()) {
-		Size2i size = wd.max_size / scale;
+		Size2i size = Size2(wd.max_size) / scale;
 		[wd.window_object setContentMaxSize:NSMakeSize(size.x, size.y)];
 	}
 

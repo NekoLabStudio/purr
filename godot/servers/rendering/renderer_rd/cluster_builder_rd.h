@@ -188,8 +188,10 @@ private:
 		DIVISOR_1,
 		DIVISOR_2,
 		DIVISOR_4,
+		DIVISOR_8,
 	};
 
+	static constexpr int64_t LARGE_SCREEN_PIXELS = 2560 * 1800;
 	uint32_t cluster_size = 32;
 	bool use_msaa = true;
 	Divisor divisor = DIVISOR_4;

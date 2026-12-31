@@ -18,6 +18,7 @@ class DynamicResolution : public Object {
 	float target_fps = 0.0; // 0: the headset's or display's refresh rate.
 	float min_scale = 0.5;
 	float max_scale = 1.0;
+	bool choose_upscaler = true;
 	ObjectID viewport_id; // Unset: the main viewport.
 
 	// While running.
@@ -62,6 +63,8 @@ public:
 	float get_min_scale() const;
 	void set_max_scale(float p_scale);
 	float get_max_scale() const;
+	void set_choose_upscaler(bool p_choose);
+	bool is_choosing_upscaler() const;
 	float get_scale() const;
 	float get_frame_rate_target() const;
 	// Whether it's running and can still draw fewer pixels: FramePacing leaves late frames to it till then.

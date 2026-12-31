@@ -287,6 +287,13 @@ void ClusterBuilderRD::setup(Size2i p_screen_size, uint32_t p_max_elements, RID 
 
 	screen_size = p_screen_size;
 
+	// Past 1440p, clusters twice as wide each way: they cover as much of the
+	// view as a 1440p screen's do, for a quarter of the pixels to rasterize
+	// every light and reflection probe into.
+	const bool large = int64_t(p_screen_size.width) * p_screen_size.height > LARGE_SCREEN_PIXELS;
+	cluster_size = large ? 64 : 32;
+	divisor = large ? DIVISOR_8 : DIVISOR_4;
+
 	cluster_screen_size.width = Math::division_round_up((uint32_t)p_screen_size.width, cluster_size);
 	cluster_screen_size.height = Math::division_round_up((uint32_t)p_screen_size.height, cluster_size);
 

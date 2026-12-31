@@ -6,7 +6,7 @@
 	<description>
 		When [member enabled], draws the 3D world of the main viewport (or [member viewport]) at whatever share of its size holds the frame rate, between [member min_scale] and [member max_scale], and lets the upscaler make up the difference. A heavy scene draws at a lower resolution, and a light one at full size, as it happens.
 		It measures how long the GPU takes to draw the 3D world each frame, so it works with vertical sync on and in a headset. It lowers the resolution as soon as frames would be late, and raises it a step at a time once there's room, so a moment's lull doesn't cause a stutter. If frames come late while the 3D world is within its share of the frame (other viewports or effects keeping the GPU busy), it leaves itself more room.
-		If the viewport has no upscaler ([member Viewport.scaling_3d_mode] is bilinear or nearest), it uses the platform's while enabled: MetalFX where the device supports it and FSR elsewhere, temporal when the viewport uses TAA. A temporal upscaler hides the changes best. Turning it off puts the viewport's own upscaler and scale back.
+		If the viewport has no upscaler ([member Viewport.scaling_3d_mode] is bilinear or nearest), it uses the platform's while enabled (see [member choose_upscaler]): MetalFX where the device supports it and FSR elsewhere, temporal when the viewport uses TAA. A temporal upscaler hides the changes best. Turning it off puts the viewport's own upscaler and scale back.
 		[codeblock]
 		func _ready() -&gt; void:
 		    DynamicResolution.max_scale = 1.0
@@ -33,6 +33,9 @@
 		</method>
 	</methods>
 	<members>
+		<member name="choose_upscaler" type="bool" setter="set_choose_upscaler" getter="is_choosing_upscaler" default="true">
+			If [code]true[/code], a viewport without an upscaler (bilinear or nearest) uses the platform's while enabled. If [code]false[/code], it keeps its own [member Viewport.scaling_3d_mode], so a player who turns upscaling off gets the lower resolution stretched to fit.
+		</member>
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="false">
 			If [code]true[/code], the 3D resolution changes to hold the frame rate. Off by default.
 		</member>
