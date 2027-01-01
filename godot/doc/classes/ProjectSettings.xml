@@ -975,6 +975,10 @@
 			If [code]true[/code], allows HiDPI display on Windows, macOS, Android, iOS and Web. If [code]false[/code], the platform's low-DPI fallback will be used on HiDPI displays, which causes the window to be displayed in a blurry or pixelated manner (and can cause various window management bugs). Therefore, it is recommended to make your project scale to [url=$DOCS_URL/tutorials/rendering/multiple_resolutions.html]multiple resolutions[/url] instead of disabling this setting.
 			[b]Note:[/b] This setting has no effect on Linux as DPI-awareness fallbacks are not supported there.
 		</member>
+		<member name="display/window/dpi/limit_to_panel" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a running project never draws more pixels than the screen's panel has. In most of its scaled modes macOS gives windows more pixels than that and shrinks the picture to fit: a 3840 × 2560 screen set to look like 2560 × 1707 is drawn at 5120 × 3414. Doesn't affect the editor. Requires [member display/window/dpi/allow_hidpi].
+			[b]Note:[/b] This setting is only implemented on macOS.
+		</member>
 		<member name="display/window/energy_saving/keep_screen_on" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], keeps the screen on (even in case of inactivity), so the screensaver does not take over. Works on desktop and mobile platforms.
 		</member>

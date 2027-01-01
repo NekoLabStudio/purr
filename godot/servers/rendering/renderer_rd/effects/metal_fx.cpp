@@ -133,6 +133,38 @@ MFXTemporalEffect::~MFXTemporalEffect() {
 	if (prepare_version.is_valid()) {
 		prepare.version_free(prepare_version);
 	}
+	if (steady_version.is_valid()) {
+		steady.version_free(steady_version);
+	}
+}
+
+RID MFXTemporalEffect::scaled_texture(const Ref<RenderSceneBuffersRD> &p_buffers, uint32_t p_view) {
+	p_buffers->create_texture(SNAME("metal_fx"), SNAME("scaled"), RD::DATA_FORMAT_R16G16B16A16_SFLOAT,
+			RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT, RD::TEXTURE_SAMPLES_1, p_buffers->get_target_size());
+	return p_buffers->get_texture_slice(SNAME("metal_fx"), SNAME("scaled"), p_view, 0);
+}
+
+void MFXTemporalEffect::steady_result(const Ref<RenderSceneBuffersRD> &p_buffers, uint32_t p_view, float p_exposure, bool p_reset) {
+	RD *rd = RD::get_singleton();
+	if (steady_version.is_null()) {
+		steady.initialize({ "" });
+		steady_version = steady.version_create();
+		steady_pipeline = rd->compute_pipeline_create(steady.version_get_shader(steady_version, 0));
+	}
+	const RID shader = steady.version_get_shader(steady_version, 0);
+	const RID sampler = MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	const Size2i size = p_buffers->get_target_size();
+	const RID set = UniformSetCacheRD::get_singleton()->get_cache(shader, 0,
+			RD::Uniform(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0, Vector<RID>({ sampler, scaled_texture(p_buffers, p_view) })),
+			RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 1, p_buffers->get_upscaled_texture(p_view)),
+			RD::Uniform(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 2, Vector<RID>({ sampler, p_buffers->get_velocity_buffer(false, p_view) })));
+	const float params[4] = { float(size.x), float(size.y), MAX(0.0001f, p_exposure), p_reset ? 0.0f : 0.9f };
+	RD::ComputeListID list = rd->compute_list_begin();
+	rd->compute_list_bind_compute_pipeline(list, steady_pipeline);
+	rd->compute_list_bind_uniform_set(list, set, 0);
+	rd->compute_list_set_push_constant(list, params, sizeof(params));
+	rd->compute_list_dispatch_threads(list, size.x, size.y, 1);
+	rd->compute_list_end();
 }
 
 void MFXTemporalEffect::_dispatch(PrepareMode p_mode, RID p_source, RID p_dest, Size2i p_size, RID p_depth, float p_scale) {

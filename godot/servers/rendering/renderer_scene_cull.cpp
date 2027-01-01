@@ -4030,7 +4030,7 @@ bool RendererSceneCull::_render_reflection_probe_step(Instance *p_instance, int 
 		return true;
 	}
 
-	if (p_step == 0) {
+	if (p_step < 6) {
 		static const Vector3 view_normals[6] = {
 			Vector3(+1, 0, 0),
 			Vector3(-1, 0, 0),
@@ -4057,8 +4057,14 @@ bool RendererSceneCull::_render_reflection_probe_step(Instance *p_instance, int 
 		RID shadow_atlas = use_shadows ? scenario->reflection_probe_shadow_atlas : RID();
 		RID environment = scenario->environment.is_valid() ? scenario->environment : scenario->fallback_environment;
 		Ref<RenderSceneBuffers> render_buffers = RSG::light_storage->reflection_probe_atlas_get_render_buffers(scenario->reflection_atlas);
-		const uint64_t before = RenderTargetWarmup::get_misses();
-		for (uint32_t face = 0; face < 6; face++) {
+		{
+			// Purr: a face a step. All six at once took several milliseconds of one frame in a dense scene.
+			const int face = p_step;
+			// A probe that moves meanwhile keeps to where it began, or its faces wouldn't meet. Further than its own
+			// size, the whole world has moved with it.
+			if (face == 0 || reflection_probe->captured_from.origin.distance_to(p_instance->transform.origin) > MAX(probe_size.length(), 1.0f)) {
+				reflection_probe->captured_from = p_instance->transform;
+			}
 			// Compute distance from origin offset to the actual view distance limit.
 			Vector3 edge = view_normals[face] * probe_size / 2;
 			float distance = Math::abs(view_normals[face].dot(edge) - view_normals[face].dot(origin_offset));
@@ -4072,19 +4078,18 @@ bool RendererSceneCull::_render_reflection_probe_step(Instance *p_instance, int 
 			local_view.set_look_at(origin_offset, origin_offset + view_normals[face], view_up[face]);
 
 			RendererSceneRender::CameraData camera_data;
-			Transform3D xform = p_instance->transform * local_view;
+			Transform3D xform = reflection_probe->captured_from * local_view;
 			camera_data.set_camera(xform, cm, false, false);
 
 			RENDER_TIMESTAMP("Render ReflectionProbe, Face " + itos(face));
 			_render_scene(&camera_data, render_buffers, environment, RID(), RID(), RSG::light_storage->reflection_probe_get_cull_mask(p_instance->base), p_instance->scenario->self, RID(), shadow_atlas, reflection_probe->instance, face, mesh_lod_threshold, use_shadows);
 		}
 
-		// Never copy a partial cube to the atlas. UPDATE_ONCE can retry
-		// the complete capture on the next frame, before filtering.
-		if (RenderTargetWarmup::get_misses() != before) {
-			return false;
+		// Never copy a partial cube to the atlas. A face that missed something is
+		// drawn again before the next (render_probes).
+		if (p_step == 5) {
+			RSG::light_storage->reflection_probe_instance_end_render(reflection_probe->instance, scenario->reflection_atlas);
 		}
-		RSG::light_storage->reflection_probe_instance_end_render(reflection_probe->instance, scenario->reflection_atlas);
 	} else {
 		// Do roughness postprocess step until it believes it's done.
 		RENDER_TIMESTAMP("Post-Process ReflectionProbe, Step " + itos(p_step));
@@ -4105,6 +4110,13 @@ void RendererSceneCull::render_probes() {
 	if (ref_probe) {
 		RENDER_TIMESTAMP("Render ReflectionProbes");
 
+		// Every probe's faces are drawn into the same cube. One spread over frames would find
+		// the faces of a probe that updates every frame among its own.
+		bool shared = false;
+		for (const SelfList<InstanceReflectionProbeData> *rp = ref_probe; rp; rp = rp->next()) {
+			shared = shared || RSG::light_storage->reflection_probe_get_update_mode(rp->self()->owner->base) == RSE::REFLECTION_PROBE_UPDATE_ALWAYS;
+		}
+
 		while (ref_probe) {
 			SelfList<InstanceReflectionProbeData> *next = ref_probe->next();
 			RID base = ref_probe->self()->owner->base;
@@ -4116,11 +4128,23 @@ void RendererSceneCull::render_probes() {
 					}
 
 					const uint64_t before = RenderTargetWarmup::get_misses();
-					bool done = _render_reflection_probe_step(ref_probe->self()->owner, ref_probe->self()->render_step);
+					int &step = ref_probe->self()->render_step;
+					bool done = false;
+					if (shared && step < 6) {
+						for (step = 0; step < 5 && !done; step++) {
+							done = _render_reflection_probe_step(ref_probe->self()->owner, step);
+						}
+						if (!done && RenderTargetWarmup::get_misses() != before) {
+							step = 0; // The whole capture again.
+							busy = true;
+							break;
+						}
+					}
+					done = done || _render_reflection_probe_step(ref_probe->self()->owner, step);
 					if (done) {
 						done_list.push_back(ref_probe);
 					} else if (RenderTargetWarmup::get_misses() == before) {
-						ref_probe->self()->render_step++;
+						step++;
 					}
 
 					busy = true; // Do not render another one of this kind.

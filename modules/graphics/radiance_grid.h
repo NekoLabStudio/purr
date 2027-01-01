@@ -33,6 +33,7 @@ class RadianceGrid : public RefCounted {
 	void stamp(const PackedVector4Array &p_samples, const Transform3D &p_pose, float p_density);
 	float visibility(Vector3 p_from, Vector3 p_dir, int p_limit) const;
 
+	PackedByteArray shown; // What the texture holds.
 	Ref<ImageTexture3D> texture;
 	Ref<Environment> environment;
 	void bind(const Vector3 &p_origin);
@@ -44,7 +45,7 @@ public:
 	static PackedVector4Array bake_transmission(const PackedVector3Array &p_faces, float p_coverage);
 	static Ref<RadianceGrid> voxelize(const Vector3 &p_centre, float p_spacing, int p_width, const Array &p_geometry, const Array &p_transmission = Array());
 	PackedByteArray trace(const Vector3 &p_sun, const Color &p_energy, const Color &p_sky, const PackedFloat32Array &p_lights) const;
-	void publish(const Ref<Environment> &p_environment, const Vector3 &p_origin, const PackedByteArray &p_result);
+	bool publish(const Ref<Environment> &p_environment, const Vector3 &p_origin, const PackedByteArray &p_result, const Ref<RadianceGrid> &p_from = Ref<RadianceGrid>(), float p_share = 1.0f);
 	void rebase(const Vector3 &p_origin);
 	void detach();
 	~RadianceGrid();

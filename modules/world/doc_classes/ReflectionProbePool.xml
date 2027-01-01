@@ -60,6 +60,9 @@
 		<member name="count" type="int" setter="set_count" getter="get_count" default="8">
 			How many probes the pool places at once.
 		</member>
+		<member name="fade_time" type="float" setter="set_fade_time" getter="get_fade_time" default="0.6">
+			Seconds a finished capture takes to come in, and a dropped one to go. A probe captured again stays until the new capture covers it. Allow a few more in [member ProjectSettings.rendering/reflections/reflection_atlas/reflection_count] than [member count], for those on their way out.
+		</member>
 		<member name="height_reach" type="float" setter="set_height_reach" getter="get_height_reach" default="0.0">
 			Metres above or below the observer past which sites are left out, or 0 for no limit: on an expressway, the junctions of the street beneath aren't its own.
 		</member>

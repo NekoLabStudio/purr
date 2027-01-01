@@ -51,7 +51,7 @@ struct ReflectionData {
 	bool box_project;
 	uint ambient_mode;
 	float exposure_normalization;
-	float pad0;
+	float fade; // 0 to 1 while a capture comes in or goes.
 	float pad1;
 	float pad2;
 	//0-8 is intensity,8-9 is ambient, mode

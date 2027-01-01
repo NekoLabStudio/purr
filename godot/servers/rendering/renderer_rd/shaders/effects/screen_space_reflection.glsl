@@ -249,7 +249,10 @@ void main() {
 		ivec2 cur_pixel_pos = ivec2(cur_screen_pos.xy * params.screen_size);
 
 		float hit_depth = texelFetch(source_hiz, cur_pixel_pos, 0).x;
-		if (t >= t_max || hit_depth == 0.0) {
+		// A ray that found something leaves the loop below the finest level. One that ran out of
+		// steps hit nothing: whatever happens to lie near where it stopped isn't its reflection,
+		// and with the camera jittered for TAA that changes every frame and flickers.
+		if (t >= t_max || cur_level >= 0 || hit_depth == 0.0) {
 			validity = 0.0;
 		}
 

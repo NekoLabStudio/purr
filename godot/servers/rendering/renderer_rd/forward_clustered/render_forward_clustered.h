@@ -106,6 +106,7 @@ public:
 #ifdef METAL_MFXTEMPORAL_ENABLED
 			RendererRD::MFXTemporalContext *mfx_temporal_context = nullptr;
 			Size2i mfx_temporal_target_size;
+			Size2i mfx_temporal_input_size;
 			RD::DataFormat mfx_temporal_color_format = RD::DATA_FORMAT_MAX;
 			RD::DataFormat mfx_temporal_depth_format = RD::DATA_FORMAT_MAX;
 #endif

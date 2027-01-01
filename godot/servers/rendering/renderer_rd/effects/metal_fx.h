@@ -33,6 +33,7 @@
 #if defined(METAL_ENABLED) && !defined(VISIONOS_ENABLED)
 #define METAL_MFXTEMPORAL_ENABLED
 #include "servers/rendering/renderer_rd/shaders/effects/metal_fx_prepare.glsl.gen.h"
+#include "servers/rendering/renderer_rd/shaders/effects/metal_fx_steady.glsl.gen.h"
 #endif
 
 #ifdef METAL_ENABLED
@@ -156,6 +157,9 @@ class MFXTemporalEffect {
 	};
 	MetalFxPrepareShaderRD prepare;
 	RID prepare_version;
+	MetalFxSteadyShaderRD steady;
+	RID steady_version;
+	RID steady_pipeline;
 	RID pipelines[MODE_MAX];
 
 	void _dispatch(PrepareMode p_mode, RID p_source, RID p_dest, Size2i p_size, RID p_depth, float p_scale);
@@ -176,6 +180,10 @@ public:
 
 	MFXTemporalContext *create_context(CreateParams p_params) const;
 	void prepare_reactive(const Ref<RenderSceneBuffersRD> &p_buffers, bool p_has_transparency);
+	// Where the scaler writes for steady_result(), which keeps still edges from shimmering: from there
+	// into the upscaled texture, over the last frame's.
+	RID scaled_texture(const Ref<RenderSceneBuffersRD> &p_buffers, uint32_t p_view);
+	void steady_result(const Ref<RenderSceneBuffersRD> &p_buffers, uint32_t p_view, float p_exposure, bool p_reset);
 	RID prepare_exposure(const Ref<RenderSceneBuffersRD> &p_buffers, float p_exposure, RID p_luminance, float p_auto_scale);
 
 	struct Params {

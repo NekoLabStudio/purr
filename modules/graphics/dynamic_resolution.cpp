@@ -111,9 +111,9 @@ void DynamicResolution::_start() {
 	SceneTree::get_singleton()->connect(SNAME("process_frame"), callable_mp(this, &DynamicResolution::_frame));
 }
 
-// Below full size it needs an upscaler: the platform's, if the game hasn't chosen one.
+// Below full size it uses the platform's upscaler if the game hasn't chosen one, unless it asked for none.
 void DynamicResolution::_use_mode(Viewport *p_viewport, Viewport::Scaling3DMode p_mode) {
-	if (p_mode == Viewport::SCALING_3D_MODE_BILINEAR || p_mode == Viewport::SCALING_3D_MODE_NEAREST) {
+	if (choose_upscaler && (p_mode == Viewport::SCALING_3D_MODE_BILINEAR || p_mode == Viewport::SCALING_3D_MODE_NEAREST)) {
 		const bool taa = p_viewport->is_using_taa() && !p_viewport->is_using_xr() && RenderingDevice::get_singleton() != nullptr;
 		p_viewport->set_scaling_3d_mode(RecommendedGraphics::upscaler_for(taa, min_scale));
 	} else {
@@ -292,6 +292,18 @@ float DynamicResolution::get_max_scale() const {
 	return max_scale;
 }
 
+void DynamicResolution::set_choose_upscaler(bool p_choose) {
+	choose_upscaler = p_choose;
+	Viewport *viewport = _viewport();
+	if (running && viewport != nullptr) {
+		_use_mode(viewport, original_mode);
+	}
+}
+
+bool DynamicResolution::is_choosing_upscaler() const {
+	return choose_upscaler;
+}
+
 float DynamicResolution::get_scale() const {
 	if (running) {
 		return scale;
@@ -311,6 +323,8 @@ void DynamicResolution::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_min_scale"), &DynamicResolution::get_min_scale);
 	ClassDB::bind_method(D_METHOD("set_max_scale", "scale"), &DynamicResolution::set_max_scale);
 	ClassDB::bind_method(D_METHOD("get_max_scale"), &DynamicResolution::get_max_scale);
+	ClassDB::bind_method(D_METHOD("set_choose_upscaler", "choose"), &DynamicResolution::set_choose_upscaler);
+	ClassDB::bind_method(D_METHOD("is_choosing_upscaler"), &DynamicResolution::is_choosing_upscaler);
 	ClassDB::bind_method(D_METHOD("get_scale"), &DynamicResolution::get_scale);
 	ClassDB::bind_method(D_METHOD("get_frame_rate_target"), &DynamicResolution::get_frame_rate_target);
 
@@ -319,6 +333,7 @@ void DynamicResolution::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "target_fps", PROPERTY_HINT_RANGE, "0,240,1,or_greater"), "set_target_fps", "get_target_fps");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "min_scale", PROPERTY_HINT_RANGE, "0.25,1,0.01"), "set_min_scale", "get_min_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_scale", PROPERTY_HINT_RANGE, "0.25,2,0.01"), "set_max_scale", "get_max_scale");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "choose_upscaler"), "set_choose_upscaler", "is_choosing_upscaler");
 }
 
 DynamicResolution::DynamicResolution() {

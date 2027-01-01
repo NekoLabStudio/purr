@@ -30,6 +30,9 @@
 
 #pragma once
 
+#include "core/os/mutex.h"
+#include "core/templates/hash_set.h"
+
 #include "core/templates/paged_array.h"
 #include "core/templates/rid_owner.h"
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
@@ -249,10 +252,17 @@ private:
 		uint32_t reflection_mask = (1 << 20) - 1;
 		float mesh_lod_threshold = 0.01;
 		float baked_exposure = 1.0;
+		float fade_seconds = 0.0; // How long a finished capture takes to come in, and to go.
+		double leaving_at = -1.0;
 
 		Dependency dependency;
 	};
 	mutable RID_Owner<ReflectionProbe, true> reflection_probe_owner;
+
+	// Probes with a finished capture, for whoever swaps one for another on the main thread.
+	static Mutex captured_probes_mutex;
+	static HashSet<RID> captured_probes;
+	static double _since(double p_time);
 
 	/* REFLECTION ATLAS */
 
@@ -296,6 +306,7 @@ private:
 		bool dirty = true;
 		bool rendering = false;
 		int processing_layer = 1;
+		double captured_at = -1.0; // Its first capture was finished then. Until it is, its slot still holds whatever had it before.
 
 		uint64_t last_pass = 0;
 		uint32_t cull_mask = 0;
@@ -306,6 +317,7 @@ private:
 	};
 
 	mutable RID_Owner<ReflectionProbeInstance> reflection_probe_instance_owner;
+	static void _captured(ReflectionProbeInstance *p_instance);
 
 	/* REFLECTION DATA */
 
@@ -327,7 +339,7 @@ private:
 		uint32_t box_project;
 		uint32_t ambient_mode;
 		float exposure_normalization;
-		uint32_t pad0;
+		float fade;
 		uint32_t pad1;
 		uint32_t pad2;
 		float local_matrix[16]; // up to here for spot and omni, rest is for directional
@@ -343,6 +355,7 @@ private:
 			// Culling and recapture can return equal boxes in either order.
 			// The first full-strength sample wins, so break ties by the site,
 			// independent of the camera, atlas slot and probe lifetime.
+			// Of two at one site the newer comes first, so it fades in over the older.
 			const Transform3D &a = probe_instance->transform;
 			const Transform3D &b = p_sort.probe_instance->transform;
 			if (a.origin != b.origin) {
@@ -353,7 +366,7 @@ private:
 					return a.basis[i] > b.basis[i];
 				}
 			}
-			return false;
+			return probe_instance->captured_at > p_sort.probe_instance->captured_at;
 		}
 	};
 
@@ -882,6 +895,11 @@ public:
 	virtual RID reflection_probe_allocate() override;
 	virtual void reflection_probe_initialize(RID p_reflection_probe) override;
 	virtual void reflection_probe_free(RID p_rid) override;
+	// For code swapping probes (ReflectionProbePool). Queue the first two with
+	// RenderingServer::call_on_render_thread(). The last can be asked from any thread.
+	static void reflection_probe_set_fade(RID p_probe, float p_seconds);
+	static void reflection_probe_leave(RID p_probe);
+	static bool reflection_probe_is_captured(RID p_probe);
 
 	virtual void reflection_probe_set_update_mode(RID p_probe, RSE::ReflectionProbeUpdateMode p_mode) override;
 	virtual void reflection_probe_set_intensity(RID p_probe, float p_intensity) override;

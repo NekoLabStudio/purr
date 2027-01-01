@@ -18,7 +18,7 @@ void RadianceGrid::_bind_methods() {
 	ClassDB::bind_static_method("RadianceGrid", D_METHOD("bake_transmission", "faces", "coverage"), &RadianceGrid::bake_transmission);
 	ClassDB::bind_static_method("RadianceGrid", D_METHOD("voxelize", "centre", "spacing", "width", "geometry", "transmission"), &RadianceGrid::voxelize, DEFVAL(Array()));
 	ClassDB::bind_method(D_METHOD("trace", "sun_direction", "sun_energy", "sky_energy", "lights"), &RadianceGrid::trace);
-	ClassDB::bind_method(D_METHOD("publish", "environment", "origin", "result"), &RadianceGrid::publish);
+	ClassDB::bind_method(D_METHOD("publish", "environment", "origin", "result", "from", "share"), &RadianceGrid::publish, DEFVAL(Ref<RadianceGrid>()), DEFVAL(1.0f));
 	ClassDB::bind_method(D_METHOD("rebase", "origin"), &RadianceGrid::rebase);
 	ClassDB::bind_method(D_METHOD("detach"), &RadianceGrid::detach);
 }
@@ -457,19 +457,55 @@ PackedByteArray RadianceGrid::trace(const Vector3 &p_sun, const Color &p_energy,
 	return output;
 }
 
-void RadianceGrid::publish(const Ref<Environment> &p_environment, const Vector3 &p_origin, const PackedByteArray &p_result) {
-	ERR_FAIL_COND(!width || p_environment.is_null() || !p_origin.is_finite() || p_result.size() != width * width * height * lobes() * 4);
+bool RadianceGrid::publish(const Ref<Environment> &p_environment, const Vector3 &p_origin, const PackedByteArray &p_result, const Ref<RadianceGrid> &p_from, float p_share) {
+	ERR_FAIL_COND_V(!width || p_environment.is_null() || !p_origin.is_finite() || p_result.size() != width * width * height * lobes() * 4, true);
+	bool settled = true;
+	PackedByteArray next = p_result;
+	if (p_from.is_valid() && p_share < 1.0f && p_from->shown.size() == p_result.size() && p_from->width == width && Math::is_equal_approx(p_from->voxel, voxel)) {
+		// Go part of the way from what's shown, probe by probe in the world. Probes the
+		// old field didn't reach start at their own value, out where the field fades.
+		const Vector3 moved = (centre - p_from->centre) / (2.0f * voxel);
+		const int dx = Math::round(moved.x), dy = Math::round(moved.y), dz = Math::round(moved.z);
+		const uint8_t *from = p_from->shown.ptr();
+		const uint8_t *to = p_result.ptr();
+		uint8_t *out = next.ptrw();
+		for (int lobe = 0; lobe < lobes(); lobe++) {
+			for (int y = 0; y < height; y++) {
+				for (int z = 0; z < width; z++) {
+					for (int x = 0; x < width; x++) {
+						const int ox = x + dx, oy = y + dy, oz = z + dz;
+						if (unsigned(ox) >= unsigned(width) || unsigned(oz) >= unsigned(width) || unsigned(oy) >= unsigned(height)) {
+							continue;
+						}
+						const int at = 4 * (x + width * (z + width * (y + height * lobe)));
+						const int was = 4 * (ox + width * (oz + width * (oy + height * lobe)));
+						for (int k = 0; k < 4; k++) {
+							const int gap = int(to[at + k]) - int(from[was + k]);
+							if (gap == 0) {
+								continue;
+							}
+							int step = Math::round(gap * p_share);
+							step = step == 0 ? SIGN(gap) : step;
+							out[at + k] = uint8_t(int(from[was + k]) + step);
+							settled = settled && step == gap;
+						}
+					}
+				}
+			}
+		}
+	}
+	shown = next;
 	Vector<Ref<Image>> slices;
 	const int bytes = width * width * 4;
 	for (int i = 0; i < lobes() * height; i++) {
-		slices.push_back(Image::create_from_data(width, width, false, Image::FORMAT_RGBA8, p_result.slice(i * bytes, (i + 1) * bytes)));
+		slices.push_back(Image::create_from_data(width, width, false, Image::FORMAT_RGBA8, next.slice(i * bytes, (i + 1) * bytes)));
 	}
 	if (texture.is_null()) {
 		texture.instantiate();
 		Error err = texture->create(Image::FORMAT_RGBA8, width, width, height * lobes(), false, slices);
 		if (err != OK) {
 			texture.unref();
-			ERR_FAIL_MSG("Unable to create radiance grid texture.");
+			ERR_FAIL_V_MSG(true, "Unable to create radiance grid texture.");
 		}
 	} else {
 		texture->update(slices);
@@ -479,6 +515,7 @@ void RadianceGrid::publish(const Ref<Environment> &p_environment, const Vector3 
 		environment = p_environment;
 	}
 	bind(p_origin);
+	return settled;
 }
 
 void RadianceGrid::bind(const Vector3 &p_origin) {

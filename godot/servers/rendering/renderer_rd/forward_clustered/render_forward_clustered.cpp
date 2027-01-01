@@ -113,21 +113,27 @@ bool RenderForwardClustered::RenderBufferDataForwardClustered::ensure_fsr2(Rende
 #ifdef METAL_MFXTEMPORAL_ENABLED
 bool RenderForwardClustered::RenderBufferDataForwardClustered::ensure_mfx_temporal(RendererRD::MFXTemporalEffect *p_effect, uint32_t p_view) {
 	Upscaler &eye = upscalers[p_view];
+	const Size2i internal_size = render_buffers->get_internal_size();
 	Size2i target_size = render_buffers->get_target_size();
 	RD::DataFormat color_format = render_buffers->get_base_data_format();
 	RD::DataFormat depth_format = render_buffers->get_depth_format(false, false, render_buffers->get_can_be_storage());
-	if (eye.mfx_temporal_context != nullptr && (target_size != eye.mfx_temporal_target_size || color_format != eye.mfx_temporal_color_format || depth_format != eye.mfx_temporal_depth_format)) {
+	const bool grown = internal_size.x > eye.mfx_temporal_input_size.x || internal_size.y > eye.mfx_temporal_input_size.y;
+	const bool resized = target_size != eye.mfx_temporal_target_size;
+	if (eye.mfx_temporal_context != nullptr && (resized || grown || color_format != eye.mfx_temporal_color_format || depth_format != eye.mfx_temporal_depth_format)) {
 		memdelete(eye.mfx_temporal_context);
 		eye.mfx_temporal_context = nullptr;
 	}
 	if (eye.mfx_temporal_context == nullptr) {
-		// Created for input up to the target's size, with each frame's size given as it's drawn
-		// (MetalFX's input content size), so a change of scale doesn't build a new scaler.
+		// Each frame's size is given as it's drawn (MetalFX's input content size), so a smaller scale doesn't build a
+		// new scaler, which takes some 75 ms. Input smaller than the scaler's flickers in a strip a few pixels wide
+		// along the right and bottom edges, so the first is made for the scale in use. One that has been outgrown
+		// means the scale moves about, and the next takes any.
+		eye.mfx_temporal_input_size = grown && !resized && eye.mfx_temporal_input_size != Size2i() ? internal_size.max(target_size) : internal_size;
 		eye.mfx_temporal_target_size = target_size;
 		eye.mfx_temporal_color_format = color_format;
 		eye.mfx_temporal_depth_format = depth_format;
 		RendererRD::MFXTemporalEffect::CreateParams params;
-		params.input_size = target_size;
+		params.input_size = eye.mfx_temporal_input_size;
 		params.output_size = target_size;
 		params.input_format = color_format;
 		params.depth_format = depth_format;
@@ -2042,8 +2048,14 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			}
 		}
 
-		if (GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/contact_shadow/enabled")) {
-			using_sscs = true;
+		if (GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/contact_shadow/enabled") && p_render_data->lights) {
+			// Purr: only for a view with a light that casts them. They need the depth and normal pre-pass, which
+			// was drawn for every view (a mirror's, a headset's) of a project with contact shadows on.
+			RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
+			for (uint32_t i = 0; i < p_render_data->lights->size() && !using_sscs; i++) {
+				const RID base = light_storage->light_instance_get_base_light((*p_render_data->lights)[i]);
+				using_sscs = base.is_valid() && light_storage->light_get_type(base) == RSE::LIGHT_DIRECTIONAL && light_storage->light_has_shadow(base) && light_storage->light_get_allow_contact_shadows(base);
+			}
 		}
 
 		if (p_render_data->scene_data->view_count > 1) {
@@ -2774,6 +2786,11 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 				auto_scale = RSG::camera_attributes->camera_attributes_get_auto_exposure_scale(p_render_data->camera_attributes);
 			}
 			const float gain = p_render_data->environment.is_valid() ? environment_get_exposure(p_render_data->environment) : 1.0f;
+			// A headset's view is never still, and depth of field draws over the result it would keep.
+			const bool steadied = rb->get_view_count() == 1 && rb->get_base_data_format() == RD::DATA_FORMAT_R16G16B16A16_SFLOAT &&
+					!RSG::camera_attributes->camera_attributes_uses_dof(p_render_data->camera_attributes);
+			// A change of scale frees the last frame's result with the rest of the buffers.
+			const bool kept = rb->has_texture(SNAME("metal_fx"), SNAME("scaled"));
 			const RID exposure = mfx_temporal_effect->prepare_exposure(rb, gain, measured, auto_scale);
 			Vector2 jitter = p_render_data->scene_data->taa_jitter * Vector2(rb->get_internal_size()) * 0.5f;
 
@@ -2783,7 +2800,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 				params.depth = rb->get_depth_texture(v);
 				params.motion = rb->get_velocity_buffer(false, v);
 				params.exposure = exposure;
-				params.dst = rb->get_upscaled_texture(v);
+				params.dst = steadied ? mfx_temporal_effect->scaled_texture(rb, v) : rb->get_upscaled_texture(v);
 				params.jitter_offset = jitter;
 				params.input_size = rb->get_internal_size();
 				params.reset = mfx_created[v] || reset_history;
@@ -2792,6 +2809,9 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 					params.reactive = rb->get_texture_slice(SNAME("metal_fx"), SNAME("reactive"), v, 0);
 				}
 				mfx_temporal_effect->process(ctx, params);
+				if (steadied) {
+					mfx_temporal_effect->steady_result(rb, v, gain * rb->get_luminance_multiplier(), params.reset || !kept);
+				}
 			}
 
 			RD::get_singleton()->draw_command_end_label();

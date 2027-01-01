@@ -659,6 +659,7 @@ public:
 		SelfList<InstanceReflectionProbeData> update_list;
 
 		int render_step;
+		Transform3D captured_from;
 
 		InstanceReflectionProbeData() :
 				update_list(this) {
